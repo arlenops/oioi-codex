@@ -611,7 +611,7 @@ describe("AppsPage visibility column", () => {
     ).toEqual([within(row).getByRole("button", { name: "WorkBuddy" })]);
   });
 
-  it("hides CodeBuddy from the sidebar with its own switch", async () => {
+  it("keeps non-Codex apps out of the sidebar", async () => {
     vi.resetModules();
     mocks.updateSettings.mockReset();
     mocks.autoSaveSettings.mockReset().mockResolvedValue(null);
@@ -619,14 +619,11 @@ describe("AppsPage visibility column", () => {
     const toggle = card("CodeBuddy").getByRole("switch", {
       name: /appsPage\.showInSidebar/,
     });
-    expect(toggle).toBeChecked();
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeDisabled();
     fireEvent.click(toggle);
-    expect(mocks.updateSettings).toHaveBeenCalledWith({
-      visibleApps: expect.objectContaining({ codebuddy: false, kimi: true }),
-    });
-    expect(mocks.autoSaveSettings).toHaveBeenCalledWith({
-      visibleApps: expect.objectContaining({ codebuddy: false }),
-    });
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(mocks.autoSaveSettings).not.toHaveBeenCalled();
   });
 
   it("keeps CodeBuddy on when it is the last visible app", async () => {
@@ -657,7 +654,7 @@ describe("AppsPage visibility column", () => {
     };
     try {
       await renderApps();
-      const toggle = card("CodeBuddy").getByRole("switch", {
+      const toggle = card("Codex").getByRole("switch", {
         name: /appsPage\.showInSidebar/,
       });
       expect(toggle).toBeChecked();

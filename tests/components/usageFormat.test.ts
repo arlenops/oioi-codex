@@ -39,9 +39,9 @@ describe("usage format helpers", () => {
   );
 
   it.each([
-    ["zh-TW-u-nu-hanidec", "zh-TW"],
-    ["zh-Hant-TW", "zh-TW"],
-    ["zh-HK", "zh-TW"],
+    ["zh-TW-u-nu-hanidec", "zh-CN"],
+    ["zh-Hant-TW", "zh-CN"],
+    ["zh-HK", "zh-CN"],
     ["zh-hantx", "zh-CN"],
     ["zh-hkx", "zh-CN"],
   ])(
@@ -59,9 +59,9 @@ describe("usage format helpers", () => {
     expect(formatTokensShort(123_456_789, "ko_KR")).toBe("1.23억");
   });
 
-  it("resolves Korean date locales", () => {
-    expect(getLocaleFromLanguage("ko")).toBe("ko-KR");
-    expect(getLocaleFromLanguage("ko-KR")).toBe("ko-KR");
+  it("resolves removed languages to the English date locale", () => {
+    expect(getLocaleFromLanguage("ko")).toBe("en-US");
+    expect(getLocaleFromLanguage("ko-KR")).toBe("en-US");
   });
   it.each(["kok", "kok-IN", "kos"])(
     "does not apply Korean date or token formats to %s",
@@ -76,14 +76,14 @@ describe("usage format helpers", () => {
     expect(formatTokensShort(123_456_789, "zh-Hant", 2)).toBe("1.23 億");
   });
 
-  it("resolves Traditional Chinese locale aliases", () => {
-    expect(getLocaleFromLanguage("zh_TW")).toBe("zh-TW");
-    expect(getLocaleFromLanguage("zh-HK")).toBe("zh-TW");
+  it("resolves Traditional Chinese locale aliases to simplified Chinese", () => {
+    expect(getLocaleFromLanguage("zh_TW")).toBe("zh-CN");
+    expect(getLocaleFromLanguage("zh-HK")).toBe("zh-CN");
   });
 
-  it("resolves Turkish to a Turkish date locale", () => {
-    expect(getLocaleFromLanguage("tr")).toBe("tr-TR");
-    expect(getLocaleFromLanguage("tr-TR")).toBe("tr-TR");
+  it("resolves Turkish to the English date locale", () => {
+    expect(getLocaleFromLanguage("tr")).toBe("en-US");
+    expect(getLocaleFromLanguage("tr-TR")).toBe("en-US");
   });
 
   it("calculates speed from generation time after the first token", () => {

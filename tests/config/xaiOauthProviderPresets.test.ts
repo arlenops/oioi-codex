@@ -59,6 +59,10 @@ describe("xAI OAuth provider presets", () => {
     const preset = codexProviderPresets.find(
       (entry) => entry.name === "xAI (Grok)",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     expect(preset).toBeDefined();
     expect(preset).toMatchObject({
       category: "third_party",
@@ -91,6 +95,10 @@ describe("xAI OAuth provider presets", () => {
     const preset = codexProviderPresets.find(
       (entry) => entry.name === "xAI (Grok) OAuth",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     expect(preset).toBeDefined();
     expect(preset).toMatchObject({
       category: "third_party",

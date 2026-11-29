@@ -38,8 +38,8 @@ describe("useSettingsForm Hook", () => {
   });
 
   it.each([
-    ["zh-TW-u-nu-hanidec", "zh-TW"],
-    ["zh-Hant-TW", "zh-TW"],
+    ["zh-TW-u-nu-hanidec", "zh"],
+    ["zh-Hant-TW", "zh"],
     ["zh-hantx", "zh"],
     ["zh-hkx", "zh"],
   ])("normalizes the Chinese tag %s to %s", (language, expected) => {
@@ -103,8 +103,8 @@ describe("useSettingsForm Hook", () => {
     });
   });
 
-  it.each(["tr", "ko", "ru", "de"])(
-    "preserves %s from server settings",
+  it.each(["tr", "ko", "ru", "de", "ja"])(
+    "falls %s from server settings back to English",
     async (language) => {
       useSettingsQueryMock.mockReturnValue({
         data: { language },
@@ -112,14 +112,14 @@ describe("useSettingsForm Hook", () => {
       });
       const { result } = renderHook(() => useSettingsForm());
       await waitFor(() =>
-        expect(result.current.settings?.language).toBe(language),
+        expect(result.current.settings?.language).toBe("en"),
       );
-      expect(result.current.initialLanguage).toBe(language);
-      expect(changeLanguageSpy).toHaveBeenCalledWith(language);
+      expect(result.current.initialLanguage).toBe("en");
+      expect(changeLanguageSpy).toHaveBeenCalledWith("en");
     },
   );
 
-  it("should support japanese language preference from server data", async () => {
+  it("falls a removed japanese preference back to English", async () => {
     useSettingsQueryMock.mockReturnValue({
       data: {
         showInTray: true,
@@ -135,11 +135,11 @@ describe("useSettingsForm Hook", () => {
     const { result } = renderHook(() => useSettingsForm());
 
     await waitFor(() => {
-      expect(result.current.settings?.language).toBe("ja");
+      expect(result.current.settings?.language).toBe("en");
     });
 
-    expect(result.current.initialLanguage).toBe("ja");
-    expect(changeLanguageSpy).toHaveBeenCalledWith("ja");
+    expect(result.current.initialLanguage).toBe("en");
+    expect(changeLanguageSpy).toHaveBeenCalledWith("en");
   });
 
   it("should support traditional chinese language preference aliases", async () => {
@@ -155,14 +155,15 @@ describe("useSettingsForm Hook", () => {
       isLoading: false,
     });
 
+    (i18n as any).language = "en";
     const { result } = renderHook(() => useSettingsForm());
 
     await waitFor(() => {
-      expect(result.current.settings?.language).toBe("zh-TW");
+      expect(result.current.settings?.language).toBe("zh");
     });
 
-    expect(result.current.initialLanguage).toBe("zh-TW");
-    expect(changeLanguageSpy).toHaveBeenCalledWith("zh-TW");
+    expect(result.current.initialLanguage).toBe("zh");
+    expect(changeLanguageSpy).toHaveBeenCalledWith("zh");
   });
 
   it("should prioritize reading language from local storage in readPersistedLanguage", () => {

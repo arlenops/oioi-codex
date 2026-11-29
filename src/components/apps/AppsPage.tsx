@@ -47,7 +47,7 @@ import { settingsApi, type AppId } from "@/lib/api";
 import { providersApi } from "@/lib/api/providers";
 import type { ToolInstallationOverview } from "@/lib/api/settings";
 import type { VisibleApps } from "@/types";
-import { DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
+import { orderAppIds, resolveVisibleApps } from "@/config/appConfig";
 import { useSettings } from "@/hooks/useSettings";
 import { isUpdateAvailable } from "@/lib/version";
 import { cn } from "@/lib/utils";
@@ -316,16 +316,13 @@ export function AppsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tools.toolDiagnostics]);
 
-  const visibleApps: VisibleApps = {
-    ...DEFAULT_VISIBLE_APPS,
-    ...settings?.visibleApps,
-  };
+  const visibleApps: VisibleApps = resolveVisibleApps(settings?.visibleApps);
   const visibleCount = Object.values(visibleApps).filter(Boolean).length;
 
   const setVisible = (app: AppId, visible: boolean) => {
-    if (!settings) return;
-    // 至少留一个应用在侧栏
-    if (!visible && visibleCount <= 1) return;
+    if (!settings || app !== "codex") return;
+    // Codex 是唯一允许显示的应用，不能从侧栏拿掉
+    if (!visible) return;
     const next = { ...visibleApps, [app]: visible };
     const previous = settings.visibleApps;
     updateSettings({ visibleApps: next });
@@ -337,8 +334,8 @@ export function AppsPage() {
   const visibilitySwitch = (app: AppId) => (
     <Switch
       size="sm"
-      checked={visibleApps[app]}
-      disabled={!settings || (visibleApps[app] && visibleCount <= 1)}
+      checked={app === "codex"}
+      disabled={!settings || app !== "codex" || visibleCount <= 1}
       onCheckedChange={(checked) => setVisible(app, checked)}
       aria-label={t("appsPage.showInSidebar", { name: APP_DISPLAY_NAME[app] })}
     />

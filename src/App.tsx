@@ -128,7 +128,7 @@ import {
 import { invalidatePiProviderCaches, usePiCurrentState } from "@/lib/query/pi";
 import { refreshAdditiveLiveState as refreshAdditiveLiveStateFor } from "@/lib/query/additiveLiveState";
 import OpenClawHealthBanner from "@/components/openclaw/OpenClawHealthBanner";
-import { DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
+import { orderAppIds, resolveVisibleApps } from "@/config/appConfig";
 import { EditProviderHost } from "@/components/providers/EditProviderHost";
 import { preloadOnIdle } from "@/lib/preloadOnIdle";
 import { useCreateEditProviderStore } from "@/components/providers/editProviderStore";
@@ -219,13 +219,7 @@ interface SyncStatusUpdatedPayload {
 
 type OpenClawConfigTab = "env" | "tools" | "agents";
 
-const getInitialApp = (): AppId => {
-  const saved = localStorage.getItem(APP_STORAGE_KEY) as AppId | null;
-  if (saved && APP_IDS.includes(saved)) {
-    return saved;
-  }
-  return "claude";
-};
+const getInitialApp = (): AppId => "codex";
 
 function App() {
   const { t } = useTranslation();
@@ -243,7 +237,7 @@ function App() {
   const [openclawConfigTab, setOpenclawConfigTab] =
     useState<OpenClawConfigTab>("env");
   const [promptsApp, setPromptsApp] = useState<AppId>(() =>
-    appHas(sharedFeatureApp, "prompts") ? sharedFeatureApp : "claude",
+    appHas(sharedFeatureApp, "prompts") ? sharedFeatureApp : "codex",
   );
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [hasOpenedAdd, setHasOpenedAdd] = useState(false);
@@ -289,17 +283,14 @@ function App() {
   const useAppWindowControls =
     isWindows() || (isLinux() && (settingsData?.useAppWindowControls ?? false));
   const visibleApps = useMemo<VisibleApps>(
-    () => ({
-      ...DEFAULT_VISIBLE_APPS,
-      ...settingsData?.visibleApps,
-    }),
+    () => resolveVisibleApps(settingsData?.visibleApps),
     [settingsData?.visibleApps],
   );
 
   const getFirstVisibleApp = (): AppId => {
     return (
       orderAppIds(settingsData?.appOrder).find((app) => visibleApps[app]) ??
-      "claude"
+      "codex"
     );
   };
 
@@ -973,17 +964,22 @@ function App() {
   };
 
   const selectApp = (app: AppId) => {
+    const nextApp: AppId = app === "codex" ? app : "codex";
     if (managementBusyRef.current) return;
-    if (confirmLeave(() => selectApp(app))) return;
+    if (confirmLeave(() => selectApp(nextApp))) return;
     closeProviderPanels();
-    setActiveApp(app);
-    localStorage.setItem(APP_STORAGE_KEY, app);
+    setActiveApp(nextApp);
+    localStorage.setItem(APP_STORAGE_KEY, nextApp);
     setCurrentView("providers");
   };
 
   const openPage = (page: GlobalPage | "settings") => {
     if (page === "settings") {
       openSettings("general");
+      return;
+    }
+    if (page === "auth" || page === "plugins" || page === "apps") {
+      selectApp("codex");
       return;
     }
     if (managementBusyRef.current) return;
@@ -994,7 +990,7 @@ function App() {
     if (page === "prompts" && currentViewRef.current !== "prompts") {
       // 提示词页默认选中侧栏里最后选的那个应用
       setPromptsApp(
-        appHas(sharedFeatureApp, "prompts") ? sharedFeatureApp : "claude",
+        appHas(sharedFeatureApp, "prompts") ? sharedFeatureApp : "codex",
       );
     }
     setCurrentView(page);

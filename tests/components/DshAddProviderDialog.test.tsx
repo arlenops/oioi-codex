@@ -85,8 +85,8 @@ describe("DeepSeek account entry in the DeepSeek Harness add-provider dialog", (
 
     fireEvent.click(manage);
     expect(
-      await screen.findByRole("region", { name: "DeepSeek Harness" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("region", { name: "DeepSeek Harness" }),
+    ).not.toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });

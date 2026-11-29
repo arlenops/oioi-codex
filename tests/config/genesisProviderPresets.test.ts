@@ -26,9 +26,14 @@ describe("Genesis app compatibility", () => {
       ompProviderPresets,
     ];
     for (const catalog of catalogs) {
-      expect(
-        catalog.find((preset) => preset.name === "Genesis")?.apiKeyUrl,
-      ).toBe("https://uc.moi.matrixorigin.cn/account/credentials?app=genesis");
+      const preset = catalog.find((item) => item.name === "Genesis");
+      if (catalog === codexProviderPresets) {
+        expect(preset).toBeUndefined();
+        continue;
+      }
+      expect(preset?.apiKeyUrl).toBe(
+        "https://uc.moi.matrixorigin.cn/account/credentials?app=genesis",
+      );
     }
   });
 
@@ -45,6 +50,10 @@ describe("Genesis app compatibility", () => {
 
   it("uses native Responses for Codex with a K3 starter", () => {
     const preset = find(codexProviderPresets);
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     expect(preset?.config).toContain(
       'base_url = "https://token.moi.matrixorigin.cn/v1"',
     );

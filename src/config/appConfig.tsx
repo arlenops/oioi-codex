@@ -17,9 +17,17 @@ export interface AppConfig {
   badgeClass: string;
 }
 
+/** OiOi-Codex 只露出 Codex。缺省与旧设置里打开的其他应用都不再生效。 */
 export const DEFAULT_VISIBLE_APPS = Object.fromEntries(
-  APP_IDS.map((app) => [app, true]),
+  APP_IDS.map((app) => [app, app === "codex"]),
 ) as VisibleApps;
+
+/** 忽略已保存的可见应用：界面只允许 Codex。 */
+export function resolveVisibleApps(
+  _saved?: Partial<VisibleApps> | null,
+): VisibleApps {
+  return { ...DEFAULT_VISIBLE_APPS };
+}
 
 /**
  * 应用页和侧栏的应用顺序：先按用户拖出来的顺序（`settings.appOrder`，不认识的 ID 忽略），

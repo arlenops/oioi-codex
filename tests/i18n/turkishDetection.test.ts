@@ -21,8 +21,8 @@ describe("Turkish language detection", () => {
     const { default: i18n, i18nReady } = await import("@/i18n");
     await i18nReady;
     loadedI18n = i18n;
-    expect(i18n.language).toBe("tr");
-    expect(i18n.t("common.save")).toBe("Kaydet");
+    expect(i18n.language).toBe("en");
+    expect(i18n.t("common.save")).toBe("Save");
   });
   it.each(["it-IT", "fr", "es-ES"])(
     "uses English for unsupported system language %s",

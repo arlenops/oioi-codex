@@ -214,7 +214,7 @@ fn languages_match_shared_fixture() {
 }
 
 #[test]
-fn locale_maps_traditional_chinese_variants_to_zh_tw() {
+fn locale_maps_traditional_chinese_variants_to_zh() {
     for locale in [
         "zh-TW",
         "zh-HK",
@@ -225,8 +225,8 @@ fn locale_maps_traditional_chinese_variants_to_zh_tw() {
     ] {
         assert_eq!(
             map_locale_to_tray_language(locale),
-            "zh-TW",
-            "expected {locale} -> zh-TW"
+            "zh",
+            "expected {locale} -> zh"
         );
     }
 }
@@ -248,7 +248,7 @@ fn locale_matches_language_and_chinese_region_boundaries() {
         assert_eq!(map_locale_to_tray_language(locale), "en", "{locale}");
     }
     for locale in ["zh-TW-u-nu-hanidec", "zh-Hant-TW", "zh-HK"] {
-        assert_eq!(map_locale_to_tray_language(locale), "zh-TW", "{locale}");
+        assert_eq!(map_locale_to_tray_language(locale), "zh", "{locale}");
     }
     for locale in ["zh-hantx", "zh-hkx"] {
         assert_eq!(map_locale_to_tray_language(locale), "zh", "{locale}");
@@ -257,37 +257,26 @@ fn locale_matches_language_and_chinese_region_boundaries() {
 
 #[test]
 fn locale_maps_without_matching_other_language_subtags() {
-    let cases: [(&str, &str, &[&str], &[&str]); 3] = [
+    // 界面不再提供 ko / ru / de，这些区域和容易混淆的子标签都回落英文。
+    let cases: [(&str, &[&str], &[&str]); 3] = [
         (
             "locale_maps_korean_without_matching_other_language_subtags",
-            "ko",
             &["ko", "ko-KR", "ko-KP", "KO-kr"],
             &["kok", "kok-IN", "kos"],
         ),
-        // 卢森尼亚语 rue、Rupuni 等以 ru 开头但不是俄语，按不支持的语言回落英文
         (
             "locale_maps_russian_without_matching_other_language_subtags",
-            "ru",
             &["ru", "ru-RU", "ru-UA", "RU-ru"],
             &["rue", "rue-UA", "rup"],
         ),
-        // 下索布语 dsb、Delaware 语 del 等不是德语，按不支持的语言回落英文
         (
             "locale_maps_german_without_matching_other_language_subtags",
-            "de",
             &["de", "de-DE", "de-AT", "de-CH", "DE-de"],
             &["dsb", "del", "den-CA"],
         ),
     ];
-    for (case, language, locales, unrelated) in cases {
-        for locale in locales {
-            assert_eq!(
-                map_locale_to_tray_language(locale),
-                language,
-                "{case}: {locale}"
-            );
-        }
-        for locale in unrelated {
+    for (case, locales, unrelated) in cases {
+        for locale in locales.iter().chain(unrelated) {
             assert_eq!(
                 map_locale_to_tray_language(locale),
                 "en",
@@ -299,12 +288,12 @@ fn locale_maps_without_matching_other_language_subtags() {
 
 #[test]
 fn locale_maps_japanese_and_english() {
-    assert_eq!(map_locale_to_tray_language("ko-KR"), "ko");
-    assert_eq!(map_locale_to_tray_language("ko"), "ko");
-    assert_eq!(map_locale_to_tray_language("tr-TR"), "tr");
-    assert_eq!(map_locale_to_tray_language("tr"), "tr");
-    assert_eq!(map_locale_to_tray_language("ja-JP"), "ja");
-    assert_eq!(map_locale_to_tray_language("ja"), "ja");
+    assert_eq!(map_locale_to_tray_language("ko-KR"), "en");
+    assert_eq!(map_locale_to_tray_language("ko"), "en");
+    assert_eq!(map_locale_to_tray_language("tr-TR"), "en");
+    assert_eq!(map_locale_to_tray_language("tr"), "en");
+    assert_eq!(map_locale_to_tray_language("ja-JP"), "en");
+    assert_eq!(map_locale_to_tray_language("ja"), "en");
     assert_eq!(map_locale_to_tray_language("en-US"), "en");
     assert_eq!(map_locale_to_tray_language("en"), "en");
 }

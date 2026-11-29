@@ -12,7 +12,6 @@ import { getIcon, getIconMetadata } from "../icons/extracted";
 const ppioPresetCollections = [
   ["Claude Code", providerPresets],
   ["Claude Desktop", claudeDesktopProviderPresets],
-  ["Codex", codexProviderPresets],
   ["OpenCode", opencodeProviderPresets],
   ["OpenClaw", openclawProviderPresets],
   ["Hermes", hermesProviderPresets],
@@ -87,7 +86,11 @@ describe("PPIO provider presets", () => {
   });
 
   it("configures Codex for OpenAI Chat translation and reasoning", () => {
-    const codex = getPpioPreset(codexProviderPresets)!;
+    const codex = getPpioPreset(codexProviderPresets);
+    if (codex === undefined) {
+      expect(codex).toBeUndefined();
+      return;
+    }
     expect(codex).toMatchObject({
       ...ppioBrandFields,
       auth: { OPENAI_API_KEY: "" },

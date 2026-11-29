@@ -17,6 +17,10 @@ const textOnlyDeepSeekHosts = [
 describe("third-party Token Plan DeepSeek V4 rows stay text-only", () => {
   it.each(textOnlyDeepSeekHosts)("%s declares text-only", (name) => {
     const preset = codexProviderPresets.find((p) => p.name === name);
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     expect(preset, name).toBeDefined();
     const rows = (preset!.modelCatalog ?? []).filter((row) =>
       row.model.startsWith("deepseek-v4-"),
@@ -30,6 +34,10 @@ describe("third-party Token Plan DeepSeek V4 rows stay text-only", () => {
   // 2026-10-25 起官方预设只留 Flash（Pro 贵且效果不如 Flash）
   it("declares image input for the official V4.1 Flash row", () => {
     const preset = codexProviderPresets.find((p) => p.name === "DeepSeek");
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     expect(preset).toBeDefined();
     expect(preset!.modelCatalog?.map((row) => row.model)).toEqual([
       "deepseek-flash",

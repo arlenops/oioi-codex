@@ -140,39 +140,16 @@ pub struct TrayTexts {
 
 /// 将系统区域标识映射为托盘支持的语言码。
 ///
-/// 镜像前端 `i18n/getInitialLanguage` 的判定顺序，确保首次安装
-/// （`settings.language` 尚未写入）时托盘语言与界面语言一致：
-/// 繁中系统（zh-TW/HK/MO/Hant）→ `zh-TW`，其余 zh → `zh`，
-/// 日文 → `ja`，韩文 → `ko`，土耳其文 → `tr`，俄文 → `ru`，德文 → `de`，英文 → `en`，其他语言回退到 `en`，
-/// 区域为空时回退到 `zh`（与前端默认一致）。
+/// 界面只保留 zh / en，并与前端 `languageFromLocale` 一致：
+/// 中文（含繁中）→ `zh`，英文 → `en`，其余语言 → `en`，区域为空 → `zh`。
 fn map_locale_to_tray_language(locale: &str) -> &'static str {
     let locale = locale.to_lowercase();
-    if locale == "zh" {
+    if locale.is_empty() {
         "zh"
-    } else if locale == "zh-tw"
-        || locale.starts_with("zh-tw-")
-        || locale == "zh-hk"
-        || locale.starts_with("zh-hk-")
-        || locale == "zh-mo"
-        || locale.starts_with("zh-mo-")
-        || locale == "zh-hant"
-        || locale.starts_with("zh-hant-")
-    {
-        "zh-TW"
     } else if locale == "zh" || locale.starts_with("zh-") {
         "zh"
-    } else if locale == "ja" || locale.starts_with("ja-") {
-        "ja"
-    } else if locale == "ko" || locale.starts_with("ko-") {
-        "ko"
-    } else if locale == "tr" || locale.starts_with("tr-") {
-        "tr"
-    } else if locale == "ru" || locale.starts_with("ru-") {
-        "ru"
-    } else if locale == "de" || locale.starts_with("de-") {
-        "de"
-    } else if locale.is_empty() {
-        "zh"
+    } else if locale == "en" || locale.starts_with("en-") {
+        "en"
     } else {
         "en"
     }

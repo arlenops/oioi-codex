@@ -10,13 +10,16 @@ afterEach(() => {
 });
 
 describe("Korean language", () => {
-  it.each(["ko", "ko-KR"])("detects %s on first launch", async (language) => {
-    vi.stubGlobal("navigator", { language });
-    const { default: i18n, i18nReady } = await import("@/i18n");
-    await i18nReady;
-    expect(i18n.language).toBe("ko");
-    expect(i18n.t("common.save")).toBe("저장");
-  });
+  it.each(["ko", "ko-KR"])(
+    "falls back to English for %s on first launch",
+    async (language) => {
+      vi.stubGlobal("navigator", { language });
+      const { default: i18n, i18nReady } = await import("@/i18n");
+      await i18nReady;
+      expect(i18n.language).toBe("en");
+      expect(i18n.t("common.save")).toBe("Save");
+    },
+  );
   it("falls back to English for Konkani instead of selecting Korean", async () => {
     vi.stubGlobal("navigator", { language: "kok-IN" });
     const { default: i18n, i18nReady } = await import("@/i18n");
@@ -33,18 +36,18 @@ describe("Korean language", () => {
     } = await import("@/i18n");
     await i18nReady;
     await syncLanguageFromSettings("ko");
-    expect(i18n.language).toBe("ko");
-    expect(localStorage.getItem("language")).toBe("ko");
+    expect(i18n.language).toBe("en");
+    expect(localStorage.getItem("language")).toBeNull();
     vi.resetModules();
     const restarted = await import("@/i18n");
     await restarted.i18nReady;
-    expect(restarted.default.language).toBe("ko");
+    expect(restarted.default.language).toBe("en");
   });
-  it("respects a saved language on a Korean system", async () => {
+  it("ignores a removed saved language on a Korean system", async () => {
     localStorage.setItem("language", "ja");
     vi.stubGlobal("navigator", { language: "ko-KR" });
     const { default: i18n, i18nReady } = await import("@/i18n");
     await i18nReady;
-    expect(i18n.language).toBe("ja");
+    expect(i18n.language).toBe("en");
   });
 });

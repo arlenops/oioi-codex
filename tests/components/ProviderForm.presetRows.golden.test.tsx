@@ -139,9 +139,8 @@ const CLAUDE_CASES: GoldenCase[] = [
 
 const CODEX_CASES: GoldenCase[] = [
   { preset: "OpenAI Official", fillApiKey: false },
-  { preset: "xAI (Grok)", fillApiKey: true },
-  { preset: "Nvidia", fillApiKey: true },
-  { preset: "E-FlowCode", fillApiKey: true },
+  { preset: "Azure OpenAI", fillApiKey: true },
+  { preset: "OpenAI API", fillApiKey: true },
 ];
 
 const API_KEY_INPUT_ID: Record<GoldenAppId, string> = {

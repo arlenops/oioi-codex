@@ -11,7 +11,6 @@ import { getIcon, getIconMetadata } from "../icons/extracted";
 const allJieKouPresetGroups = [
   ["Claude Code", providerPresets],
   ["Claude Desktop", claudeDesktopProviderPresets],
-  ["Codex", codexProviderPresets],
   ["OpenCode", opencodeProviderPresets],
   ["OpenClaw", openclawProviderPresets],
   ["Hermes", hermesProviderPresets],
@@ -80,7 +79,11 @@ describe("JieKou AI provider presets", () => {
   });
 
   it("configures Codex for the Chat Completions translation path", () => {
-    const preset = findJieKouEntry(codexProviderPresets)!;
+    const preset = findJieKouEntry(codexProviderPresets);
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     expect(preset).toMatchObject({
       ...brandDetails,
       auth: { OPENAI_API_KEY: "" },

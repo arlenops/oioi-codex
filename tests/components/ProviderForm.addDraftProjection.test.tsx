@@ -144,7 +144,7 @@ describe("新增对话框的草稿投影", () => {
     await waitFor(() => expect(editorTexts()).toContain(String(base!.config)));
 
     const preset = codexProviderPresets.find(
-      (item) => item.category !== "official" && item.name === "Nvidia",
+      (item) => item.name === "OpenAI API",
     )!;
     let seen = bases.length;
     clickPreset(preset.name);
@@ -155,7 +155,7 @@ describe("新增对话框的草稿投影", () => {
     seen = bases.length;
     clickPreset("providerPreset.custom");
     base = await nextBase(bases, seen);
-    expect(String(base!.config)).not.toContain("nvidia");
+    expect(String(base!.config)).not.toContain("api.openai.com");
     await waitFor(() => expect(editorTexts()).toContain(String(base!.config)));
   });
 

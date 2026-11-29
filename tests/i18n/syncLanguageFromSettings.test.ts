@@ -21,21 +21,21 @@ describe("syncLanguageFromSettings", () => {
 
   it("overrides a stale cached language", async () => {
     await i18nReady;
-    await i18n.changeLanguage("ja");
-    localStorage.setItem("language", "ja");
+    await i18n.changeLanguage("en");
+    localStorage.setItem("language", "en");
 
-    await syncLanguageFromSettings("zh-TW");
+    await syncLanguageFromSettings("zh");
 
-    expect(i18n.language).toBe("zh-TW");
-    expect(localStorage.getItem("language")).toBe("zh-TW");
+    expect(i18n.language).toBe("zh");
+    expect(localStorage.getItem("language")).toBe("zh");
   });
 
-  it("restores Turkish and its translated labels from saved settings", async () => {
+  it("ignores a removed language saved in settings", async () => {
     await i18nReady;
     await i18n.changeLanguage("en");
     await syncLanguageFromSettings("tr");
-    expect(i18n.language).toBe("tr");
-    expect(localStorage.getItem("language")).toBe("tr");
+    expect(i18n.language).toBe("en");
+    expect(localStorage.getItem("language")).toBeNull();
   });
 
   it("leaves the current language alone when nothing is saved", async () => {
@@ -51,20 +51,16 @@ describe("syncLanguageFromSettings", () => {
 
   it("loads locales lazily on demand and preserves translations across roundtrip switches", async () => {
     await i18nReady;
-    expect(i18n.hasResourceBundle("de", "translation")).toBe(false);
-    expect(i18n.hasResourceBundle("ru", "translation")).toBe(false);
+    expect(i18n.hasResourceBundle("en", "translation")).toBe(true);
 
     await syncLanguageFromSettings("zh");
     const zhSave = i18n.t("common.save");
     expect(i18n.hasResourceBundle("zh", "translation")).toBe(true);
 
-    await i18n.changeLanguage("ko");
-    expect(i18n.hasResourceBundle("ko", "translation")).toBe(true);
+    await i18n.changeLanguage("en");
     expect(i18n.t("common.save")).not.toBe(zhSave);
 
     await i18n.changeLanguage("zh");
     expect(i18n.t("common.save")).toBe(zhSave);
-    expect(i18n.hasResourceBundle("de", "translation")).toBe(false);
-    expect(i18n.hasResourceBundle("ru", "translation")).toBe(false);
   });
 });

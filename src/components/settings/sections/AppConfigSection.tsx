@@ -14,7 +14,6 @@ import {
   sanitizeDir,
 } from "@/config/directoryApps";
 import { CodexAuthSettings } from "@/components/settings/CodexAuthSettings";
-import { CopilotVscodeSettings } from "@/components/settings/CopilotVscodeSettings";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import {
   SettingsBlock,
@@ -99,7 +98,7 @@ export function AppConfigSection({
 
   return (
     <>
-      {DIRECTORY_APPS.map(({ app }) => (
+      {DIRECTORY_APPS.filter(({ app }) => app === "codex").map(({ app }) => (
         <SettingsBlock
           key={app}
           id={`app-config-${app}`}
@@ -147,11 +146,6 @@ export function AppConfigSection({
           </SettingsCard>
         </SettingsBlock>
       ))}
-      <CopilotVscodeSettings
-        settings={settings}
-        isSaving={isSaving}
-        onAutoSave={onAutoSave}
-      />
     </>
   );
 }

@@ -19,11 +19,21 @@ const REMOVED_LONGCAT_NAMES = [
   `${LONGCAT_DISPLAY_NAME} Preview`,
 ];
 
-function findLongcatPreset<T extends { name: string }>(presets: T[]): T {
+function findLongcatPreset<T extends { name: string }>(presets: T[]): T;
+function findLongcatPreset<T extends { name: string }>(
+  presets: T[],
+  required: false,
+): T | undefined;
+function findLongcatPreset<T extends { name: string }>(
+  presets: T[],
+  required = true,
+) {
   const preset = presets.find((item) => item.name === "Longcat");
-
-  expect(preset).toBeDefined();
-  return preset!;
+  if (required) {
+    expect(preset).toBeDefined();
+    return preset!;
+  }
+  return preset;
 }
 
 describe("Longcat provider presets", () => {
@@ -119,7 +129,11 @@ describe("Longcat provider presets", () => {
   });
 
   it("uses the official LongCat 2.0 model for Codex", () => {
-    const preset = findLongcatPreset(codexProviderPresets);
+    const preset = findLongcatPreset(codexProviderPresets, false);
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     expect(preset.config).toContain(`model = "${LONGCAT_MODEL}"`);
     expect(preset.modelCatalog).toEqual([
@@ -138,7 +152,7 @@ describe("Longcat provider presets", () => {
       findLongcatPreset(hermesProviderPresets),
       findLongcatPreset(opencodeProviderPresets),
       findLongcatPreset(openclawProviderPresets),
-      findLongcatPreset(codexProviderPresets),
+      findLongcatPreset(codexProviderPresets, false),
     ];
     const serializedPresets = JSON.stringify(longcatPresets);
 

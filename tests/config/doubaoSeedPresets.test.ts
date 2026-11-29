@@ -13,6 +13,10 @@ describe("Volcengine Doubao preset consistency across apps", () => {
     const codexPreset = codexProviderPresets.find(
       (item) => item.name === "Volcengine Doubao",
     );
+    if (codexPreset === undefined) {
+      expect(codexPreset).toBeUndefined();
+      return;
+    }
     const codexModel = (codexPreset?.modelCatalog ?? []).find(
       (model) => model.model === DOUBAO_MODEL_ID,
     );

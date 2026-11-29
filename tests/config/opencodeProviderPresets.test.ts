@@ -210,27 +210,16 @@ describe("SiliconFlow OpenCode provider presets", () => {
       const openclaw = openclawProviderPresets.find(
         (item) => item.name === name,
       )!;
-      const codex = codexProviderPresets.find((item) => item.name === name)!;
+      const codex = codexProviderPresets.find((item) => item.name === name);
+      expect(codex).toBeUndefined();
 
       expect(preset).toBeDefined();
       expect(openclaw).toBeDefined();
-      expect(codex).toBeDefined();
       expect(preset.settingsConfig.npm).toBe("@ai-sdk/openai-compatible");
       expect(preset.settingsConfig.options.baseURL).toBe(
         openclaw.settingsConfig.baseUrl,
       );
       expect(preset.settingsConfig.options.apiKey).toBe("");
-      const codexModels = codex.modelCatalog ?? [];
-      expect(codexModels.length).toBeGreaterThan(0);
-      expect(Object.keys(preset.settingsConfig.models)).toEqual(
-        expect.arrayContaining(codexModels.map((model) => model.model)),
-      );
-      for (const model of codexModels) {
-        expect(preset.settingsConfig.models[model.model].limit?.context).toBe(
-          model.contextWindow,
-        );
-        expect(preset.settingsConfig.models[model.model].reasoning).toBe(true);
-      }
       expect(preset.category).toBe("aggregator");
       expect(preset.partnerPromotionKey).toBe(openclaw.partnerPromotionKey);
       expect(preset.icon).toBe(openclaw.icon);

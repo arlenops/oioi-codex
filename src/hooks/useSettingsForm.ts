@@ -4,7 +4,7 @@ import { useSettingsQuery } from "@/lib/query";
 import {
   DEFAULT_LANGUAGE,
   isLanguage,
-  isTraditionalChineseTag,
+  languageFromLocale,
   normalizeLanguageTag,
   type Language,
 } from "@/i18n/languages";
@@ -17,15 +17,17 @@ export type SettingsFormState = Omit<Settings, "language"> & {
 
 const normalizeLanguage = (lang?: string | null): Language => {
   if (!lang) return DEFAULT_LANGUAGE;
-  const normalized = normalizeLanguageTag(lang);
-  if (isTraditionalChineseTag(normalized)) return "zh-TW";
-  return isLanguage(normalized) ? normalized : DEFAULT_LANGUAGE;
+  return languageFromLocale(normalizeLanguageTag(lang));
 };
 
 const isSupportedLanguage = (lang?: string | null): boolean => {
   if (!lang) return false;
   const normalized = normalizeLanguageTag(lang);
-  return isLanguage(normalized) || normalized.startsWith("zh-");
+  return (
+    isLanguage(normalized) ||
+    normalized.startsWith("zh-") ||
+    normalized.startsWith("en-")
+  );
 };
 
 function normalizeSettings(

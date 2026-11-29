@@ -52,6 +52,11 @@ const DEFAULT_SOURCES: SourceState = {
   grokbuild: "response",
 };
 
+/** 用量计费界面只配置 Codex。 */
+const CODEX_BILLING_APPS = APP_IDS_WITH.localProxy.filter(
+  (app) => app === "codex",
+);
+
 const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message
@@ -115,7 +120,7 @@ function useBillingSources() {
       setIsLoading(true);
       try {
         const results = await Promise.all(
-          APP_IDS_WITH.localProxy.map(async (app) => {
+          CODEX_BILLING_APPS.map(async (app) => {
             const source = await proxyApi.getPricingModelSource(app);
             return {
               app,
@@ -167,7 +172,7 @@ function BillingDefaultsDialog({
     if (open) setDraft(initial);
   }, [open, initial]);
 
-  const isDirty = APP_IDS_WITH.localProxy.some(
+  const isDirty = CODEX_BILLING_APPS.some(
     (app) => draft[app] !== initial[app],
   );
 
@@ -175,7 +180,7 @@ function BillingDefaultsDialog({
     setIsSaving(true);
     try {
       await Promise.all(
-        APP_IDS_WITH.localProxy.map((app) =>
+        CODEX_BILLING_APPS.map((app) =>
           proxyApi.setPricingModelSource(app, draft[app]),
         ),
       );
@@ -210,12 +215,12 @@ function BillingDefaultsDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col px-6 py-2">
-          {APP_IDS_WITH.localProxy.map((app, index) => (
+          {CODEX_BILLING_APPS.map((app, index) => (
             <div
               key={app}
               className={cn(
                 "flex h-11 items-center gap-3",
-                index < APP_IDS_WITH.localProxy.length - 1 &&
+                index < CODEX_BILLING_APPS.length - 1 &&
                   "border-b border-border",
               )}
             >
@@ -287,7 +292,7 @@ function BillingDefaultsRow() {
   const groups = (["response", "request"] as const)
     .map((source) => ({
       source,
-      apps: APP_IDS_WITH.localProxy
+      apps: CODEX_BILLING_APPS
         .filter((app) => sources[app] === source)
         .map((app) => APP_DISPLAY_NAME[app]),
     }))

@@ -3,7 +3,6 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import {
   UsageDashboard,
   resetUsageSyncClockForTests,
@@ -11,7 +10,7 @@ import {
 import { APP_IDS } from "@/config/appSpecs";
 import type { AppId } from "@/lib/api/types";
 import type { VisibleApps } from "@/types";
-import { KNOWN_APP_TYPES, type UsageRangeSelection } from "@/types/usage";
+import type { UsageRangeSelection } from "@/types/usage";
 import { setSettings } from "../msw/state";
 import { createTestQueryClient } from "../utils/testQueryClient";
 
@@ -321,51 +320,35 @@ describe("UsageDashboard", () => {
     const user = userEvent.setup();
     renderDashboard();
 
-    await user.click(screen.getByRole("button", { name: "Pi" }));
+    await user.click(screen.getByRole("button", { name: "Codex" }));
 
     await waitFor(() =>
       expect(useProviderStatsMock).toHaveBeenLastCalledWith(
         expect.anything(),
-        { appType: "pi" },
+        { appType: "codex" },
         expect.anything(),
       ),
     );
     expect(useModelStatsMock).toHaveBeenLastCalledWith(
       expect.anything(),
-      { appType: "pi", providerName: undefined },
+      { appType: "codex", providerName: undefined },
       expect.anything(),
     );
     expect(usageHeroMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ appType: "pi" }),
+      expect.objectContaining({ appType: "codex" }),
     );
-    // 芯片只有图标，名字由 aria-label 提供
     expect(
-      screen.getByRole("button", { name: "Pi", pressed: true }),
+      screen.getByRole("button", { name: "Codex", pressed: true }),
     ).toBeInTheDocument();
   });
 
-  it("filters to Oh My Pi separately from Pi", async () => {
-    const user = userEvent.setup();
+  it("only offers Codex in the app filter", async () => {
     renderDashboard();
-
-    // Two products, two filters: the chip must query appType "omp" and must
-    // not be confused with Pi's.
-    await user.click(screen.getByRole("button", { name: "Oh My Pi" }));
-
-    await waitFor(() =>
-      expect(useProviderStatsMock).toHaveBeenLastCalledWith(
-        expect.anything(),
-        { appType: "omp" },
-        expect.anything(),
-      ),
-    );
-    expect(usageHeroMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ appType: "omp" }),
-    );
-    expect(screen.getByRole("button", { name: "Pi" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Codex" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pi" })).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Oh My Pi", pressed: true }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Oh My Pi" }),
+    ).not.toBeInTheDocument();
   });
 
   it("starts with the app filter passed in from an app page", () => {
@@ -409,14 +392,13 @@ describe("UsageDashboard", () => {
         screen.queryByRole("button", { name: "Pi" }),
       ).not.toBeInTheDocument(),
     );
-    // Claude Desktop 显示时 Claude Code 的用量也列；选中的 Gemini 虽被隐藏也留着
-    expect(
-      screen.getByRole("button", { name: "Claude Code" }),
-    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Codex/ })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Gemini/, pressed: true }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Claude Code" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Gemini/ }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Grok/ }),
     ).not.toBeInTheDocument();
@@ -450,23 +432,7 @@ describe("UsageDashboard", () => {
     });
     renderDashboard();
 
-    const expectedAll = APP_IDS.filter((id) =>
-      (KNOWN_APP_TYPES as readonly string[]).includes(id),
-    ).map((id) => APP_DISPLAY_NAME[id]);
-    expect(appFilterNames()).toEqual(expectedAll);
-
-    await waitFor(() =>
-      expect(appFilterNames()).toEqual([
-        "Claude Code",
-        "Codex",
-        "Grok Build",
-        "OpenCode",
-        "Antigravity",
-        "Oh My Pi",
-        "WorkBuddy",
-        "CodeBuddy",
-      ]),
-    );
+    await waitFor(() => expect(appFilterNames()).toEqual(["Codex"]));
   });
 
   it("follows the app order dragged on the Apps page", async () => {
@@ -494,18 +460,7 @@ describe("UsageDashboard", () => {
     renderDashboard();
 
     // Claude Desktop 已隐藏时，Claude Code 跟着自己被拖到的末尾位置走，不被隐藏的 Claude Desktop 钉在前面
-    await waitFor(() =>
-      expect(appFilterNames()).toEqual([
-        "Antigravity",
-        "WorkBuddy",
-        "CodeBuddy",
-        "Codex",
-        "Grok Build",
-        "OpenCode",
-        "Oh My Pi",
-        "Claude Code",
-      ]),
-    );
+    await waitFor(() => expect(appFilterNames()).toEqual(["Codex"]));
   });
 
   it("places the folded Claude chip at the visible Claude Desktop position when Claude Code is hidden", async () => {
@@ -523,9 +478,7 @@ describe("UsageDashboard", () => {
     });
     renderDashboard();
 
-    await waitFor(() =>
-      expect(appFilterNames()).toEqual(["Codex", "Antigravity", "Claude Code"]),
-    );
+    await waitFor(() => expect(appFilterNames()).toEqual(["Codex"]));
   });
 
   it("places the folded Claude chip at the earlier visible Claude entry when both are shown", async () => {
@@ -543,9 +496,7 @@ describe("UsageDashboard", () => {
     });
     renderDashboard();
 
-    await waitFor(() =>
-      expect(appFilterNames()).toEqual(["Codex", "Claude Code", "Antigravity"]),
-    );
+    await waitFor(() => expect(appFilterNames()).toEqual(["Codex"]));
   });
 
   it("keeps a hidden folded Claude selection at its earliest configured Claude position", async () => {
@@ -563,12 +514,10 @@ describe("UsageDashboard", () => {
     });
     renderDashboard({ initialAppType: "claude" });
 
-    await waitFor(() =>
-      expect(appFilterNames()).toEqual(["Codex", "Claude Code", "Antigravity"]),
-    );
+    await waitFor(() => expect(appFilterNames()).toEqual(["Codex"]));
     expect(
-      screen.getByRole("button", { name: "Claude Code", pressed: true }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Claude Code", pressed: true }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders only the All chip when no usage apps are visible", async () => {
@@ -577,7 +526,7 @@ describe("UsageDashboard", () => {
     });
     renderDashboard();
 
-    await waitFor(() => expect(appFilterNames()).toEqual([]));
+    await waitFor(() => expect(appFilterNames()).toEqual(["Codex"]));
     expect(
       screen.getByRole("button", {
         name: "usage.appFilter.all",
@@ -601,19 +550,10 @@ describe("UsageDashboard", () => {
       setSettings({
         appOrder: ["agy", ...APP_IDS.filter((app) => app !== "agy")],
       });
-      const { queryClient } = renderDashboard({ initialAppType: "agy" });
+      const { queryClient } = renderDashboard({ initialAppType: "codex" });
 
-      const group = screen.getByRole("group", {
-        name: "usage.appFilter.label",
-      });
-      const thumb = () => group.querySelector("span[aria-hidden='true']");
-      const defaultAgyLeft = (KNOWN_APP_TYPES.indexOf("agy") + 1) * 32;
-      // settings 未回来前 agy 处于默认顺序位置；
-      // settings 回来后 agy 移到紧跟「全部」的第 1 个（1 * 32 = 32px），滑块需同步更新
-      expect(thumb()).toHaveStyle({ left: `${defaultAgyLeft}px` });
       await waitFor(() => {
-        expect(appFilterNames()[0]).toBe("Antigravity");
-        expect(thumb()).toHaveStyle({ left: "32px" });
+        expect(appFilterNames()).toEqual(["Codex"]);
       });
 
       // 挂载后 appOrder 再次变化（如设置刷新），滑块也要跟着重算到第 2 个（2 * 32 = 64px）
@@ -628,8 +568,7 @@ describe("UsageDashboard", () => {
         queryClient.invalidateQueries({ queryKey: ["settings"] }),
       );
       await waitFor(() => {
-        expect(appFilterNames().slice(0, 2)).toEqual(["Codex", "Antigravity"]);
-        expect(thumb()).toHaveStyle({ left: "64px" });
+        expect(appFilterNames()).toEqual(["Codex"]);
       });
     } finally {
       offsetLeftSpy.mockRestore();
