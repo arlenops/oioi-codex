@@ -102,5 +102,7 @@ fn load_valid_v2_config_succeeds() {
     assert!(loaded
         .get_manager(&oioi_codex_lib::AppType::Claude)
         .is_some());
-    assert!(loaded.get_manager(&oioi_codex_lib::AppType::Codex).is_some());
+    assert!(loaded
+        .get_manager(&oioi_codex_lib::AppType::Codex)
+        .is_some());
 }

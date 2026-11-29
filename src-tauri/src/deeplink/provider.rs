@@ -615,7 +615,10 @@ const OIOI_USAGE_SCRIPT_CODE: &str = r#"({
 fn is_oioi_endpoint(endpoint: &str) -> bool {
     url::Url::parse(endpoint.trim())
         .ok()
-        .and_then(|url| url.host_str().map(|host| host.eq_ignore_ascii_case(OIOI_API_HOST)))
+        .and_then(|url| {
+            url.host_str()
+                .map(|host| host.eq_ignore_ascii_case(OIOI_API_HOST))
+        })
         .unwrap_or(false)
 }
 
@@ -667,8 +670,7 @@ fn build_provider_meta(
         && request.usage_user_id.is_none()
         && request.usage_auto_interval.is_none()
     {
-        if matches!(app_type, AppType::Codex) && is_oioi_endpoint(&get_primary_endpoint(request))
-        {
+        if matches!(app_type, AppType::Codex) && is_oioi_endpoint(&get_primary_endpoint(request)) {
             return Ok(Some(oioi_usage_meta()));
         }
         return Ok(None);
@@ -946,7 +948,11 @@ fn build_codex_settings(request: &DeepLinkImportRequest) -> Result<serde_json::V
     let model_name = request
         .model
         .as_deref()
-        .unwrap_or(if oioi { OIOI_DEFAULT_MODEL } else { "gpt-5-codex" })
+        .unwrap_or(if oioi {
+            OIOI_DEFAULT_MODEL
+        } else {
+            "gpt-5-codex"
+        })
         .to_string();
 
     let link_config = match decode_link_config(request)? {

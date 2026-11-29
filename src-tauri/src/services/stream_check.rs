@@ -17,10 +17,10 @@
 //! 的成败驱动（被动）。两者职责分离——可达性回答"能不能到"，真实流量回答"能不能用"。
 
 use reqwest::header::HeaderValue;
-use url::Url;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
+use url::Url;
 
 use crate::app_config::AppType;
 use crate::error::AppError;

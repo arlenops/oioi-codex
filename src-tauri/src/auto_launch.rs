@@ -68,7 +68,8 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn test_get_macos_app_bundle_path_valid() {
-        let exe_path = std::path::Path::new("/Applications/OiOi-Codex.app/Contents/MacOS/OiOi-Codex");
+        let exe_path =
+            std::path::Path::new("/Applications/OiOi-Codex.app/Contents/MacOS/OiOi-Codex");
         let result = get_macos_app_bundle_path(exe_path);
         assert_eq!(
             result,
