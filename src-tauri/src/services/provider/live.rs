@@ -1084,7 +1084,7 @@ pub fn read_live_settings(app_type: AppType) -> Result<Value, AppError> {
         AppType::Codex => {
             let mut result = crate::codex_config::read_codex_live_settings()?;
             // `modelCatalog` is a cc-switch private field that lives only in
-            // the DB SSOT plus the `cc-switch-model-catalog.json` projection
+            // the DB SSOT plus the `oioi-codex-model-catalog.json` projection
             // file — it is never inlined into `auth.json` or `config.toml`.
             // Reverse-parse the projection so the edit form for the active
             // Codex provider doesn't see an empty mapping table.
@@ -1458,7 +1458,7 @@ fn remove_opencode_provider_from_live(provider_id: &str) -> Result<(), AppError>
 /// Import all providers from OpenCode live config to database
 ///
 /// This imports existing providers from ~/.config/opencode/opencode.json
-/// into the CC Switch database. Each provider found will be added to the
+/// into the OiOi-Codex database. Each provider found will be added to the
 /// database with is_current set to false.
 pub fn import_opencode_providers_from_live(state: &AppState) -> Result<usize, AppError> {
     use crate::opencode_config;
@@ -1554,7 +1554,7 @@ pub fn import_opencode_providers_from_live(state: &AppState) -> Result<usize, Ap
 /// 从 ZCode 的个人规则文件导入供应商到数据库。
 ///
 /// 用户在 ZCode 里自己建的规则（内置 / 账号连接、从模板新建的、新建空白的）归 ZCode 管，
-/// 导入时跳过（见 [`crate::zcode_config::is_zcode_user_owned_rule`]）：CC Switch 表达不全
+/// 导入时跳过（见 [`crate::zcode_config::is_zcode_user_owned_rule`]）：OiOi-Codex 表达不全
 /// 它们的模板和端点，导入后一回写就会丢字段。
 pub fn import_zcode_providers_from_live(state: &AppState) -> Result<usize, AppError> {
     let providers = crate::zcode_config::get_providers()?;
@@ -1582,7 +1582,7 @@ pub fn import_zcode_providers_from_live(state: &AppState) -> Result<usize, AppEr
             match state.db.get_provider_by_id(&id, &AppType::ZCode) {
                 Ok(Some(existing)) => {
                     // 字段级合并：只覆盖 ZCode 原生配置里真正存在的字段，
-                    // 保留用户在 CC Switch 里改过的其余内容（如 notes、category）。
+                    // 保留用户在 OiOi-Codex 里改过的其余内容（如 notes、category）。
                     let merged = merge_zcode_settings(&existing.settings_config, &settings_config);
                     if existing.settings_config != merged || existing.name != name {
                         let mut provider = existing;
@@ -1679,7 +1679,7 @@ fn merge_zcode_settings(current: &Value, live: &Value) -> Value {
 /// Import all providers from OpenClaw live config to database
 ///
 /// This imports existing providers from ~/.openclaw/openclaw.json
-/// into the CC Switch database. Each provider found will be added to the
+/// into the OiOi-Codex database. Each provider found will be added to the
 /// database with is_current set to false.
 pub fn import_openclaw_providers_from_live(state: &AppState) -> Result<usize, AppError> {
     use crate::openclaw_config;
@@ -1767,7 +1767,7 @@ pub fn import_openclaw_providers_from_live(state: &AppState) -> Result<usize, Ap
 /// Import all providers from Hermes live config to database
 ///
 /// This imports existing providers from ~/.hermes/config.yaml
-/// into the CC Switch database. Each provider found will be added to the
+/// into the OiOi-Codex database. Each provider found will be added to the
 /// database with is_current set to false.
 pub fn import_hermes_providers_from_live(state: &AppState) -> Result<usize, AppError> {
     use crate::hermes_config;

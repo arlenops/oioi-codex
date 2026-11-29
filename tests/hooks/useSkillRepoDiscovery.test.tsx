@@ -281,7 +281,7 @@ describe("useRefreshDiscoverableSkills", () => {
       failures: [],
     };
     localStorage.setItem(
-      "cc-switch-cache:skills.discoverable.v1",
+      "oioi-codex-cache:skills.discoverable.v1",
       JSON.stringify({ ...cached, repoConfig: skillRepoConfigKey(repos) }),
     );
     apiMocks.discoverAvailable.mockResolvedValue({
@@ -314,7 +314,7 @@ describe("useRefreshDiscoverableSkills", () => {
 
   it("checks restored repository configuration before reusing a cache on first mount", async () => {
     localStorage.setItem(
-      "cc-switch-cache:skills.discoverable.v1",
+      "oioi-codex-cache:skills.discoverable.v1",
       JSON.stringify({
         skills: [skill("a", "one", "removed")],
         failures: [],
@@ -344,7 +344,7 @@ describe("useRefreshDiscoverableSkills", () => {
     "refreshes when a synced repository configuration changes: %j",
     async (repo) => {
       localStorage.setItem(
-        "cc-switch-cache:skills.discoverable.v1",
+        "oioi-codex-cache:skills.discoverable.v1",
         JSON.stringify({
           skills: [skill("a", "one", "old")],
           failures: [],
@@ -367,7 +367,7 @@ describe("useRefreshDiscoverableSkills", () => {
 
   it("revalidates legacy caches without a repository configuration", async () => {
     localStorage.setItem(
-      "cc-switch-cache:skills.discoverable.v1",
+      "oioi-codex-cache:skills.discoverable.v1",
       JSON.stringify({ skills: [skill("a", "one", "old")], failures: [] }),
     );
     apiMocks.discoverAvailable.mockResolvedValue({ skills: [], failures: [] });
@@ -452,7 +452,7 @@ describe("useRefreshDiscoverableSkills", () => {
       expect(apiMocks.discoverAvailable).toHaveBeenCalledTimes(2),
     );
     const persisted = JSON.parse(
-      localStorage.getItem("cc-switch-cache:skills.discoverable.v1") ?? "{}",
+      localStorage.getItem("oioi-codex-cache:skills.discoverable.v1") ?? "{}",
     ) as SkillDiscoveryResult;
     expect(persisted.skills?.map((s) => s.name)).toEqual(["public-skill"]);
     queryClient.clear();

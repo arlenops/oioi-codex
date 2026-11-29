@@ -246,8 +246,8 @@ describe("App integration with MSW", () => {
     };
     windowMocks.onResized.mockImplementation(listen);
     windowMocks.onScaleChanged.mockImplementation(listen);
-    localStorage.removeItem("cc-switch-last-view");
-    localStorage.removeItem("cc-switch-last-app");
+    localStorage.removeItem("oioi-codex-last-view");
+    localStorage.removeItem("oioi-codex-last-app");
   });
 
   it("covers basic provider flows via real hooks", async () => {
@@ -629,7 +629,7 @@ describe("App integration with MSW", () => {
   ])(
     "blocks incomplete OpenCode copies before saving or sorting: %j",
     async (settingsConfig) => {
-      localStorage.setItem("cc-switch-last-app", "opencode");
+      localStorage.setItem("oioi-codex-last-app", "opencode");
       setProviders("opencode", {
         "opencode-go": {
           id: "opencode-go",
@@ -670,7 +670,7 @@ describe("App integration with MSW", () => {
   );
 
   it.skip("duplicates complete OpenCode providers using an unused ID", async () => {
-    localStorage.setItem("cc-switch-last-app", "opencode");
+    localStorage.setItem("oioi-codex-last-app", "opencode");
     setProviders("opencode", {
       custom: {
         id: "custom",
@@ -709,7 +709,7 @@ describe("App integration with MSW", () => {
   ])(
     "blocks incomplete native OpenCode copies with a V2 message: %j",
     async ({ settingsConfig, meta }) => {
-      localStorage.setItem("cc-switch-last-app", "opencode");
+      localStorage.setItem("oioi-codex-last-app", "opencode");
       setProviders("opencode", {
         native: {
           id: "native",
@@ -744,7 +744,7 @@ describe("App integration with MSW", () => {
   );
 
   it.skip("duplicates complete native OpenCode providers using an unused ID", async () => {
-    localStorage.setItem("cc-switch-last-app", "opencode");
+    localStorage.setItem("oioi-codex-last-app", "opencode");
     setProviders("opencode", {
       native: {
         id: "native",
@@ -776,7 +776,7 @@ describe("App integration with MSW", () => {
   });
 
   it.skip("duplicates MiniMax Code providers under a generated unused key", async () => {
-    localStorage.setItem("cc-switch-last-app", "mcode");
+    localStorage.setItem("oioi-codex-last-app", "mcode");
     const provider = (id: string, name: string) => ({
       id,
       name,
@@ -812,7 +812,7 @@ describe("App integration with MSW", () => {
   });
 
   it.skip("refreshes MiniMax Code provider membership after removing it from live config", async () => {
-    localStorage.setItem("cc-switch-last-app", "mcode");
+    localStorage.setItem("oioi-codex-last-app", "mcode");
     let liveConfigManaged = true;
     let providerRequests = 0;
     server.use(
@@ -867,7 +867,7 @@ describe("App integration with MSW", () => {
   });
 
   it.skip("rereads Kimi's default after a removal is refused for a stale default", async () => {
-    localStorage.setItem("cc-switch-last-app", "kimi");
+    localStorage.setItem("oioi-codex-last-app", "kimi");
     let kimiCurrent = "kimi-sub";
     let currentRequests = 0;
     server.use(
@@ -935,7 +935,7 @@ describe("App integration with MSW", () => {
   });
 
   it.skip("warns without blocking when removing Pi's global default provider", async () => {
-    localStorage.setItem("cc-switch-last-app", "pi");
+    localStorage.setItem("oioi-codex-last-app", "pi");
     setProviders("pi", {
       custom: {
         id: "custom",
@@ -1028,7 +1028,7 @@ describe("App integration with MSW", () => {
   });
 
   it("renders the Skills page with its own header", async () => {
-    localStorage.setItem("cc-switch-last-view", "skills");
+    localStorage.setItem("oioi-codex-last-view", "skills");
     const { default: App } = await import("@/App");
     renderApp(App);
 
@@ -1116,7 +1116,7 @@ describe("App integration with MSW", () => {
   });
 
   it("opens the old skillsDiscovery view as the Discover segment", async () => {
-    localStorage.setItem("cc-switch-last-view", "skillsDiscovery");
+    localStorage.setItem("oioi-codex-last-view", "skillsDiscovery");
     const { default: App } = await import("@/App");
     renderApp(App);
 

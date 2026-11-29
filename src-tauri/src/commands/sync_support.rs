@@ -297,7 +297,7 @@ mod tests {
             base_url: "https://dav.example.com/dav/".to_string(),
             username: "alice".to_string(),
             password: "secret".to_string(),
-            remote_root: "cc-switch-sync".to_string(),
+            remote_root: "oioi-codex-sync".to_string(),
             profile: "default".to_string(),
             ..WebDavSyncSettings::default()
         }

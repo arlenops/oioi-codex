@@ -1,6 +1,6 @@
-//! Antigravity CLI 的官方账号：在 CC Switch 里加号、切号。
+//! Antigravity CLI 的官方账号：在 OiOi-Codex 里加号、切号。
 //!
-//! agy 只有一份全局登录，存在系统钥匙串里（见 `keychain`）。CC Switch 自己存每个账号的整份
+//! agy 只有一份全局登录，存在系统钥匙串里（见 `keychain`）。OiOi-Codex 自己存每个账号的整份
 //! 登录数据（`agy_accounts.json`，0600，不随云同步），切换就是把目标账号那份写进钥匙串，
 //! agy 下次启动就是这个号。账号按 id_token 的 `sub` 区分（邮箱可能相同前缀，名字可改）；
 //! agy 1.5 起钥匙串里没有 id_token，按 refresh token / 邮箱对回已收录的号（见 `read_live`）。
@@ -8,7 +8,7 @@
 //! 几条规矩：
 //! - 写之前先把钥匙串里现在那份收回来：是已收录的号就更新它（agy 续期后写回的新 access
 //!   token）；不认识的号直接收录，切走也不会丢。认不出格式的整条暂存到 `agy-login-stash.json`。
-//! - 从 CC Switch 删账号只删自己的副本，永远不动钥匙串（不替 agy 登出）。
+//! - 从 OiOi-Codex 删账号只删自己的副本，永远不动钥匙串（不替 agy 登出）。
 //! - 不自动换号：额度用完、请求出错都不切，切换只由用户触发。
 //! - 不发任何网络请求，不用 agy 的身份：不用 agy 的 OAuth 客户端登录或续期，也不拿 agy 的令牌
 //!   去问 Google。加号是在 agy 里登录（`start_login` 打开终端运行 agy，钥匙串变了就收录）；
@@ -91,7 +91,7 @@ struct StoreFile {
     version: u32,
     #[serde(default)]
     accounts: BTreeMap<String, AccountData>,
-    /// 用户在 CC Switch 里删掉、但 agy 还登着的号：查看状态时不再自动收回来。
+    /// 用户在 OiOi-Codex 里删掉、但 agy 还登着的号：查看状态时不再自动收回来。
     /// 切走它时照样收录（切换绝不弄丢登录），收录后就从这里去掉。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dismissed: Vec<String>,
@@ -208,7 +208,7 @@ impl AgyAccountManager {
     // ---------- 在 agy 里登录 ----------
 
     /// 开始「添加账号」：先把 agy 现在登着的号收进来（用户接着在 agy 里 `/logout`，
-    /// 原来的登录就只剩 CC Switch 这份），再记下钥匙串现在的样子。终端由调用方打开。
+    /// 原来的登录就只剩 OiOi-Codex 这份），再记下钥匙串现在的样子。终端由调用方打开。
     pub async fn start_login(&self) -> Result<LoginStart, AppError> {
         if !keychain::supported() {
             return Err(keychain::unsupported_error());
@@ -369,7 +369,7 @@ impl AgyAccountManager {
         ))
     }
 
-    /// 只删 CC Switch 里的副本。删的是 agy 正登着的号时记下来，免得查看状态时又被收回来。
+    /// 只删 OiOi-Codex 里的副本。删的是 agy 正登着的号时记下来，免得查看状态时又被收回来。
     pub async fn remove(&self, account_id: &str) -> Result<(), AppError> {
         let mut store = self.store.lock().await;
         let Some(removed) = store.accounts.remove(account_id) else {
@@ -406,7 +406,7 @@ impl AgyAccountManager {
     // ---------- 额度 ----------
 
     /// agy 现在登着哪个已收录的号（顺手把钥匙串里的登录收进账号表）。没登录、读不到、
-    /// 格式不认识、或用户在 CC Switch 里删过这个号时为 `None`。
+    /// 格式不认识、或用户在 OiOi-Codex 里删过这个号时为 `None`。
     pub async fn current_account_id(&self) -> Option<String> {
         if !keychain::supported() {
             return None;
@@ -621,7 +621,7 @@ fn live_email(credential: &Value) -> Option<String> {
 }
 
 /// 这份登录对应哪个已收录（或已删但仍在钥匙串里）的号：同一个 refresh token 优先，
-/// 其次邮箱相同（在 agy 里重新登录过同一个号，或刚在 CC Switch 里删掉的号）。
+/// 其次邮箱相同（在 agy 里重新登录过同一个号，或刚在 OiOi-Codex 里删掉的号）。
 fn match_stored(store: &StoreFile, credential: &Value) -> Option<identity::IdentityClaims> {
     let refresh_token = refresh_token_of(credential)?;
     let email = live_email(credential);

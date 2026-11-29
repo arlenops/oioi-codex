@@ -34,8 +34,8 @@ interface AgyOAuthSectionProps {
 
 /**
  * 授权中心的 Antigravity 账号组。agy 只有一份全局登录（系统钥匙串），「默认」就是 agy 现在
- * 登着的那个号；「切换」把选中的号写进去。在这里删账号只删 CC Switch 的副本，不让 agy 登出。
- * 「添加账号」打开终端运行 agy，用户在 agy 里登录（CC Switch 不用 agy 的 OAuth 客户端），
+ * 登着的那个号；「切换」把选中的号写进去。在这里删账号只删 OiOi-Codex 的副本，不让 agy 登出。
+ * 「添加账号」打开终端运行 agy，用户在 agy 里登录（OiOi-Codex 不用 agy 的 OAuth 客户端），
  * 钥匙串里的登录换了就收录。额度只问得到 agy 当前登着的号。
  */
 export const AgyOAuthSection: React.FC<AgyOAuthSectionProps> = ({

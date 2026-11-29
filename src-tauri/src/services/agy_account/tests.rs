@@ -241,7 +241,7 @@ mod switching {
     async fn switching_writes_the_target_and_keeps_the_displaced_login() {
         let (dir, login, manager) = manager();
         add(&manager, "bob").await;
-        // agy 登着一个 CC Switch 还没见过的号
+        // agy 登着一个 OiOi-Codex 还没见过的号
         set_live(&login, &credential("alice", "a1"));
 
         manager.switch_to("bob").await.unwrap();
@@ -394,7 +394,7 @@ mod switching {
         assert_eq!(manager.current_account_id().await.as_deref(), Some("bob"));
         assert_eq!(manager.list().await.len(), 2);
 
-        // 在 CC Switch 里删掉的号不再收回来
+        // 在 OiOi-Codex 里删掉的号不再收回来
         manager.remove("bob").await.unwrap();
         assert_eq!(manager.current_account_id().await, None);
         assert_eq!(*login.writes.lock().unwrap(), 0);

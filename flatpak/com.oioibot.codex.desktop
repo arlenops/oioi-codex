@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OiOi-Codex
+Comment=Codex provider manager. Based on CC Switch (MIT).
+Exec=oioi-codex
+Icon=com.oioibot.codex
+Terminal=false
+Categories=Utility;Development;
+StartupNotify=true

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CC Switch",
+  "productName": "OiOi-Codex",
   "version": "4.0.44",
-  "identifier": "com.ccswitch.desktop",
+  "identifier": "com.oioibot.codex",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
@@ -58,14 +58,13 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["ccswitch"]
+        "schemes": ["oioi-codex"]
       }
     },
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM4MDI4QzlBNTczOTI4RTMKUldUaktEbFhtb3dDeUM5US9kT0FmdGR5Ti9vQzcwa2dTMlpibDVDUmQ2M0VGTzVOWnd0SGpFVlEK",
+      "pubkey": "PLACEHOLDER_RUN_pnpm_tauri_signer_generate_AND_PASTE_THE_PUBLIC_KEY",
       "endpoints": [
-        "https://dl.ccswitch.io/latest.json",
-        "https://github.com/farion1231/cc-switch/releases/latest/download/latest.json"
+        "https://github.com/arlenops/oioi-codex/releases/latest/download/latest.json"
       ]
     }
   }

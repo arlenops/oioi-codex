@@ -36,7 +36,7 @@ interface AboutSectionProps {
 let appVersionCache: string | null = null;
 
 // 邀 Star 条关掉后记在本机（纯界面偏好，不进库、不随云同步）
-const STAR_PROMPT_DISMISSED_KEY = "ccswitch:about:starPromptDismissed";
+const STAR_PROMPT_DISMISSED_KEY = "oioi-codex:about:starPromptDismissed";
 
 function readStarPromptDismissed(): boolean {
   try {
@@ -137,13 +137,13 @@ export function AboutSection({
 
       if (!displayVersion) {
         await settingsApi.openExternal(
-          "https://github.com/farion1231/cc-switch/releases",
+          "https://github.com/arlenops/oioi-codex/releases",
         );
         return;
       }
 
       await settingsApi.openExternal(
-        `https://github.com/farion1231/cc-switch/releases/tag/${displayVersion}`,
+        `https://github.com/arlenops/oioi-codex/releases/tag/${displayVersion}`,
       );
     } catch (error) {
       console.error("[AboutSection] Failed to open release notes", error);
@@ -152,7 +152,7 @@ export function AboutSection({
   }, [t, updateInfo?.availableVersion, version]);
 
   const handleOpenGithub = useCallback(() => {
-    void settingsApi.openExternal("https://github.com/farion1231/cc-switch");
+    void settingsApi.openExternal("https://github.com/arlenops/oioi-codex");
   }, []);
 
   const handleDismissStarPrompt = useCallback(() => {
@@ -237,7 +237,18 @@ export function AboutSection({
           className="h-10 w-10 shrink-0 p-1"
         />
         <div className="min-w-0 flex-1">
-          <div className="text-title text-fg-1">CC Switch</div>
+          <div className="text-title text-fg-1">OiOi-Codex</div>
+          <button
+            type="button"
+            className="text-caption text-fg-2 underline-offset-2 hover:underline"
+            onClick={() =>
+              settingsApi.openExternal(
+                "https://github.com/farion1231/cc-switch",
+              )
+            }
+          >
+            Based on CC Switch (MIT)
+          </button>
           <div className="flex flex-wrap items-center gap-2 text-caption text-fg-2">
             {isLoadingVersion ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -360,10 +371,12 @@ export function AboutSection({
           type="button"
           variant="neutral"
           size="compact"
-          onClick={() => settingsApi.openExternal("https://ccswitch.io")}
+          onClick={() =>
+            settingsApi.openExternal("https://github.com/farion1231/cc-switch")
+          }
         >
           <Globe className="h-3.5 w-3.5" />
-          {t("settings.officialWebsite")}
+          Based on CC Switch (MIT)
         </Button>
         <Button
           type="button"

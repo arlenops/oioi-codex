@@ -1,7 +1,7 @@
 {
-  "name": "cc-switch",
+  "name": "oioi-codex",
   "version": "4.0.44",
-  "description": "All-in-One Assistant for Claude Code, Codex & Gemini CLI",
+  "description": "Codex provider manager",
   "type": "module",
   "scripts": {
     "dev": "pnpm tauri dev",

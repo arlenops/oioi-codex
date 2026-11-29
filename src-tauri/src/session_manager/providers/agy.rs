@@ -21,7 +21,7 @@ use std::{
 /// Antigravity CLI keeps sessions in `~/.gemini/antigravity-cli/brain`, while the IDE writes the
 /// same layout to `~/.gemini/antigravity/brain`, and standalone ACP runs write to
 /// `~/.gemini/antigravity-acp/brain`. API-key providers run agy with a private `--gemini_dir`
-/// (`~/.cc-switch/agy/<provider>/`), so their sessions live under that directory's
+/// (`~/.oioi-codex/agy/<provider>/`), so their sessions live under that directory's
 /// `antigravity-cli/brain`. T3 Code runs `antigravity-acp` with an isolated `GEMINI_HOME` per
 /// instance (`~/.t3/userdata/providers/antigravity/<instance>/antigravity-acp/brain`, or under
 /// `$T3CODE_HOME`). All of them are scanned.
@@ -36,7 +36,7 @@ pub fn session_roots() -> Vec<PathBuf> {
 enum ResumeMode {
     /// Default CLI/IDE conversation resumed with `agy --conversation=<id>`.
     Default,
-    /// CC Switch API-key private profile resumed with `agy --gemini_dir=<dir> --conversation=<id>`.
+    /// OiOi-Codex API-key private profile resumed with `agy --gemini_dir=<dir> --conversation=<id>`.
     PrivateProfile(PathBuf),
     /// External ACP-managed conversation (standalone `antigravity-acp` or T3 Code) that cannot
     /// be resumed via `agy --conversation`.
@@ -2050,12 +2050,12 @@ mod tests {
             sessions[0].resume_command.as_deref(),
             Some("agy --conversation=abc-123")
         );
-        let private = PathBuf::from("/home/me/.cc-switch/agy/relay");
+        let private = PathBuf::from("/home/me/.oioi-codex/agy/relay");
         assert_eq!(
             scan_root(dir.path(), &ResumeMode::PrivateProfile(private))[0]
                 .resume_command
                 .as_deref(),
-            Some("agy --gemini_dir=/home/me/.cc-switch/agy/relay --conversation=abc-123")
+            Some("agy --gemini_dir=/home/me/.oioi-codex/agy/relay --conversation=abc-123")
         );
         let messages = load_messages(&file).unwrap();
         assert_eq!(messages.len(), 2);
@@ -3523,7 +3523,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let default_t3 = home.path().join(".t3");
         let custom_t3 = home.path().join("custom-t3");
-        let key_profiles = home.path().join(".cc-switch/agy");
+        let key_profiles = home.path().join(".oioi-codex/agy");
         let key_profile = key_profiles.join("relay");
         let userdata_inst_b = default_t3.join("userdata/providers/antigravity/inst-b");
         let userdata_inst_a = default_t3.join("userdata/providers/antigravity/inst-a");
