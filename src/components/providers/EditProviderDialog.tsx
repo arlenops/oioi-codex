@@ -11,7 +11,6 @@ import {
   ProviderForm,
   type ProviderFormValues,
 } from "@/components/providers/forms/ProviderForm";
-import { AuthSettingsPanel } from "@/components/providers/AuthSettingsPanel";
 import {
   openclawApi,
   providersApi,
@@ -440,7 +439,6 @@ export function EditProviderDialog({
           submitLabel={t("common.save")}
           onSubmit={handleSubmit}
           onCancel={closeDialog}
-          onManageAuthAccounts={setAuthSettingsTarget}
           onSubmittingChange={handleSubmittingChange}
           onSubmitReadyChange={handleSubmitReadyChange}
           initialData={initialData}
@@ -452,10 +450,6 @@ export function EditProviderDialog({
         />
       )}
       {conflictDialog}
-      <AuthSettingsPanel
-        target={authSettingsTarget}
-        onClose={() => setAuthSettingsTarget(null)}
-      />
     </FullScreenPanel>
   );
 }

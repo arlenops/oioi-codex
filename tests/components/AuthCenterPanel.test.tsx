@@ -196,7 +196,36 @@ const onlyVisibleApps = (
   ) as Settings["visibleApps"];
 };
 
+const CODEX_ACCOUNT_CARDS = ["copilot", "codex", "xai"];
+const CODEX_ACCOUNT_HELP = [
+  ["copilot", "bottom"],
+  ["codex", "bottom"],
+  ["xai", "top"],
+];
+
 describe("AuthCenterPanel card order and visibility", () => {
+  afterEach(() => {
+    mocks.settings = undefined;
+    mocks.canSwitchAgy = true;
+  });
+
+  it("only shows accounts Codex can use, even when old settings show other apps", () => {
+    mocks.settings = {
+      visibleApps: onlyVisibleApps("claude", "kimi", "agy"),
+      appOrder: ["agy", "kimi", "claude", "codex"],
+    };
+    render(<AuthCenterPanel />);
+    expect(cardOrder()).toEqual(CODEX_ACCOUNT_CARDS);
+    expect(cardHelpSides()).toEqual(CODEX_ACCOUNT_HELP);
+  });
+
+  it("keeps a provider-form target visible beside the Codex accounts", () => {
+    render(<AuthCenterPanel authScrollTarget="kimi_oauth" />);
+    expect(cardOrder()).toEqual([...CODEX_ACCOUNT_CARDS, "kimi"]);
+  });
+});
+
+describe.skip("AuthCenterPanel multi-app card order (not used by OiOi-Codex)", () => {
   afterEach(() => {
     mocks.settings = undefined;
     mocks.canSwitchAgy = true;

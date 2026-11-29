@@ -108,7 +108,7 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
   const [clientHostError, setClientHostError] = useState<string | null>(null);
   const [confirmExitAll, setConfirmExitAll] = useState(false);
   const [failoverApp, setFailoverApp] =
-    useState<AppIdWith<"localProxy">>("claude");
+    useState<AppIdWith<"localProxy">>("codex");
 
   useEffect(() => {
     if (config) {
@@ -121,8 +121,9 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
     if (savedClientHost !== undefined) setClientHost(savedClientHost);
   }, [savedClientHost]);
 
+  const routeApps = ROUTE_MODE_APP_IDS.filter((app) => app === "codex");
   const modeQueries = useQueries({
-    queries: ROUTE_MODE_APP_IDS.map((app) => ({
+    queries: routeApps.map((app) => ({
       queryKey: ["providers", app, "mode"],
       queryFn: () => proxyApi.getAppMode(app),
     })),
@@ -135,7 +136,7 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
     "claude-desktop": useProvidersQuery("claude-desktop").data,
   };
 
-  const usingApps = ROUTE_MODE_APP_IDS.flatMap((app, index) => {
+  const usingApps = routeApps.flatMap((app, index) => {
     const view = modeQueries[index]?.data;
     if (!view || view.mode === "direct") return [];
     const routeName =
@@ -436,10 +437,12 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
             aria-label={t("settings.advanced.failover.title")}
             value={failoverApp}
             onValueChange={setFailoverApp}
-            items={APP_IDS_WITH.localProxy.map((app) => ({
-              value: app,
-              label: APP_DISPLAY_NAME[app],
-            }))}
+            items={APP_IDS_WITH.localProxy.filter((app) => app === "codex").map(
+              (app) => ({
+                value: app,
+                label: APP_DISPLAY_NAME[app],
+              }),
+            )}
           />
           <AutoFailoverConfigPanel key={failoverApp} appType={failoverApp} />
         </div>

@@ -24,101 +24,87 @@ fn default_true() -> bool {
     true
 }
 
-/// 主页面显示的应用配置
+/// 主页面显示的应用配置。OiOi-Codex 只允许 Codex：缺省和其他应用的旧值都按隐藏处理。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisibleApps {
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub claude: bool,
     #[serde(
         rename = "claude-desktop",
         alias = "claudeDesktop",
         alias = "claude_desktop",
-        default = "default_true"
+        default
     )]
     pub claude_desktop: bool,
     #[serde(default = "default_true")]
     pub codex: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub gemini: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub grokbuild: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub opencode: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub openclaw: bool,
     #[serde(default)]
     pub hermes: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub pi: bool,
     #[serde(default)]
     pub omp: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub mcode: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub kimi: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub dsh: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub agy: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub copilot: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub workbuddy: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub codebuddy: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub zcode: bool,
 }
 
 impl Default for VisibleApps {
     fn default() -> Self {
         Self {
-            claude: true,
-            claude_desktop: true,
+            claude: false,
+            claude_desktop: false,
             codex: true,
-            gemini: true,
-            grokbuild: true,
-            opencode: true,
-            openclaw: true,
-            hermes: false, // 默认不显示，需用户手动启用
-            pi: true,
-            mcode: true,
-            kimi: true,
-            dsh: true,
-            agy: true,
-            omp: true,
-            copilot: true,
-            workbuddy: true,
-            codebuddy: true,
-            zcode: true,
+            gemini: false,
+            grokbuild: false,
+            opencode: false,
+            openclaw: false,
+            hermes: false,
+            pi: false,
+            mcode: false,
+            kimi: false,
+            dsh: false,
+            agy: false,
+            omp: false,
+            copilot: false,
+            workbuddy: false,
+            codebuddy: false,
+            zcode: false,
         }
     }
 }
 
 impl VisibleApps {
-    /// Check if the specified app is visible
+    /// 读入旧设置后把可见应用钉死为 Codex。
+    pub fn force_codex_only(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Check if the specified app is visible. Only Codex is allowed.
     pub fn is_visible(&self, app: &AppType) -> bool {
-        match app {
-            AppType::Claude => self.claude,
-            AppType::ClaudeDesktop => self.claude_desktop,
-            AppType::Codex => self.codex,
-            AppType::Gemini => self.gemini,
-            AppType::GrokBuild => self.grokbuild,
-            AppType::OpenCode => self.opencode,
-            AppType::OpenClaw => self.openclaw,
-            AppType::Hermes => self.hermes,
-            AppType::Pi => self.pi,
-            AppType::Mcode => self.mcode,
-            AppType::Kimi => self.kimi,
-            AppType::Dsh => self.dsh,
-            AppType::Agy => self.agy,
-            AppType::Omp => self.omp,
-            AppType::Copilot => self.copilot,
-            AppType::WorkBuddy => self.workbuddy,
-            AppType::Codebuddy => self.codebuddy,
-            AppType::ZCode => self.zcode,
-        }
+        matches!(app, AppType::Codex) && self.codex
     }
 }
 
@@ -481,7 +467,7 @@ pub struct UsageDisplaySettings {
 
 /// 界面支持的语言，顺序同设置页下拉。前端 `src/i18n/languages.ts` 的 `LANGUAGES`
 /// 由 `tray::tests::languages_match_shared_fixture` 生成的 `tests/config/languages.json` 比对。
-pub(crate) const LANGUAGES: &[&str] = &["zh", "zh-TW", "en", "de", "ja", "ko", "ru", "tr"];
+pub(crate) const LANGUAGES: &[&str] = &["zh", "en"];
 
 /// 应用设置结构
 ///
@@ -892,6 +878,10 @@ impl AppSettings {
             .map(|s| s.trim())
             .filter(|s| LANGUAGES.contains(s))
             .map(|s| s.to_string());
+
+        let mut visible = self.visible_apps.take().unwrap_or_default();
+        visible.force_codex_only();
+        self.visible_apps = Some(visible);
 
         self.quota_display = self
             .quota_display
@@ -1687,23 +1677,41 @@ mod tests {
     }
 
     #[test]
-    fn russian_language_survives_normalization() {
-        let mut settings = AppSettings {
-            language: Some("ru".into()),
+    fn removed_languages_are_cleared_during_normalization() {
+        for language in ["ru", "ko", "ja", "de", "tr", "zh-TW"] {
+            let mut settings = AppSettings {
+                language: Some(language.into()),
+                ..Default::default()
+            };
+            settings.normalize_paths();
+            assert_eq!(settings.language, None, "{language}");
+        }
+        let mut kept = AppSettings {
+            language: Some("en".into()),
             ..Default::default()
         };
-        settings.normalize_paths();
-        assert_eq!(settings.language.as_deref(), Some("ru"));
+        kept.normalize_paths();
+        assert_eq!(kept.language.as_deref(), Some("en"));
     }
 
     #[test]
-    fn korean_language_survives_normalization() {
+    fn visible_apps_are_forced_to_codex_during_normalization() {
         let mut settings = AppSettings {
-            language: Some("ko".into()),
+            visible_apps: Some(VisibleApps {
+                claude: true,
+                hermes: true,
+                codex: false,
+                ..VisibleApps::default()
+            }),
             ..Default::default()
         };
         settings.normalize_paths();
-        assert_eq!(settings.language.as_deref(), Some("ko"));
+        let visible = settings.visible_apps.expect("visible apps");
+        assert!(visible.is_visible(&AppType::Codex));
+        assert!(!visible.is_visible(&AppType::Claude));
+        assert!(!visible.claude);
+        assert!(!visible.hermes);
+        assert!(visible.codex);
     }
 
     #[test]
@@ -1872,7 +1880,8 @@ mod tests {
         }))
         .expect("visible apps");
 
-        assert!(visible.is_visible(&AppType::ClaudeDesktop));
+        assert!(!visible.is_visible(&AppType::ClaudeDesktop));
+        assert!(visible.is_visible(&AppType::Codex));
     }
 
     #[test]

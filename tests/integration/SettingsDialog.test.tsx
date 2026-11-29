@@ -179,11 +179,11 @@ describe("SettingsPage integration", () => {
   it("allows browsing and resetting an app's config directory", async () => {
     renderDialog({ section: "appConfig" });
 
-    const claudeInput = (await screen.findByPlaceholderText(
-      "settings.browsePlaceholderClaude",
+    const codexInput = (await screen.findByPlaceholderText(
+      "settings.browsePlaceholderCodex",
     )) as HTMLInputElement;
-    fireEvent.change(claudeInput, { target: { value: "/custom/claude" } });
-    await waitFor(() => expect(claudeInput.value).toBe("/custom/claude"));
+    fireEvent.change(codexInput, { target: { value: "/custom/codex" } });
+    await waitFor(() => expect(codexInput.value).toBe("/custom/codex"));
 
     const browseButtons = screen.getAllByRole("button", {
       name: "settings.browseDirectory",
@@ -193,25 +193,25 @@ describe("SettingsPage integration", () => {
     });
     fireEvent.click(browseButtons[0]);
     await waitFor(() =>
-      expect(claudeInput.value).toBe("/custom/claude/picked"),
+      expect(codexInput.value).toBe("/custom/codex/picked"),
     );
 
     fireEvent.click(resetButtons[0]);
-    await waitFor(() => expect(claudeInput.value).toBe("/home/mock/.claude"));
+    await waitFor(() => expect(codexInput.value).toBe("/home/mock/.codex"));
   });
 
-  it.each([undefined, "/saved/claude"])(
+  it.each([undefined, "/saved/codex"])(
     "discards directory drafts after unrelated autosave with saved directory %s",
     async (savedDirectory) => {
-      setSettings({ claudeConfigDir: savedDirectory });
-      const resolvedDirectory = savedDirectory ?? "/home/mock/.claude";
+      setSettings({ codexConfigDir: savedDirectory });
+      const resolvedDirectory = savedDirectory ?? "/home/mock/.codex";
       const saves: Settings[] = [];
       const syncLive = vi.fn();
       server.use(
         http.post("http://tauri.local/get_config_dir", async ({ request }) => {
           const { app } = (await request.json()) as { app: string };
           return HttpResponse.json(
-            app === "claude" ? resolvedDirectory : `/default/${app}`,
+            app === "codex" ? resolvedDirectory : `/default/${app}`,
           );
         }),
         http.post("http://tauri.local/save_settings", async ({ request }) => {
@@ -228,22 +228,22 @@ describe("SettingsPage integration", () => {
       renderDialog({ section: "appConfig" });
 
       const directory = await screen.findByPlaceholderText(
-        "settings.browsePlaceholderClaude",
+        "settings.browsePlaceholderCodex",
       );
       expect(directory).toHaveValue(resolvedDirectory);
-      fireEvent.change(directory, { target: { value: "/unsaved/claude" } });
-      expect(directory).toHaveValue("/unsaved/claude");
+      fireEvent.change(directory, { target: { value: "/unsaved/codex" } });
+      expect(directory).toHaveValue("/unsaved/codex");
       expect(screen.getByRole("button", { name: "common.save" })).toBeEnabled();
       expect(saves).toHaveLength(0);
 
       const toggle = screen.getByRole("switch", {
-        name: "settings.skipClaudeOnboarding",
+        name: "settings.preserveCodexOfficialAuthOnSwitch",
       });
       fireEvent.click(toggle);
       await waitFor(() =>
-        expect(getSettings().skipClaudeOnboarding).toBe(true),
+        expect(getSettings().preserveCodexOfficialAuthOnSwitch).toBe(true),
       );
-      expect(saves[0].claudeConfigDir).toBe(savedDirectory);
+      expect(saves[0].codexConfigDir).toBe(savedDirectory);
       await waitFor(() =>
         expect(
           screen.queryByRole("button", { name: "common.save" }),
@@ -253,26 +253,26 @@ describe("SettingsPage integration", () => {
 
       fireEvent.click(toggle);
       await waitFor(() =>
-        expect(getSettings().skipClaudeOnboarding).toBe(false),
+        expect(getSettings().preserveCodexOfficialAuthOnSwitch).toBe(false),
       );
       expect(saves).toHaveLength(2);
-      expect(saves[1].claudeConfigDir).toBe(savedDirectory);
+      expect(saves[1].codexConfigDir).toBe(savedDirectory);
       expect(directory).toHaveValue(resolvedDirectory);
       expect(syncLive).not.toHaveBeenCalled();
     },
   );
 
-  it.each([undefined, "/saved/claude"])(
+  it.each([undefined, "/saved/codex"])(
     "saves directory edits and resets after picker cancellation from %s",
     async (savedDirectory) => {
-      setSettings({ claudeConfigDir: savedDirectory });
+      setSettings({ codexConfigDir: savedDirectory });
       const selectDirectory = vi.fn();
       server.use(
         http.post("http://tauri.local/get_config_dir", async ({ request }) => {
           const { app } = (await request.json()) as { app: string };
           return HttpResponse.json(
-            app === "claude"
-              ? (getSettings().claudeConfigDir ?? "/home/mock/.claude")
+            app === "codex"
+              ? (getSettings().codexConfigDir ?? "/home/mock/.codex")
               : `/default/${app}`,
           );
         }),
@@ -281,7 +281,7 @@ describe("SettingsPage integration", () => {
           // The backend replaces settings, so an omitted override is cleared.
           setSettings({
             ...settings,
-            claudeConfigDir: settings.claudeConfigDir,
+            codexConfigDir: settings.codexConfigDir,
           });
           return HttpResponse.json(true);
         }),
@@ -292,65 +292,41 @@ describe("SettingsPage integration", () => {
       );
       renderDialog({ section: "appConfig" });
       const directory = await screen.findByPlaceholderText(
-        "settings.browsePlaceholderClaude",
+        "settings.browsePlaceholderCodex",
       );
-      fireEvent.change(directory, { target: { value: "/edited/claude" } });
+      fireEvent.change(directory, { target: { value: "/edited/codex" } });
       fireEvent.click(
         screen.getAllByRole("button", { name: "settings.browseDirectory" })[0],
       );
       await waitFor(() => expect(selectDirectory).toHaveBeenCalledOnce());
-      expect(directory).toHaveValue("/edited/claude");
-      expect(getSettings().claudeConfigDir).toBe(savedDirectory);
+      expect(directory).toHaveValue("/edited/codex");
+      expect(getSettings().codexConfigDir).toBe(savedDirectory);
 
       fireEvent.click(screen.getByRole("button", { name: "common.save" }));
       await waitFor(() =>
-        expect(getSettings().claudeConfigDir).toBe("/edited/claude"),
+        expect(getSettings().codexConfigDir).toBe("/edited/codex"),
       );
       await waitFor(() => expect(toastSuccessMock).toHaveBeenCalledOnce());
-      expect(directory).toHaveValue("/edited/claude");
+      expect(directory).toHaveValue("/edited/codex");
       expect(screen.queryByRole("button", { name: "common.save" })).toBeNull();
 
       fireEvent.click(
         screen.getAllByRole("button", { name: "settings.resetDefault" })[0],
       );
-      expect(directory).toHaveValue("/home/mock/.claude");
-      expect(getSettings().claudeConfigDir).toBe("/edited/claude");
+      expect(directory).toHaveValue("/home/mock/.codex");
+      expect(getSettings().codexConfigDir).toBe("/edited/codex");
       fireEvent.click(screen.getByRole("button", { name: "common.save" }));
       await waitFor(() =>
-        expect(getSettings().claudeConfigDir).toBeUndefined(),
+        expect(getSettings().codexConfigDir).toBeUndefined(),
       );
       await waitFor(() => expect(toastSuccessMock).toHaveBeenCalledTimes(2));
-      expect(directory).toHaveValue("/home/mock/.claude");
+      expect(directory).toHaveValue("/home/mock/.codex");
       expect(screen.queryByRole("button", { name: "common.save" })).toBeNull();
     },
   );
 
   it.each([
-    ["claude", "claudeConfigDir", "settings.browsePlaceholderClaude", "/env/c"],
     ["codex", "codexConfigDir", "settings.browsePlaceholderCodex", "/env/x"],
-    ["gemini", "geminiConfigDir", "settings.browsePlaceholderGemini", "/env/g"],
-    ["grokbuild", "grokConfigDir", "settings.browsePlaceholderGrok", "/env/k"],
-    [
-      "opencode",
-      "opencodeConfigDir",
-      "settings.browsePlaceholderOpencode",
-      "/env/o",
-    ],
-    [
-      "openclaw",
-      "openclawConfigDir",
-      "settings.browsePlaceholderOpenclaw",
-      "/env/w",
-    ],
-    [
-      "hermes",
-      "hermesConfigDir",
-      "settings.browsePlaceholderHermes",
-      "/env/hermes-home",
-    ],
-    ["pi", "piConfigDir", "settings.browsePlaceholderPi", "/env/pi-agent"],
-    ["omp", "ompConfigDir", "settings.browsePlaceholderOmp", "/env/omp-agent"],
-    ["dsh", "dshConfigDir", "settings.browsePlaceholderDsh", "/env/dsh-home"],
   ] as const)(
     "restores backend-resolved %s default after draft discard",
     async (targetApp, field, placeholder, backendDefault) => {
@@ -376,10 +352,12 @@ describe("SettingsPage integration", () => {
       fireEvent.change(directory, { target: { value: `/draft/${targetApp}` } });
       expect(directory).toHaveValue(`/draft/${targetApp}`);
       fireEvent.click(
-        screen.getByRole("switch", { name: "settings.skipClaudeOnboarding" }),
+        screen.getByRole("switch", {
+          name: "settings.preserveCodexOfficialAuthOnSwitch",
+        }),
       );
       await waitFor(() =>
-        expect(getSettings().skipClaudeOnboarding).toBe(true),
+        expect(getSettings().preserveCodexOfficialAuthOnSwitch).toBe(true),
       );
       await waitFor(() =>
         expect(

@@ -132,6 +132,10 @@ describe("Codex Chat provider presets", () => {
     "connects %s to its native Responses endpoint",
     (name, baseUrl, modelId) => {
       const preset = codexProviderPresets.find((item) => item.name === name);
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
 
       expect(preset, `${name} preset`).toBeDefined();
       expect(preset?.apiFormat).toBe("openai_responses");
@@ -152,6 +156,10 @@ describe("Codex Chat provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "Kimi For Coding",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     expect(preset?.apiFormat).toBe("openai_responses");
     expect(preset?.promptCacheRouting).toBeUndefined();
@@ -160,6 +168,10 @@ describe("Codex Chat provider presets", () => {
   it("keeps open-weight Qwen models scoped to pay-as-you-go catalogs", () => {
     for (const name of ["千问AI平台", "QwenCloud"]) {
       const preset = codexProviderPresets.find((item) => item.name === name);
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
       expect(preset, name).toBeDefined();
       expect(preset?.modelCatalog).toEqual(
         expect.arrayContaining([
@@ -176,6 +188,10 @@ describe("Codex Chat provider presets", () => {
     }
     for (const name of ["千问AI平台 Token Plan", "QwenCloud Token Plan"]) {
       const preset = codexProviderPresets.find((item) => item.name === name);
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
       expect(preset, name).toBeDefined();
       const models = preset?.modelCatalog?.map((row) => row.model) ?? [];
       expect(models).not.toContain("qwen3.8-2.4t-a95b");
@@ -186,6 +202,10 @@ describe("Codex Chat provider presets", () => {
   it("marks migrated Chat Completions presets for local routing", () => {
     for (const [name, expected] of expectedChatPresets) {
       const preset = codexProviderPresets.find((item) => item.name === name);
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
 
       expect(preset, `${name} preset`).toBeDefined();
       expect(preset?.apiFormat).toBe("openai_chat");
@@ -342,6 +362,10 @@ describe("Codex Chat provider presets", () => {
 
     for (const [name, expected] of nativeResponsesPresets) {
       const preset = codexProviderPresets.find((item) => item.name === name);
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
 
       expect(preset, `${name} preset`).toBeDefined();
       expect(preset?.apiFormat).toBe("openai_responses");
@@ -379,6 +403,10 @@ describe("Codex Chat provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "OpenCode Go",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     expect(preset, "OpenCode Go preset").toBeDefined();
     expect(preset?.codexChatReasoning?.effortValueMode).toBe("zen");

@@ -8,7 +8,7 @@ import { compareVersions } from "@/lib/version";
 export const WHATS_NEW_ITEM_TYPES = ["new", "fix", "improve"] as const;
 export type WhatsNewItemType = (typeof WHATS_NEW_ITEM_TYPES)[number];
 
-export const WHATS_NEW_LANGUAGES = ["zh", "zh-TW", "en", "ja"] as const;
+export const WHATS_NEW_LANGUAGES = ["zh", "en"] as const;
 export type WhatsNewLanguage = (typeof WHATS_NEW_LANGUAGES)[number];
 
 export type WhatsNewItem = { type: WhatsNewItemType } & Record<
@@ -83,17 +83,17 @@ export function markSeen(
 }
 
 export function resolveWhatsNewLanguage(language: string): WhatsNewLanguage {
-  return (WHATS_NEW_LANGUAGES as readonly string[]).includes(language)
-    ? (language as WhatsNewLanguage)
-    : "en";
+  const tag = language.toLowerCase();
+  if (tag === "zh" || tag.startsWith("zh-")) return "zh";
+  if (tag === "en" || tag.startsWith("en-")) return "en";
+  return "en";
 }
 
-/** 官网更新日志：不带版本是列表页。官网只有 zh / en / ja，繁中用简中页面 */
+/** 官网更新日志：不带版本是列表页。只链到 zh / en。 */
 export function changelogUrl(
   language: WhatsNewLanguage,
   version?: string,
 ): string {
-  const siteLanguage = language === "zh-TW" ? "zh" : language;
-  const base = `https://ccswitch.io/${siteLanguage}/changelog`;
+  const base = `https://ccswitch.io/${language}/changelog`;
   return version ? `${base}/${version}` : base;
 }

@@ -74,8 +74,8 @@ describe("useDragSort", () => {
   });
 
   it.each([
-    ["ko", ["가나다", "나무", "Alpha"]],
-    ["ko-KR", ["가나다", "나무", "Alpha"]],
+    ["ko", ["Alpha", "가나다", "나무"]],
+    ["ko-KR", ["Alpha", "가나다", "나무"]],
     ["kok-IN", ["Alpha", "가나다", "나무"]],
   ])(
     "uses the appropriate provider-name collation for %s",

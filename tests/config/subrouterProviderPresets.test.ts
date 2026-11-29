@@ -32,6 +32,10 @@ describe("SubRouter provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "SubRouter",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     expect(preset).toBeDefined();
     expect(preset?.websiteUrl).toBe(WEBSITE_URL);

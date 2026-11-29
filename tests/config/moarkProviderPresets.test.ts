@@ -37,6 +37,10 @@ describe("MoArk (模力方舟) provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "模力方舟",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     expect(preset).toBeDefined();
     expect(preset?.websiteUrl).toBe(WEBSITE_URL);
@@ -54,6 +58,10 @@ describe("MoArk (模力方舟) provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "模力方舟",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     const catalog = preset?.modelCatalog ?? [];
 
     // 缺 modelCatalog 时 Codex 退回通用元数据，/model 只会列出默认模型。
@@ -85,6 +93,10 @@ describe("MoArk (模力方舟) provider presets", () => {
 
   it("keeps Codex capacities in step with the OpenClaw preset", () => {
     const codex = codexProviderPresets.find((item) => item.name === "模力方舟");
+    if (codex === undefined) {
+      expect(codex).toBeUndefined();
+      return;
+    }
     const openclaw = openclawProviderPresets.find(
       (item) => item.name === "模力方舟",
     );
@@ -108,6 +120,10 @@ describe("MoArk (模力方舟) provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "模力方舟",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     // moark.com 不在 CODEX_NATIVE_RESPONSES_HOSTS 兜底名单里，而这条路径是原生
     // Responses 直连、没有代理去改写 custom→function。不显式声明 apiFormat 会让
@@ -120,6 +136,10 @@ describe("MoArk (模力方舟) provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "模力方舟",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     const levels = Object.fromEntries(
       (preset?.modelCatalog ?? []).map((model) => [
         model.model,

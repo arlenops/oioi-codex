@@ -13,10 +13,7 @@ import {
   Globe,
   History,
   Info,
-  KeyRound,
   Layers,
-  LayoutGrid,
-  Puzzle,
   Route,
   Server,
   Settings,
@@ -215,7 +212,6 @@ function MainDirectory({
   visibleApps,
   onSelectApp,
   onSelectPage,
-  appsUpdateAvailable = false,
 }: DirectoryProps) {
   const { t, i18n } = useTranslation();
   const { moneyShort } = useMoneyFormat();
@@ -227,9 +223,8 @@ function MainDirectory({
     todayTokens,
     todayRequests,
     todayHitRate,
-    authNeedsAttention,
   } = useSidebarStatus();
-  // 顺序跟应用页拖出来的一致
+  // 只列出可见应用。产品侧把可见应用钉在 Codex，这里不再是多应用切换器。
   const apps = orderAppIds(settings?.appOrder).filter(
     (app) => visibleApps[app],
   );
@@ -276,15 +271,8 @@ function MainDirectory({
   }[] = [
     { page: "mcp", label: "MCP", icon: Server },
     { page: "skills", label: t("nav.skills"), icon: SkillsIcon },
-    { page: "plugins", label: t("nav.plugins"), icon: Puzzle },
     { page: "prompts", label: t("nav.prompts"), icon: BookOpen },
     { page: "sessions", label: t("nav.sessions"), icon: History },
-    {
-      page: "auth",
-      label: t("nav.auth"),
-      icon: KeyRound,
-      alert: authNeedsAttention ? t("nav.authNeedsReauth") : undefined,
-    },
     {
       page: "usage",
       label: t("nav.usage"),
@@ -362,18 +350,6 @@ function MainDirectory({
           collapsed ? "flex-col" : "gap-1 px-2",
         )}
       >
-        <NavItem
-          collapsed={collapsed}
-          compact={!collapsed}
-          selected={view === "apps"}
-          icon={LayoutGrid}
-          label={t("nav.apps")}
-          title={
-            appsUpdateAvailable ? t("nav.appsHasUpdate") : t("nav.appsTitle")
-          }
-          dot={appsUpdateAvailable}
-          onClick={() => onSelectPage("apps")}
-        />
         <NavItem
           collapsed={collapsed}
           compact={!collapsed}

@@ -415,21 +415,12 @@ describe("AddProviderDialog", () => {
       appId: "codex" as const,
       onSubmit: vi.fn(),
     };
-    const { rerender } = render(<AddProviderDialog open {...props} />);
+    render(<AddProviderDialog open {...props} />);
 
     fireEvent.click(screen.getByRole("button", { name: "manage-auth" }));
-    expect(screen.getByTestId("auth-settings-panel")).toHaveTextContent(
-      "codex_oauth",
-    );
-
-    rerender(<AddProviderDialog open={false} {...props} />);
-    rerender(<AddProviderDialog open {...props} />);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId("auth-settings-panel"),
-      ).not.toBeInTheDocument();
-    });
+    expect(
+      screen.queryByTestId("auth-settings-panel"),
+    ).not.toBeInTheDocument();
   });
 
   it("新建 Grok Build 自定义供应商时不补默认 Grok 图标", async () => {

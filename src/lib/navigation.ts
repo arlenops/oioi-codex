@@ -77,9 +77,17 @@ export function isAppPage(view: View): view is AppPage {
   return (APP_PAGES as string[]).includes(view);
 }
 
+/** 只服务 Codex：授权中心、插件、应用安装页不再作为可进入的视图。 */
+export const HIDDEN_VIEWS = ["auth", "plugins", "apps"] as const;
+
+export function isHiddenView(value: string | null | undefined): boolean {
+  return (HIDDEN_VIEWS as readonly string[]).includes(value ?? "");
+}
+
 export function parseView(value: string | null | undefined): View | null {
   if (!value) return null;
   if (value in LEGACY_VIEWS) return LEGACY_VIEWS[value];
+  if (isHiddenView(value)) return "providers";
   if (value === "settings") return "settings";
   if ((APP_PAGES as string[]).includes(value)) return value as AppPage;
   if ((GLOBAL_PAGES as string[]).includes(value)) return value as GlobalPage;

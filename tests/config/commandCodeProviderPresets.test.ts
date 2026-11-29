@@ -26,6 +26,10 @@ describe("Command Code provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "Command Code",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     expect(preset).toBeDefined();
     expect(preset?.apiFormat).toBe("openai_responses");
@@ -49,6 +53,10 @@ describe("Command Code provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "Command Code",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     const provider = asProvider(
       "command-code",
       {

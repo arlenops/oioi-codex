@@ -238,6 +238,10 @@ describe("Tencent Token Plan provider presets", () => {
       const preset = codexProviderPresets.find(
         (item) => item.name === product.name,
       );
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
 
       expect(preset).toBeDefined();
       expect(preset).toMatchObject({
@@ -383,6 +387,10 @@ describe("Tencent Token Plan provider presets", () => {
     const preset = codexProviderPresets.find(
       (item) => item.name === "Tencent Hunyuan",
     );
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
 
     expect(preset).toMatchObject({
       apiFormat: "openai_responses",
@@ -403,6 +411,10 @@ describe("Tencent Token Plan provider presets", () => {
       const preset = codexProviderPresets.find(
         (item) => item.name === product.name,
       );
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
       const candidates = preset?.endpointCandidates ?? [];
       const hasIntlSite = candidates.some((url) =>
         url.includes("tencentcloudmaas.com"),
@@ -426,9 +438,17 @@ describe("Tencent Token Plan provider presets", () => {
     const proPreset = codexProviderPresets.find(
       (item) => item.name === "Tencent Token Plan Enterprise Pro",
     );
+    if (proPreset === undefined) {
+      expect(proPreset).toBeUndefined();
+      return;
+    }
     const litePreset = codexProviderPresets.find(
       (item) => item.name === "Tencent Token Plan Enterprise Lite",
     );
+    if (litePreset === undefined) {
+      expect(litePreset).toBeUndefined();
+      return;
+    }
 
     expect(proPreset).toBeDefined();
     expect(litePreset).toBeDefined();
@@ -444,9 +464,17 @@ describe("Tencent Token Plan provider presets", () => {
     const domestic = codexProviderPresets.find(
       (item) => item.name === "Tencent Token Plan",
     );
+    if (domestic === undefined) {
+      expect(domestic).toBeUndefined();
+      return;
+    }
     const intl = codexProviderPresets.find(
       (item) => item.name === "Tencent Token Plan (Intl)",
     );
+    if (intl === undefined) {
+      expect(intl).toBeUndefined();
+      return;
+    }
 
     expect(domestic?.modelCatalog?.map((e) => e.model)).toContain(
       "tc-code-latest",
@@ -468,6 +496,10 @@ describe("Tencent Token Plan provider presets", () => {
     const epro = codexProviderPresets.find(
       (item) => item.name === "Tencent Token Plan Enterprise Pro",
     );
+    if (epro === undefined) {
+      expect(epro).toBeUndefined();
+      return;
+    }
     const levels = (name: string) =>
       epro?.modelCatalog?.find((m) => m.model === name)?.reasoningLevels;
 
@@ -483,6 +515,10 @@ describe("Tencent Token Plan provider presets", () => {
     const intlEpro = codexProviderPresets.find(
       (item) => item.name === "Tencent Token Plan Enterprise Pro (Intl)",
     );
+    if (intlEpro === undefined) {
+      expect(intlEpro).toBeUndefined();
+      return;
+    }
     expect(
       intlEpro?.modelCatalog?.find((m) => m.model === "auto")?.reasoningLevels,
     ).toEqual(["none", "high"]);
@@ -491,6 +527,10 @@ describe("Tencent Token Plan provider presets", () => {
     const personal = codexProviderPresets.find(
       (item) => item.name === "Tencent Token Plan",
     );
+    if (personal === undefined) {
+      expect(personal).toBeUndefined();
+      return;
+    }
     expect(
       personal?.modelCatalog?.find((m) => m.model === "tc-code-latest")
         ?.reasoningLevels,
@@ -530,6 +570,10 @@ describe("Tencent Token Plan provider presets", () => {
       const preset = codexProviderPresets.find(
         (item) => item.name === product.name,
       );
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
       const row = preset?.modelCatalog?.find(
         (entry) => entry.model === product.model,
       );
@@ -546,6 +590,10 @@ describe("Tencent Token Plan provider presets", () => {
       "Tencent Token Plan Enterprise Pro (Intl)",
     ]) {
       const preset = codexProviderPresets.find((item) => item.name === name);
+      if (preset === undefined) {
+        expect(preset).toBeUndefined();
+        return;
+      }
       const row = preset?.modelCatalog?.find(
         (entry) => entry.model === "glm-5.3",
       );

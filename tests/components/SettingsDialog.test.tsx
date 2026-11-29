@@ -226,7 +226,7 @@ describe("SettingsPage", () => {
   });
 
   it("saves general switches immediately and links to the Apps page", async () => {
-    const { props } = renderSettingsPage();
+    renderSettingsPage();
 
     fireEvent.click(
       screen.getByRole("switch", { name: "settings.minimizeToTray" }),
@@ -249,10 +249,9 @@ describe("SettingsPage", () => {
       }),
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /settings\.general\.goToApps/ }),
-    );
-    expect(props.onOpenApps).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByRole("button", { name: /settings\.general\.goToApps/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("rolls a failed autosave back and reports it", async () => {
@@ -285,7 +284,7 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "common.clear" }));
     expect(importExportMock.clearSelection).toHaveBeenCalled();
 
-    expect(screen.getByText("webdav-sync-section")).toBeInTheDocument();
+    expect(screen.queryByText("webdav-sync-section")).not.toBeInTheDocument();
     expect(screen.getByText("backup-list-section")).toBeInTheDocument();
     expect(screen.getByText("log-config-panel")).toBeInTheDocument();
   });
@@ -298,11 +297,8 @@ describe("SettingsPage", () => {
     const appSections = container.querySelectorAll(
       'section[id^="app-config-"]',
     );
-    expect(appSections[0]).toHaveAttribute("id", "app-config-claude");
-    expect(appSections[appSections.length - 1]).toHaveAttribute(
-      "id",
-      "app-config-copilot",
-    );
+    expect(appSections).toHaveLength(1);
+    expect(appSections[0]).toHaveAttribute("id", "app-config-codex");
 
     expect(screen.getByText("codex-auth-settings")).toBeInTheDocument();
     // 没改过目录：没有保存按钮
@@ -313,9 +309,9 @@ describe("SettingsPage", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: "settings.browseDirectory" })[0],
     );
-    expect(settingsMock.browseDirectory).toHaveBeenCalledWith("claude");
+    expect(settingsMock.browseDirectory).toHaveBeenCalledWith("codex");
     fireEvent.click(
-      screen.getAllByRole("button", { name: "settings.resetDefault" })[1],
+      screen.getAllByRole("button", { name: "settings.resetDefault" })[0],
     );
     expect(settingsMock.resetDirectory).toHaveBeenCalledWith("codex");
 
@@ -419,12 +415,12 @@ describe("SettingsPage", () => {
     const startNavigation = () => {
       const view = renderSettingsPage({
         section: "appConfig",
-        appConfigScrollTarget: "pi",
+        appConfigScrollTarget: "codex",
       });
       const container =
         view.container.querySelector<HTMLDivElement>("#main-content")!;
       const target =
-        view.container.querySelector<HTMLElement>("#app-config-pi")!;
+        view.container.querySelector<HTMLElement>("#app-config-codex")!;
       Object.defineProperties(container, {
         clientHeight: { value: 500 },
         scrollHeight: { value: 1500 },

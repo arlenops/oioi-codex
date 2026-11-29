@@ -28,7 +28,8 @@ export function parseTrayNavigation(
   raw: RawTrayNavigation | null | undefined,
 ): TrayNavigation | null {
   if (!raw) return null;
-  if (raw.page === "auth") return { page: "auth" };
+  // 授权中心已从界面移除，托盘里的「管理账号」不再打开它。
+  if (raw.page === "auth") return null;
   const section = SETTINGS_SECTIONS.find((s) => s === raw.section);
   if (section) return { section };
   const app = APP_IDS.find((id) => id === raw.app);

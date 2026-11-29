@@ -152,13 +152,15 @@ export function PromptPageFrame({
       />
 
       <div className="mt-0.5 flex h-14 shrink-0 items-center gap-3 px-6">
-        <PromptAppPicker
-          app={app}
-          apps={apps}
-          count={count}
-          disabled={appSwitchDisabled}
-          onAppChange={onAppChange}
-        />
+        {apps.length > 1 && (
+          <PromptAppPicker
+            app={app}
+            apps={apps}
+            count={count}
+            disabled={appSwitchDisabled}
+            onAppChange={onAppChange}
+          />
+        )}
         {segments}
         {target ? (
           <span

@@ -43,7 +43,7 @@ describe("parseTrayNavigation", () => {
     expect(parseTrayNavigation({ section: "routing" })).toEqual({
       section: "routing",
     });
-    expect(parseTrayNavigation({ page: "auth" })).toEqual({ page: "auth" });
+    expect(parseTrayNavigation({ page: "auth" })).toBeNull();
   });
 
   it("drops unknown targets and incomplete needs-route requests", () => {

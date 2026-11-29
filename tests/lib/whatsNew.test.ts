@@ -82,15 +82,15 @@ describe("seen version", () => {
 
 describe("language and links", () => {
   it("falls back to English for unknown languages", () => {
-    expect(resolveWhatsNewLanguage("zh-TW")).toBe("zh-TW");
-    expect(resolveWhatsNewLanguage("ja")).toBe("ja");
+    expect(resolveWhatsNewLanguage("zh-TW")).toBe("zh");
+    expect(resolveWhatsNewLanguage("ja")).toBe("en");
     expect(resolveWhatsNewLanguage("fr")).toBe("en");
   });
 
-  it("links to the website changelog, Traditional Chinese uses the zh pages", () => {
+  it("links to the website changelog in zh or en", () => {
     expect(changelogUrl("en", "4.0.2")).toBe(
       "https://ccswitch.io/en/changelog/4.0.2",
     );
-    expect(changelogUrl("zh-TW")).toBe("https://ccswitch.io/zh/changelog");
+    expect(changelogUrl("zh")).toBe("https://ccswitch.io/zh/changelog");
   });
 });

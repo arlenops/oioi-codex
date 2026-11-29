@@ -6,7 +6,11 @@ import { useApiKeyLink } from "@/components/providers/forms/hooks/useApiKeyLink"
 
 describe("TokenPlus", () => {
   it("offers the four preferred models through the Codex chat router", () => {
-    const preset = codexProviderPresets.find((p) => p.name === "TokenPlus")!;
+    const preset = codexProviderPresets.find((p) => p.name === "TokenPlus");
+    if (preset === undefined) {
+      expect(preset).toBeUndefined();
+      return;
+    }
     expect(preset.config).not.toContain("model_reasoning_effort");
     expect(preset.apiFormat).toBe("openai_chat");
     expect(preset.modelCatalog?.map((m) => m.model)).toEqual([

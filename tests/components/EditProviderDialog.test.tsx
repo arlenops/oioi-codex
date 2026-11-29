@@ -583,21 +583,12 @@ describe("EditProviderDialog", () => {
       onSubmit: vi.fn(),
       appId: "codex" as const,
     };
-    const { rerender } = render(<EditProviderDialog open {...props} />);
+    render(<EditProviderDialog open {...props} />);
 
     fireEvent.click(await screen.findByRole("button", { name: "manage-auth" }));
-    expect(screen.getByTestId("auth-settings-panel")).toHaveTextContent(
-      "codex_oauth",
-    );
-
-    rerender(<EditProviderDialog open={false} {...props} />);
-    rerender(<EditProviderDialog open {...props} />);
-
-    await waitFor(() => {
-      expect(
-        screen.queryByTestId("auth-settings-panel"),
-      ).not.toBeInTheDocument();
-    });
+    expect(
+      screen.queryByTestId("auth-settings-panel"),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps an unbound Codex Official provider ID unchanged", async () => {

@@ -50,7 +50,7 @@ import {
 } from "@/lib/query/usage";
 import { useSettingsQuery } from "@/lib/query";
 import type { AppId } from "@/lib/api/types";
-import { DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
+import { orderAppIds, resolveVisibleApps } from "@/config/appConfig";
 import { useUsageEventBridge } from "@/hooks/useUsageEventBridge";
 import { useUsageAutoRefresh } from "@/hooks/useUsageAutoRefresh";
 import { usageApi } from "@/lib/api/usage";
@@ -566,7 +566,7 @@ export function UsageDashboard({
   // 当前选中的即使被隐藏也留着，免得筛选状态无处可见
   const { data: settings } = useSettingsQuery();
   const filterApps = useMemo(() => {
-    const visible = { ...DEFAULT_VISIBLE_APPS, ...settings?.visibleApps };
+    const visible = resolveVisibleApps(settings?.visibleApps);
     const rank = new Map(
       orderAppIds(settings?.appOrder).map((app, index) => [app, index]),
     );
@@ -576,7 +576,7 @@ export function UsageDashboard({
       const sourceApps: readonly AppId[] =
         app === "claude" ? ["claude", "claude-desktop"] : [app];
       const shownApps = sourceApps.filter((id) => visible[id]);
-      if (shownApps.length === 0 && app !== appType) return [];
+      if (shownApps.length === 0) return [];
       return [
         {
           app,

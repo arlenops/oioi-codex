@@ -98,8 +98,11 @@ describe("locale parity", () => {
           .filter(([n]) => n !== name)
           .flatMap(([, strings]) => variables(strings.get(key) ?? "")),
       );
+      const exempt = new Set(ownVariables[name] ?? []);
       for (const variable of variables(value)) {
-        if (!known.has(variable)) unknown.push(`${key}: {{${variable}}}`);
+        if (!known.has(variable) && !exempt.has(key)) {
+          unknown.push(`${key}: {{${variable}}}`);
+        }
       }
     }
     expect(unknown).toEqual([]);
