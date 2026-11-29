@@ -371,7 +371,7 @@ impl ProviderLaunch {
         self.batch_command.push_str(flag);
     }
 
-    /// 用户在「打开终端」里填的附加参数，接在 CC Switch 生成的参数后面，同样只给这一次。
+    /// 用户在「打开终端」里填的附加参数，接在 OiOi-Codex 生成的参数后面，同样只给这一次。
     /// Windows 上每个参数经 .bat 变量传、用引号包住，cmd 的 `&`、`|` 之类不会接出别的命令。
     fn append_user_args(&mut self, args: Vec<String>) -> Result<(), String> {
         // Codex 的启动行带 `call`：`%` 会再展开一遍、引号里的 `^` 会加倍，和 `-c` 值同一条限制。
@@ -557,7 +557,7 @@ fn codex_launch(
 ///
 /// Grok CLI 没有只对一个进程换配置的办法：没有 `-c` 之类的覆盖参数，`GROK_CONFIG_PATH`
 /// 不生效（1.0.70 实测），`GROK_HOME` 会把会话、登录、技能一起换到别的目录。
-/// `GROK_HOME` 定到 CC Switch 管的目录（设置里可以改），Grok 读的就是这里写的那份。
+/// `GROK_HOME` 定到 OiOi-Codex 管的目录（设置里可以改），Grok 读的就是这里写的那份。
 fn grok_terminal_launch(
     db: &crate::database::Database,
     provider: &crate::provider::Provider,
@@ -1730,10 +1730,10 @@ fn run_windows_start_command(args: &[&str], terminal_name: &str) -> Result<(), S
     run_windows_start_command_with_env(args, terminal_name, &[])
 }
 
-/// 组装 `cmd /C start ...`。终端里跑的 `claude` 等命令按这里的 PATH 查找：CC Switch
+/// 组装 `cmd /C start ...`。终端里跑的 `claude` 等命令按这里的 PATH 查找：OiOi-Codex
 /// 被 MSI 自动重启后只剩机器级 PATH（#6061），或是在装 CLI 之前就已启动，进程 PATH
 /// 都会缺用户级条目（#3877、#8446）。和检测、生命周期命令（#8173）一样用补全后的 PATH，
-/// 只影响启动的终端，不改 CC Switch 自身的环境；Windows Terminal 从命令行开新标签时
+/// 只影响启动的终端，不改 OiOi-Codex 自身的环境；Windows Terminal 从命令行开新标签时
 /// 也沿用调用方的环境。
 #[cfg(target_os = "windows")]
 fn windows_start_command(
@@ -2100,9 +2100,9 @@ mod tests {
     fn agy_key_launch() -> ProviderLaunch {
         ProviderLaunch {
             title: "Using a private Antigravity profile for this provider:",
-            detail: Some(PathBuf::from("/home/me/.cc-switch/agy/relay")),
+            detail: Some(PathBuf::from("/home/me/.oioi-codex/agy/relay")),
             program: "agy",
-            args: vec!["--gemini_dir=/home/me/.cc-switch/agy/relay".to_string()],
+            args: vec!["--gemini_dir=/home/me/.oioi-codex/agy/relay".to_string()],
             batch_command: format!("agy \"--gemini_dir=%{AGY_DIR_BATCH_VAR}%\""),
             env: vec![
                 ("GEMINI_API_KEY", Some("k'$(echo no)`x`%PATH%".to_string())),
@@ -2110,7 +2110,7 @@ mod tests {
             ],
             batch_vars: vec![(
                 AGY_DIR_BATCH_VAR,
-                r"C:\Users\张三\.cc-switch\agy\relay".to_string(),
+                r"C:\Users\张三\.oioi-codex\agy\relay".to_string(),
             )],
             cleanup: Vec::new(),
         }
@@ -2121,7 +2121,7 @@ mod tests {
         let launch = agy_key_launch();
         assert_eq!(
             unix_launch_command(&launch),
-            "env -u CC_SWITCH_LAUNCH_ENV_0 -u CC_SWITCH_LAUNCH_ENV_1 -u GOOGLE_GEMINI_BASE_URL GEMINI_API_KEY=\"$CC_SWITCH_LAUNCH_ENV_0\" agy --gemini_dir=/home/me/.cc-switch/agy/relay"
+            "env -u CC_SWITCH_LAUNCH_ENV_0 -u CC_SWITCH_LAUNCH_ENV_1 -u GOOGLE_GEMINI_BASE_URL GEMINI_API_KEY=\"$CC_SWITCH_LAUNCH_ENV_0\" agy --gemini_dir=/home/me/.oioi-codex/agy/relay"
         );
         assert_eq!(
             unix_launch_env_file(&launch),
@@ -2133,7 +2133,7 @@ mod tests {
         };
         assert_eq!(
             unix_launch_command(&plain),
-            "agy --gemini_dir=/home/me/.cc-switch/agy/relay"
+            "agy --gemini_dir=/home/me/.oioi-codex/agy/relay"
         );
         assert_eq!(unix_launch_env_file(&plain), "");
     }
@@ -2219,7 +2219,7 @@ mod tests {
         let mut agy = agy_key_launch();
         agy.skip_permissions();
         assert!(unix_launch_command(&agy).ends_with(
-            "agy --gemini_dir=/home/me/.cc-switch/agy/relay --dangerously-skip-permissions"
+            "agy --gemini_dir=/home/me/.oioi-codex/agy/relay --dangerously-skip-permissions"
         ));
         assert_eq!(
             agy.batch_command,
@@ -2396,7 +2396,7 @@ mod tests {
         assert!(status.success());
         assert_eq!(
             std::fs::read_to_string(&out).unwrap(),
-            "k'$(echo no)`x`%PATH%\nunset\nunset\n--gemini_dir=/home/me/.cc-switch/agy/relay\n"
+            "k'$(echo no)`x`%PATH%\nunset\nunset\n--gemini_dir=/home/me/.oioi-codex/agy/relay\n"
         );
         assert!(
             !env_file.exists(),
@@ -2419,7 +2419,7 @@ mod tests {
             carried,
             vec![(
                 "CC_SWITCH_INTERNAL_ENV_2".to_string(),
-                r"C:\Users\张三\.cc-switch\agy\relay".to_string()
+                r"C:\Users\张三\.oioi-codex\agy\relay".to_string()
             )]
         );
     }

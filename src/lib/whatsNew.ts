@@ -89,11 +89,12 @@ export function resolveWhatsNewLanguage(language: string): WhatsNewLanguage {
   return "en";
 }
 
-/** 官网更新日志：不带版本是列表页。只链到 zh / en。 */
+/** 更新说明指向本仓库的 GitHub Releases。语言只决定弹窗文案，不改变链接。 */
 export function changelogUrl(
   language: WhatsNewLanguage,
   version?: string,
 ): string {
-  const base = `https://ccswitch.io/${language}/changelog`;
-  return version ? `${base}/${version}` : base;
+  void language;
+  const base = "https://github.com/arlenops/oioi-codex/releases";
+  return version ? `${base}/tag/v${version}` : base;
 }

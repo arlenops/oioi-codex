@@ -29,7 +29,7 @@ vi.mock("@/lib/api", () => ({
   settingsApi: api,
 }));
 
-const DISMISSED_KEY = "ccswitch:autoUpdate:promptDismissedVersion";
+const DISMISSED_KEY = "oioi-codex:autoUpdate:promptDismissedVersion";
 
 describe("AutoUpdatePrompt", () => {
   beforeEach(() => {

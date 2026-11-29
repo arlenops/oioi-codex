@@ -63,7 +63,7 @@ const LazyUsageTab = lazy(async () => {
 });
 
 type Tab = "config" | "usage";
-const TAB_KEY = "cc-switch-tray-tab";
+const TAB_KEY = "oioi-codex-tray-tab";
 /** 使用固定画布时，窗口在一次弹出里的最大高度 */
 const CANVAS_MAX_HEIGHT = 760;
 /**
@@ -1054,7 +1054,7 @@ export function TrayPanel() {
           data-other-item
           className="flex shrink-0 items-center px-4 pb-2 pt-3"
         >
-          <span className="text-[15px] font-semibold">CC Switch</span>
+          <span className="text-[15px] font-semibold">OiOi-Codex</span>
           <button
             type="button"
             title={texts.settings}

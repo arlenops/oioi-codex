@@ -87,10 +87,12 @@ describe("language and links", () => {
     expect(resolveWhatsNewLanguage("fr")).toBe("en");
   });
 
-  it("links to the website changelog in zh or en", () => {
+  it("links to GitHub Releases", () => {
     expect(changelogUrl("en", "4.0.2")).toBe(
-      "https://ccswitch.io/en/changelog/4.0.2",
+      "https://github.com/arlenops/oioi-codex/releases/tag/v4.0.2",
     );
-    expect(changelogUrl("zh")).toBe("https://ccswitch.io/zh/changelog");
+    expect(changelogUrl("zh")).toBe(
+      "https://github.com/arlenops/oioi-codex/releases",
+    );
   });
 });

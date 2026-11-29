@@ -65,12 +65,12 @@ const renderSidebar = () => {
 describe("collapsed sidebar width across densities", () => {
   beforeEach(() => {
     platform.mac = false;
-    localStorage.setItem("cc-switch-sidebar-collapsed", "true");
+    localStorage.setItem("oioi-codex-sidebar-collapsed", "true");
     setDensity("compact");
   });
 
   afterEach(() => {
-    localStorage.removeItem("cc-switch-sidebar-collapsed");
+    localStorage.removeItem("oioi-codex-sidebar-collapsed");
     setDensity("compact");
   });
 

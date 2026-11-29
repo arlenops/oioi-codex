@@ -563,7 +563,7 @@ describe("SessionReader", () => {
     expect(
       screen.queryByRole("navigation", { name: "对话目录" }),
     ).not.toBeInTheDocument();
-    expect(window.localStorage.getItem("cc-switch.sessionReader.outline")).toBe(
+    expect(window.localStorage.getItem("oioi-codex.sessionReader.outline")).toBe(
       "false",
     );
   });

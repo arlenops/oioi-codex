@@ -100,7 +100,7 @@ const baseConfig: WebDavSyncSettings = {
   baseUrl: "https://dav.example.com/dav/",
   username: "alice",
   password: "secret",
-  remoteRoot: "cc-switch-sync",
+  remoteRoot: "oioi-codex-sync",
   profile: "default",
   autoSync: false,
   status: {},
@@ -113,7 +113,7 @@ const baseS3Config: S3SyncSettings = {
   accessKeyId: "AKIDEXAMPLE",
   secretAccessKey: "s3-secret",
   endpoint: "",
-  remoteRoot: "cc-switch-sync",
+  remoteRoot: "oioi-codex-sync",
   profile: "default",
   autoSync: false,
   status: {},
@@ -623,7 +623,7 @@ describe("WebdavSyncSection", () => {
       );
     });
 
-    fireEvent.change(screen.getByPlaceholderText("cc-switch-sync"), {
+    fireEvent.change(screen.getByPlaceholderText("oioi-codex-sync"), {
       target: { value: "new-root" },
     });
     fireEvent.click(
@@ -776,7 +776,7 @@ describe("WebdavSyncSection", () => {
       bucket: "cc-switch",
       accessKeyId: "key",
       secretAccessKey: "secret",
-      remoteRoot: "cc-switch-sync",
+      remoteRoot: "oioi-codex-sync",
       profile: "default",
       status: {},
     };
