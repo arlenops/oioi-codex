@@ -2002,3 +2002,33 @@ fn copilot_inline_links_keep_credentials_and_all_model_ids_after_preview() {
         );
     }
 }
+
+#[test]
+fn oioi_codex_import_link_fills_key_model_and_balance_script() {
+    let url = "oioi-codex://v1/import?resource=provider&app=codex&name=OiOi%20API&endpoint=https%3A%2F%2Fapi.oioibot.com%2Fv1&apiKey=sk-oioi&model=gpt-6-sol";
+    let request = parse_deeplink_url(url).expect("parse oioi link");
+    let provider = build_provider_from_request(&AppType::Codex, &request).expect("build");
+    let config = provider.settings_config["config"].as_str().unwrap();
+    assert!(config.contains("base_url = \"https://api.oioibot.com/v1\""));
+    assert!(config.contains("wire_api = \"responses\""));
+    assert!(config.contains("model = \"gpt-6-sol\""));
+    assert_eq!(
+        provider.settings_config["auth"]["OPENAI_API_KEY"],
+        json!("sk-oioi")
+    );
+    let models = provider.settings_config["modelCatalog"]["models"]
+        .as_array()
+        .expect("catalog");
+    assert!(models.iter().any(|row| row["model"] == "gpt-6-sol"));
+    assert!(models.iter().any(|row| row["model"] == "gpt-6.2-astra"));
+    let script = provider
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.usage_script.as_ref())
+        .expect("balance script");
+    assert!(script.enabled);
+    assert!(script.code.contains("/dashboard/billing/subscription"));
+    assert!(script.code.contains("/dashboard/billing/usage"));
+    assert!(script.access_token.is_none());
+    assert!(script.user_id.is_none());
+}

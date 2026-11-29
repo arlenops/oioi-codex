@@ -1813,6 +1813,7 @@
     "officialHint": "💡 Official provider uses browser login, no API Key needed",
     "providerKeyStatusLoading": "Provider identifier status is still loading. Please try again shortly.",
     "getApiKey": "Get API Key",
+    "oioiBalanceHint": "Remaining balance is queried with this key. A console access token is not required.",
     "partnerPromotion": {
       "tokenplus": "TokenPlus makes AI coding more reliable, affordable, and worry-free: access models from multiple providers with one key, maintain stability through intelligent switching, save with optimized pricing and caching, and manage billing, teams, and data security in one place.",
       "kimi": "New Kimi users get 10% of their first successful top-up back as bonus API credit, up to CNY ¥1,000.",

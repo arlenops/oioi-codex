@@ -561,6 +561,87 @@ fn usage_base_url_override(request: &DeepLinkImportRequest) -> Option<String> {
 /// 主地址命中套餐用量路由表时返回套餐 id，规则同前端 `injectCodingPlanUsageScript`：
 /// 所有应用一视同仁，只有 ZenMux 限 Claude（它的查询直接 GET base_url，
 /// 其他应用的推理地址没验证过能返回额度）。
+const OIOI_API_HOST: &str = "api.oioibot.com";
+const OIOI_DEFAULT_MODEL: &str = "gpt-6-sol";
+const OIOI_MODELS: &[&str] = &[
+    "gpt-5.6-terra",
+    "gpt-5.6-sol",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6-astra",
+    "gpt-6.1-sol",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+];
+
+/// new-api `TokenAuth` 下的 OpenAI billing 接口。`also` 再查 usage，合成剩余额度。
+const OIOI_USAGE_SCRIPT_CODE: &str = r#"({
+  request: {
+    url: "{{baseUrl}}/dashboard/billing/subscription",
+    method: "GET",
+    headers: {
+      "Authorization": "Bearer {{apiKey}}",
+      "User-Agent": "oioi-codex/1.0"
+    }
+  },
+  also: [{
+    url: "{{baseUrl}}/dashboard/billing/usage",
+    method: "GET",
+    headers: {
+      "Authorization": "Bearer {{apiKey}}",
+      "User-Agent": "oioi-codex/1.0"
+    }
+  }],
+  extractor: function (response) {
+    if (response && response.error) {
+      var message = response.error.message || response.error.type || "balance query failed";
+      return { isValid: false, invalidMessage: String(message) };
+    }
+    var limit = Number(response && response.hard_limit_usd);
+    if (!isFinite(limit)) {
+      return { isValid: false, invalidMessage: "balance query failed" };
+    }
+    if (limit >= 100000000) {
+      return { planName: "OiOi", extra: "不限额度", unit: "USD", isValid: true, remaining: -1 };
+    }
+    var usage = response.also && response.also[0];
+    var used = usage && typeof usage.total_usage === "number" ? usage.total_usage / 100 : 0;
+    var remaining = limit - used;
+    if (remaining < 0) remaining = 0;
+    return { planName: "OiOi", total: limit, used: used, remaining: remaining, unit: "USD", isValid: true };
+  }
+})"#;
+
+fn is_oioi_endpoint(endpoint: &str) -> bool {
+    url::Url::parse(endpoint.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(|host| host.eq_ignore_ascii_case(OIOI_API_HOST)))
+        .unwrap_or(false)
+}
+
+fn oioi_usage_meta() -> ProviderMeta {
+    ProviderMeta {
+        usage_script: Some(UsageScript {
+            enabled: true,
+            language: "javascript".to_string(),
+            code: OIOI_USAGE_SCRIPT_CODE.to_string(),
+            timeout: Some(10),
+            api_key: None,
+            base_url: None,
+            access_token: None,
+            user_id: None,
+            template_type: Some("general".to_string()),
+            auto_query_interval: Some(5),
+            coding_plan_provider: None,
+            access_key_id: None,
+            secret_access_key: None,
+            team_organization_id: None,
+            team_project_id: None,
+        }),
+        ..Default::default()
+    }
+}
+
 fn link_coding_plan_provider(
     app_type: &AppType,
     request: &DeepLinkImportRequest,
@@ -586,6 +667,10 @@ fn build_provider_meta(
         && request.usage_user_id.is_none()
         && request.usage_auto_interval.is_none()
     {
+        if matches!(app_type, AppType::Codex) && is_oioi_endpoint(&get_primary_endpoint(request))
+        {
+            return Ok(Some(oioi_usage_meta()));
+        }
         return Ok(None);
     }
 
@@ -850,17 +935,18 @@ fn build_codex_settings(request: &DeepLinkImportRequest) -> Result<serde_json::V
         provider_display_name
     };
 
-    // Model name: use deeplink model or default
-    let model_name = request
-        .model
-        .as_deref()
-        .unwrap_or("gpt-5-codex")
-        .to_string();
-
     // Endpoint: normalize trailing slashes (use primary endpoint only)
     let endpoint = get_primary_endpoint(request)
         .trim()
         .trim_end_matches('/')
+        .to_string();
+    let oioi = is_oioi_endpoint(&endpoint);
+
+    // Model name: use deeplink model or default. OiOi 没写模型时用 gpt-6-sol。
+    let model_name = request
+        .model
+        .as_deref()
+        .unwrap_or(if oioi { OIOI_DEFAULT_MODEL } else { "gpt-5-codex" })
         .to_string();
 
     let link_config = match decode_link_config(request)? {
@@ -900,12 +986,21 @@ requires_openai_auth = true
 "#
     );
 
-    Ok(json!({
+    let mut settings = json!({
         "auth": {
             "OPENAI_API_KEY": request.api_key,
         },
         "config": config_toml
-    }))
+    });
+    if oioi {
+        settings["modelCatalog"] = json!({
+            "models": OIOI_MODELS
+                .iter()
+                .map(|model| json!({ "model": model, "displayName": model }))
+                .collect::<Vec<_>>()
+        });
+    }
+    Ok(settings)
 }
 
 /// Copilot CLI 自带模型卡：链接指定首选模型，保留内嵌配置中的其他模型。

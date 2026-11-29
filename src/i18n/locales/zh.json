@@ -1813,6 +1813,7 @@
     "officialHint": "💡 官方供应商使用浏览器登录，无需配置 API Key",
     "providerKeyStatusLoading": "正在加载供应商标识状态，请稍后再试",
     "getApiKey": "获取 API Key",
+    "oioiBalanceHint": "剩余额度用这把 Key 查询，不需要控制台的 access token。",
     "partnerPromotion": {
       "tokenplus": "TokenPlus，让 AI 编程更稳、更省、更省心：一个 Key 畅用多家模型，智能切换保障稳定、价格优选与缓存优化节省成本，账单、团队和数据安全一站管理。",
       "kimi": "Kimi 新用户首次成功充值，即可获赠充值金额 10% 的 API 额度，最高赠送 ¥1000。",

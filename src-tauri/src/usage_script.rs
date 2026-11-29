@@ -44,7 +44,7 @@ pub async fn execute_usage_script(
             )
         })?;
 
-        let (request_json, config) = context.with(|ctx| {
+        let (request_json, also_json, config) = context.with(|ctx| {
             // 执行用户代码，获取配置对象
             let config: rquickjs::Object = ctx.eval(script_with_vars).map_err(|e| {
                 AppError::localized(
@@ -89,7 +89,40 @@ pub async fn execute_usage_script(
                     )
                 })?;
 
-            Ok::<_, AppError>((request_json, Persistent::save(&ctx, config)))
+            // 可选的同源附带请求（最多 1 个）。结果挂到主响应的 `also` 上，
+            // 让一次余额查询能同时读 subscription 和 usage。
+            let also_json: Option<String> = match config.get::<_, rquickjs::Array>("also") {
+                Ok(also) => {
+                    let text: String = ctx
+                        .json_stringify(also)
+                        .map_err(|e| {
+                            AppError::localized(
+                                "usage_script.request_serialize_failed",
+                                format!("序列化 also 失败: {e}"),
+                                format!("Failed to serialize also: {e}"),
+                            )
+                        })?
+                        .ok_or_else(|| {
+                            AppError::localized(
+                                "usage_script.serialize_none",
+                                "序列化返回 None",
+                                "Serialization returned None",
+                            )
+                        })?
+                        .get()
+                        .map_err(|e| {
+                            AppError::localized(
+                                "usage_script.get_string_failed",
+                                format!("获取字符串失败: {e}"),
+                                format!("Failed to get string: {e}"),
+                            )
+                        })?;
+                    Some(text)
+                }
+                Err(_) => None,
+            };
+
+            Ok::<_, AppError>((request_json, also_json, Persistent::save(&ctx, config)))
         })?;
 
         let request: RequestConfig = serde_json::from_str(&request_json).map_err(|e| {
@@ -100,7 +133,37 @@ pub async fn execute_usage_script(
             )
         })?;
         validate_request_url(&request.url, &base_url, is_custom_template)?;
-        let response_data = executor.block_on(send_http_request(&request, timeout_secs))?;
+        let also_requests: Vec<RequestConfig> = match also_json {
+            Some(json) => serde_json::from_str(&json).map_err(|e| {
+                AppError::localized(
+                    "usage_script.request_format_invalid",
+                    format!("also 配置格式错误: {e}"),
+                    format!("Invalid also config format: {e}"),
+                )
+            })?,
+            None => Vec::new(),
+        };
+        if also_requests.len() > 1 {
+            return Err(AppError::localized(
+                "usage_script.request_format_invalid",
+                "also 最多只能再带 1 个请求",
+                "also may contain at most one extra request",
+            ));
+        }
+        for extra in &also_requests {
+            validate_request_url(&extra.url, &base_url, is_custom_template)?;
+        }
+        let response_data = executor.block_on(async {
+            let primary = send_http_request(&request, timeout_secs).await?;
+            if also_requests.is_empty() {
+                return Ok(primary);
+            }
+            let mut extras = Vec::with_capacity(also_requests.len());
+            for extra in &also_requests {
+                extras.push(send_http_request(extra, timeout_secs).await?);
+            }
+            attach_also_bodies(&primary, &extras)
+        })?;
 
         // Network latency does not consume the extractor's CPU time budget.
         reset_script_deadline(&runtime)?;
@@ -362,6 +425,33 @@ async fn send_http_request(config: &RequestConfig, timeout_secs: u64) -> Result<
     }
 
     Ok(text)
+}
+
+/// 把附带请求的 JSON 挂到主响应对象的 `also` 数组上。主响应不是对象时保持原样。
+fn attach_also_bodies(primary: &str, extras: &[String]) -> Result<String, AppError> {
+    let mut value: Value = serde_json::from_str(primary).map_err(|e| {
+        AppError::localized(
+            "usage_script.response_parse_failed",
+            format!("解析响应 JSON 失败: {e}"),
+            format!("Failed to parse response JSON: {e}"),
+        )
+    })?;
+    let Some(object) = value.as_object_mut() else {
+        return Ok(primary.to_string());
+    };
+    let mut list = Vec::with_capacity(extras.len());
+    for extra in extras {
+        let parsed = serde_json::from_str(extra).unwrap_or_else(|_| Value::String(extra.clone()));
+        list.push(parsed);
+    }
+    object.insert("also".to_string(), Value::Array(list));
+    serde_json::to_string(&value).map_err(|e| {
+        AppError::localized(
+            "usage_script.result_serialize_failed",
+            format!("序列化结果失败: {e}"),
+            format!("Failed to serialize result: {e}"),
+        )
+    })
 }
 
 /// 验证脚本返回值（支持单对象或数组）
@@ -739,6 +829,18 @@ fn is_loopback_host(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attach_also_bodies_merges_the_extra_json() {
+        let merged = attach_also_bodies(
+            r#"{"hard_limit_usd":12.5}"#,
+            &[r#"{"total_usage":250}"#.to_string()],
+        )
+        .expect("merge");
+        let value: Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(value["hard_limit_usd"], 12.5);
+        assert_eq!(value["also"][0]["total_usage"], 250);
+    }
 
     #[test]
     fn test_https_bypass_prevention() {

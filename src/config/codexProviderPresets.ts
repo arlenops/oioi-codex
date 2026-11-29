@@ -3,6 +3,15 @@
  * （自定义配置由预设选择器单独提供，不在这张表里）。
  */
 import { ProviderCategory } from "../types";
+import {
+  OIOI_API_KEY_LINK_LABEL,
+  OIOI_API_KEY_URL,
+  OIOI_BASE_URL,
+  OIOI_DEFAULT_MODEL,
+  OIOI_MODEL_CATALOG,
+  OIOI_PRESET_NAME,
+  OIOI_SITE_URL,
+} from "./oioiPreset";
 import type {
   CodexApiFormat,
   CodexCatalogModel,
@@ -17,6 +26,10 @@ export interface CodexProviderPreset extends PresetFamilyFields {
   nameKey?: string;
   websiteUrl: string;
   apiKeyUrl?: string;
+  /** 覆盖「获取 API Key」链接的文案 */
+  apiKeyLinkLabel?: string;
+  /** 添加供应商时排在列表最前 */
+  pinToTop?: boolean;
   auth: Record<string, any>;
   config: string;
   isOfficial?: boolean;
@@ -76,6 +89,20 @@ requires_openai_auth = ${requiresOpenAiAuth}`;
 }
 
 export const codexProviderPresets: CodexProviderPreset[] = [
+  {
+    name: OIOI_PRESET_NAME,
+    websiteUrl: OIOI_SITE_URL,
+    apiKeyUrl: OIOI_API_KEY_URL,
+    apiKeyLinkLabel: OIOI_API_KEY_LINK_LABEL,
+    pinToTop: true,
+    category: "third_party",
+    auth: generateThirdPartyAuth(""),
+    config: generateThirdPartyConfig("OiOi API", OIOI_BASE_URL, OIOI_DEFAULT_MODEL),
+    endpointCandidates: [OIOI_BASE_URL],
+    modelCatalog: OIOI_MODEL_CATALOG,
+    icon: "newapi",
+    iconColor: "#4C6FFF",
+  },
   {
     name: "OpenAI Official",
     websiteUrl: "https://chatgpt.com/codex",

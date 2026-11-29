@@ -174,6 +174,7 @@ import { useOpenClawLiveProviderIds } from "@/hooks/useOpenClaw";
 import { useHermesLiveProviderIds } from "@/hooks/useHermes";
 import { useZcodeLiveProviderIds } from "@/hooks/useZcode";
 import { useProvidersQuery } from "@/lib/query/queries";
+import { oioiUsageScript, OIOI_PRESET_NAME } from "@/config/oioiPreset";
 import { resolveCodexOfficialIdentity } from "@/utils/providerCapabilities";
 import { normalizeEnabledCodexChatEffortParam } from "./helpers/codexChatReasoning";
 import { appHas } from "@/config/appSpecs";
@@ -1338,6 +1339,8 @@ function ProviderFormFull({
   // ZCode 的查重要同时覆盖数据库已存的 id：从 live 移除过的供应商仍留在数据库里，
   // 只查 live 会漏掉它们，新增同 id 会静默覆盖整行。
   const { data: zcodeProvidersData } = useProvidersQuery("zcode");
+  const { data: codexProvidersData } = useProvidersQuery("codex");
+  const offeredOiOiDefault = useRef(false);
   const existingZcodeKeys = useMemo(() => {
     if (appId !== "zcode" || !zcodeProvidersData?.providers) return [];
     return Object.keys(zcodeProvidersData.providers).filter(
@@ -2322,6 +2325,15 @@ function ProviderFormFull({
       delete nextMeta.githubAccountId;
     }
 
+    if (
+      !isEditMode &&
+      appId === "codex" &&
+      selectedPresetEntry?.preset.name === OIOI_PRESET_NAME &&
+      !nextMeta.usage_script
+    ) {
+      nextMeta.usage_script = oioiUsageScript();
+    }
+
     if (supportsBillingMultiplier) {
       if (billingMultiplier.trim())
         nextMeta.billingMultiplier = billingMultiplier.trim();
@@ -2675,6 +2687,21 @@ function ProviderFormFull({
       iconColor: preset.iconColor ?? "",
     });
   };
+
+  // 还没有用户自己的 Codex 供应商时（首次启动只有官方种子），打开添加页就停在 OiOi，只填 Key。
+  useEffect(() => {
+    if (offeredOiOiDefault.current) return;
+    if (appId !== "codex" || initialData || !codexProvidersData) return;
+    offeredOiOiDefault.current = true;
+    if (selectedPresetId !== "custom") return;
+    const hasUserProvider = Object.values(codexProvidersData.providers).some(
+      (provider) =>
+        provider.category !== "official" && provider.id !== "codex-official",
+    );
+    if (!hasUserProvider) {
+      handlePresetChange("codex-0");
+    }
+  }, [appId, initialData, codexProvidersData, selectedPresetId]);
 
   const settingsConfigErrorField = (
     <FormField
@@ -3094,6 +3121,21 @@ function ProviderFormFull({
               category={category}
               shouldShowApiKeyLink={shouldShowCodexApiKeyLink}
               websiteUrl={codexWebsiteUrl}
+              apiKeyLinkLabel={
+                selectedPresetEntry &&
+                "apiKeyLinkLabel" in selectedPresetEntry.preset
+                  ? (selectedPresetEntry.preset as CodexProviderPreset)
+                      .apiKeyLinkLabel
+                  : undefined
+              }
+              apiKeyHint={
+                selectedPresetEntry?.preset.name === OIOI_PRESET_NAME
+                  ? t("providerForm.oioiBalanceHint", {
+                      defaultValue:
+                        "剩余额度用这把 Key 查询，不需要控制台的 access token。",
+                    })
+                  : undefined
+              }
               isPartner={isCodexPartner}
               partnerPromotionKey={codexPartnerPromotionKey}
               isCodexOauthPreset={isCodexOfficialProvider}
