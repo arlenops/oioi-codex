@@ -22,6 +22,8 @@ interface ApiKeySectionProps {
   partnerPromotionKey?: string;
   /** 输入框下方的说明；有推广语时让位给推广语 */
   hint?: ReactNode;
+  /** 覆盖「获取 API Key」链接文案 */
+  linkLabel?: string;
 }
 
 export function ApiKeySection({
@@ -37,6 +39,7 @@ export function ApiKeySection({
   required = false,
   partnerPromotionKey,
   hint,
+  linkLabel,
 }: ApiKeySectionProps) {
   const { t } = useTranslation();
 
@@ -87,7 +90,9 @@ export function ApiKeySection({
             rel="noopener noreferrer"
             className="text-caption text-blue-400 dark:text-blue-500 hover:text-blue-500 dark:hover:text-blue-400 transition-colors"
           >
-            {t("providerForm.getApiKey", { defaultValue: "获取 API Key" })} ↗
+            {linkLabel ||
+              t("providerForm.getApiKey", { defaultValue: "获取 API Key" })}{" "}
+            ↗
           </a>
         ) : null
       }

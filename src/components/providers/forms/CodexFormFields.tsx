@@ -177,6 +177,8 @@ interface CodexFormFieldsProps {
   category?: ProviderCategory;
   shouldShowApiKeyLink: boolean;
   websiteUrl: string;
+  apiKeyLinkLabel?: string;
+  apiKeyHint?: ReactNode;
   isPartner?: boolean;
   partnerPromotionKey?: string;
   isCodexOauthPreset?: boolean;
@@ -660,6 +662,8 @@ export function CodexFormFields({
   category,
   shouldShowApiKeyLink,
   websiteUrl,
+  apiKeyLinkLabel,
+  apiKeyHint,
   isPartner,
   partnerPromotionKey,
   isCodexOauthPreset = false,
@@ -2034,6 +2038,8 @@ export function CodexFormFields({
           required
           shouldShowLink={shouldShowApiKeyLink}
           websiteUrl={websiteUrl}
+          linkLabel={apiKeyLinkLabel}
+          hint={apiKeyHint}
           isPartner={isPartner}
           partnerPromotionKey={partnerPromotionKey}
           placeholder={{

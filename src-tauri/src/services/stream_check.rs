@@ -17,6 +17,7 @@
 //! 的成败驱动（被动）。两者职责分离——可达性回答"能不能到"，真实流量回答"能不能用"。
 
 use reqwest::header::HeaderValue;
+use url::Url;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -84,6 +85,23 @@ pub struct StreamCheckResult {
 struct ProbeFailure {
     message: String,
     kind: Option<NetworkErrorKind>,
+}
+
+/// OiOi 的 `/v1` 本身返回 404，模型列表在 `/v1/models`（无 Key 时 401，仍算可达）。
+fn reachability_target(base_url: &str) -> String {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let Ok(url) = Url::parse(trimmed) else {
+        return trimmed.to_string();
+    };
+    let oioi = url
+        .host_str()
+        .is_some_and(|host| host.eq_ignore_ascii_case("api.oioibot.com"));
+    let path = url.path().trim_end_matches('/');
+    if oioi && (path.is_empty() || path == "/v1") {
+        format!("{trimmed}/models")
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// 连通性检查服务
@@ -157,7 +175,8 @@ impl StreamCheckService {
         let timeout = std::time::Duration::from_secs(config.timeout_secs);
         let ua = Self::custom_user_agent(provider);
 
-        let result = Self::probe_reachability(&client, &base_url, timeout, ua).await;
+        let target = reachability_target(&base_url);
+        let result = Self::probe_reachability(&client, &target, timeout, ua).await;
         let response_time = start.elapsed().as_millis() as u64;
         Ok(Self::build_result(
             result,
@@ -474,6 +493,22 @@ mod tests {
             settings_config,
             None,
         )
+    }
+
+    #[test]
+    fn oioi_reachability_uses_the_models_endpoint() {
+        assert_eq!(
+            reachability_target("https://api.oioibot.com/v1"),
+            "https://api.oioibot.com/v1/models"
+        );
+        assert_eq!(
+            reachability_target("https://api.oioibot.com/v1/"),
+            "https://api.oioibot.com/v1/models"
+        );
+        assert_eq!(
+            reachability_target("https://api.example.com/v1"),
+            "https://api.example.com/v1"
+        );
     }
 
     #[test]

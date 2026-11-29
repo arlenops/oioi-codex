@@ -25,6 +25,7 @@ describe("codexProviderPresets managed OAuth snapshots", () => {
 
   it("keeps the official OpenAI presets and drops partner catalogs", () => {
     expect(codexProviderPresets.map((preset) => preset.name)).toEqual([
+      "OiOi API",
       "OpenAI Official",
       "Azure OpenAI",
       "OpenAI API",

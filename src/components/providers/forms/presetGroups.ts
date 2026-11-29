@@ -401,9 +401,20 @@ function sortKey(name: string): string {
   return `${letter}${name}`;
 }
 
-function sortByName<T>(items: T[], nameOf: (item: T) => string): T[] {
+function isPinnedPreset(preset: AnyPreset): boolean {
+  return (preset as { pinToTop?: boolean }).pinToTop === true;
+}
+
+function sortByName<T>(
+  items: T[],
+  nameOf: (item: T) => string,
+  pinned: (item: T) => boolean = () => false,
+): T[] {
   return items
-    .map((item) => ({ item, key: sortKey(nameOf(item)) }))
+    .map((item) => ({
+      item,
+      key: `${pinned(item) ? "\u0000" : ""}${sortKey(nameOf(item))}`,
+    }))
     .sort((a, b) => collator.compare(a.key, b.key))
     .map(({ item }) => item);
 }
@@ -412,14 +423,22 @@ export function sortPresetsByName(
   entries: PresetEntry[],
   t: Translate,
 ): PresetEntry[] {
-  return sortByName(entries, (entry) => presetDisplayName(entry.preset, t));
+  return sortByName(
+    entries,
+    (entry) => presetDisplayName(entry.preset, t),
+    (entry) => isPinnedPreset(entry.preset),
+  );
 }
 
 export function sortPresetRowsByName<T extends { row: PresetRowItem }>(
   items: T[],
   t: Translate,
 ): T[] {
-  return sortByName(items, (item) => presetRowName(item.row, t));
+  return sortByName(
+    items,
+    (item) => presetRowName(item.row, t),
+    (item) => item.row.versions.some((entry) => isPinnedPreset(entry.preset)),
+  );
 }
 
 /** 预设需要经过路由才能用（托管 OAuth、要转换格式的） */

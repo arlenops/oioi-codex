@@ -15,6 +15,7 @@ const CANONICAL_EFFORTS = [
 describe("Codex preset pre-filled reasoning levels", () => {
   it("keeps only the official OpenAI presets", () => {
     expect(codexProviderPresets.map((preset) => preset.name)).toEqual([
+      "OiOi API",
       "OpenAI Official",
       "Azure OpenAI",
       "OpenAI API",
