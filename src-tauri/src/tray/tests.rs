@@ -1448,18 +1448,19 @@ fn managed_account_changes_invalidate_native_menu_status() {
             }
         }))
         .unwrap();
-        state.db.save_provider(&AppType::Claude, &provider).unwrap();
+        state.db.save_provider(&AppType::Codex, &provider).unwrap();
     }
     let read_status = |store: &serde_json::Value| {
         std::fs::write(&path, store.to_string()).unwrap();
         let (snapshots, mut status) = collect_status(&state, &en()).unwrap();
         // Other tray tests exercise transient feedback concurrently.
         status.feedback = None;
-        let claude = snapshots
+        // 托盘只列出 Codex，Copilot 账号标签挂在 Codex 供应商上。
+        let codex = snapshots
             .into_iter()
-            .find(|snapshot| snapshot.app == AppType::Claude)
+            .find(|snapshot| snapshot.app == AppType::Codex)
             .unwrap();
-        let hints: HashMap<_, _> = claude
+        let hints: HashMap<_, _> = codex
             .providers
             .into_iter()
             .map(|provider| (provider.id, provider.hint))
