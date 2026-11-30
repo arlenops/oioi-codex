@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0",
+  "items": [
+    {
+      "type": "new",
+      "zh": "OiOi-Codex 首个公开版本，只管理 Codex",
+      "en": "First public OiOi-Codex release, managing Codex only"
+    },
+    {
+      "type": "new",
+      "zh": "内置 OiOi API，填入 Key 即可使用",
+      "en": "Built-in OiOi API: paste a key to start"
+    }
+  ]
+}

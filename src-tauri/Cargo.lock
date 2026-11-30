@@ -3399,7 +3399,7 @@ dependencies = [
 
 [[package]]
 name = "oioi-codex"
-version = "4.0.44"
+version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "anyhow",

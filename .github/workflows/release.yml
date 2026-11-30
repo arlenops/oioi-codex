@@ -991,7 +991,6 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: OiOi-Codex ${{ github.ref_name }}
-          prerelease: true
           body: |
             ## OiOi-Codex ${{ github.ref_name }}
 
