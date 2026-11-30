@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.2.0] - 2026-11-30
+
+Integrated OiOi ecosystem authentication, in-app USD quota packs, beginner environment diagnostics, and Cloudflare R2 distribution mirrors.
+
+### Added
+
+- **OiOi Ecosystem Account & One-Click Setup**: Added OAuth/PKCE login for OiOi accounts, managed New API instance/key sync, model switching, and one-click Codex configuration.
+- **In-App USD Quota Packs**: Added pay-as-you-go USD quota package listing, Dulupay online order creation, browser checkout, and automatic fulfillment status polling.
+- **Beginner Environment Diagnostics**: Added Node.js, npm, Codex CLI, and OiOi gateway connectivity checks with one-click install command copy.
+- **Cloudflare R2 Release & Updater Mirror**: Added `scripts/sync-release-r2.mjs` and configured Tauri updater and release workflows to mirror artifacts, `latest.json`, and `downloads.json` to Cloudflare R2 with GitHub Releases fallback.
+
 ## [0.1.0] - 2026-11-30
 
 First public OiOi-Codex release. The app manages Codex only, includes the OiOi API preset, and checks for updates from this repository's GitHub Releases.

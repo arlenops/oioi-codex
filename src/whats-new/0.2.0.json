@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "items": [
+    {
+      "type": "new",
+      "zh": "支持 OiOi 账号登录，一键自动配置 Codex 环境",
+      "en": "Sign in with your OiOi account to auto-configure Codex in one click"
+    },
+    {
+      "type": "new",
+      "zh": "新增客户端内购按量美元额度包与在线支付发货",
+      "en": "Purchase pay-as-you-go USD quota packs and check order status in-app"
+    },
+    {
+      "type": "improve",
+      "zh": "新增新手环境体检与 R2 高速镜像自动更新支持",
+      "en": "Added beginner environment diagnostics and faster Cloudflare R2 update mirrors"
+    }
+  ]
+}
