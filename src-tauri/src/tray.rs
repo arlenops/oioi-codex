@@ -144,12 +144,9 @@ pub struct TrayTexts {
 /// 中文（含繁中）→ `zh`，英文 → `en`，其余语言 → `en`，区域为空 → `zh`。
 fn map_locale_to_tray_language(locale: &str) -> &'static str {
     let locale = locale.to_lowercase();
-    if locale.is_empty() {
+    // 空区域与中文（含繁中）用 zh；英文和其余语言都用 en。
+    if locale.is_empty() || locale == "zh" || locale.starts_with("zh-") {
         "zh"
-    } else if locale == "zh" || locale.starts_with("zh-") {
-        "zh"
-    } else if locale == "en" || locale.starts_with("en-") {
-        "en"
     } else {
         "en"
     }
@@ -3727,10 +3724,9 @@ pub fn handle_tray_menu_event(app: &tauri::AppHandle, event_id: &str) {
             });
         }
         "open_website" => {
-            if let Err(e) = crate::host_open::open_url(
-                app,
-                "https://github.com/arlenops/oioi-codex",
-            ) {
+            if let Err(e) =
+                crate::host_open::open_url(app, "https://github.com/arlenops/oioi-codex")
+            {
                 log::error!("打开官方网站失败: {e}");
             }
         }

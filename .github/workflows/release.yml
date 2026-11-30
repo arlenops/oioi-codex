@@ -460,7 +460,32 @@ jobs:
           private-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
+      - name: Detect Apple signing
+        id: apple
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          sign=false
+          notarize=false
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && [ -n "$KEYCHAIN_PASSWORD" ]; then
+            sign=true
+          fi
+          if [ "$sign" = true ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            notarize=true
+          fi
+          echo "sign=$sign" >> "$GITHUB_OUTPUT"
+          echo "notarize=$notarize" >> "$GITHUB_OUTPUT"
+          echo "Apple code signing: $sign; notarization: $notarize"
+
       - name: Import Apple signing certificate
+        if: steps.apple.outputs.sign == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -533,6 +558,12 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "No Apple signing identity; building an unsigned .app"
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_SIGNING_IDENTITY || true
+            pnpm tauri bundle --target universal-apple-darwin --bundles app
+            exit 0
+          fi
           max_attempts=3
           for attempt in $(seq 1 "$max_attempts"); do
             echo "=== macOS bundle/notarization attempt ${attempt}/${max_attempts} ==="
@@ -562,6 +593,8 @@ jobs:
 
       - name: Prepare macOS Assets
         shell: bash
+        env:
+          APPLE_NOTARIZE: ${{ steps.apple.outputs.notarize }}
         run: |
           set -euxo pipefail
           mkdir -p release-assets
@@ -604,9 +637,13 @@ jobs:
             return 1
           }
 
-          # Staple notarization ticket to .app (Tauri already notarized it)
-          stapler_retry staple "$APP_PATH"
-          echo "✅ .app stapled"
+          # Staple notarization ticket to .app only after Apple notarization.
+          if [ "${APPLE_NOTARIZE:-false}" = "true" ]; then
+            stapler_retry staple "$APP_PATH"
+            echo "✅ .app stapled"
+          else
+            echo "Skipping staple; this build is not notarized"
+          fi
 
           # 1) Collect .tar.gz (updater artifact)
           NEW_TAR_GZ="OiOi-Codex-${VERSION}-macOS.tar.gz"
@@ -623,18 +660,20 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "release-assets/$NEW_ZIP"
           echo "macOS zip ready: $NEW_ZIP"
 
-          # 3) Create styled DMG with create-dmg (Tauri's built-in DMG styling doesn't work on CI)
-          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
-            echo "❌ APPLE_SIGNING_IDENTITY is missing before DMG creation" >&2
-            exit 1
-          fi
-
+          # 3) Create styled DMG. Codesign only when an Apple identity was imported.
           HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg
           NEW_DMG="OiOi-Codex-${VERSION}-macOS.dmg"
           DMG_STAGE_DIR="$RUNNER_TEMP/dmg-stage"
           rm -rf "$DMG_STAGE_DIR"
           mkdir -p "$DMG_STAGE_DIR"
           ditto "$APP_PATH" "$DMG_STAGE_DIR/OiOi-Codex.app"
+
+          codesign_args=()
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            codesign_args=(--codesign "$APPLE_SIGNING_IDENTITY")
+          else
+            echo "Creating an unsigned DMG"
+          fi
 
           create-dmg \
             --volname "OiOi-Codex" \
@@ -645,7 +684,7 @@ jobs:
             --icon "OiOi-Codex.app" 180 220 \
             --hide-extension "OiOi-Codex.app" \
             --app-drop-link 480 220 \
-            --codesign "$APPLE_SIGNING_IDENTITY" \
+            "${codesign_args[@]}" \
             --no-internet-enable \
             "release-assets/$NEW_DMG" \
             "$DMG_STAGE_DIR"
@@ -654,6 +693,7 @@ jobs:
           echo "✅ Styled DMG created: $NEW_DMG"
 
       - name: Notarize macOS DMG
+        if: steps.apple.outputs.notarize == 'true'
         shell: bash
         timeout-minutes: 30
         env:
@@ -709,6 +749,7 @@ jobs:
           done
 
       - name: Verify macOS code signing and notarization
+        if: steps.apple.outputs.sign == 'true' && steps.apple.outputs.notarize == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -969,7 +1010,7 @@ jobs:
             > `.tar.gz` 为 Tauri updater 自动更新专用，无需手动下载。
 
             ---
-            macOS 版本已通过 Apple 代码签名和公证，可直接安装使用。
+            配置了 Apple 证书和公证 secrets 时，macOS 包已签名并公证；否则为未签名包，打开前需在系统设置里放行。
           files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
