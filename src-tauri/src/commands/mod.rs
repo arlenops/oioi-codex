@@ -20,6 +20,7 @@ mod kimi_oauth;
 mod mcp;
 mod misc;
 mod model_fetch;
+mod oioi_account;
 mod omo;
 mod omp;
 mod openclaw;
@@ -73,6 +74,7 @@ pub use kimi_oauth::*;
 pub use mcp::*;
 pub use misc::*;
 pub use model_fetch::*;
+pub use oioi_account::*;
 pub use omo::*;
 pub(crate) use omp::*;
 pub use openclaw::*;
@@ -117,6 +119,7 @@ where
         .map_err(Into::into)
 }
 
+pub(crate) use misc::probe_runtime_binary;
 #[cfg(not(target_os = "windows"))]
 pub(crate) use misc::tool_discovery::{cached_login_shell_path, merge_path_segments};
 pub(crate) use misc::tool_process::{

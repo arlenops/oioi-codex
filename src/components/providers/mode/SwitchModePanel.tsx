@@ -72,6 +72,7 @@ type ListCallbacks = Pick<
 interface SwitchModePanelProps extends ListCallbacks {
   app: AppIdWith<"routeMode">;
   statusSlot?: HTMLDivElement | null;
+  topSlot?: React.ReactNode;
   providers: Record<string, Provider>;
   currentProviderId: string;
   isLoading: boolean;
@@ -100,6 +101,7 @@ const modesFor = (app: AppIdWith<"routeMode">): AppMode[] =>
  */
 export function SwitchModePanel({
   statusSlot,
+  topSlot,
   app,
   providers,
   currentProviderId,
@@ -638,6 +640,7 @@ export function SwitchModePanel({
             {notices}
           </div>
         )}
+        {topSlot ? <div className="mb-4">{topSlot}</div> : null}
         <ProviderList
           {...listCallbacks}
           providers={providers}

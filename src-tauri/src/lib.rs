@@ -43,6 +43,7 @@ mod mcode_config;
 mod mcp;
 pub mod mode;
 mod model_capabilities;
+mod oioi_account;
 mod omp_config;
 mod openclaw_config;
 mod opencode_config;
@@ -1651,6 +1652,21 @@ pub fn run() {
             commands::get_subscription_quota,
             commands::get_codex_oauth_quota,
             commands::get_codex_oauth_models,
+            commands::oioi_account_get_session,
+            commands::oioi_account_login,
+            commands::oioi_account_bootstrap,
+            commands::oioi_account_status,
+            commands::oioi_account_switch_group,
+            commands::oioi_account_set_model,
+            commands::oioi_account_rotate_key,
+            commands::oioi_account_logout,
+            commands::oioi_account_list_plans,
+            commands::oioi_account_create_order,
+            commands::oioi_account_open_payment_url,
+            commands::oioi_account_get_order,
+            commands::oioi_account_list_orders,
+            commands::oioi_account_check_environment,
+            commands::oioi_account_test_connectivity,
             commands::get_xai_oauth_models,
             commands::get_xai_oauth_quota,
             commands::get_coding_plan_quota,

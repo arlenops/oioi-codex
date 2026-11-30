@@ -103,6 +103,7 @@ import {
   useToolUpdatesAvailable,
 } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
+import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
 import { SwitchModePanel } from "@/components/providers/mode/SwitchModePanel";
 import { proxyApi } from "@/lib/api/proxy";
 import type { AppMode, StartupAttachFailure } from "@/types/proxy";
@@ -1623,6 +1624,10 @@ function App() {
     return null;
   };
 
+  const handleOiOiProvidersMutated = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["providers", "codex"] });
+  }, [queryClient]);
+
   const listCallbacks = {
     onEdit: (provider: Provider) =>
       editProviderStore.open(provider, currentModeView),
@@ -1654,6 +1659,13 @@ function App() {
           key={modeAppId}
           app={modeAppId}
           statusSlot={connectionStatusSlot}
+          topSlot={
+            modeAppId === "codex" ? (
+              <OiOiAccountPanel
+                onProvidersMutated={handleOiOiProvidersMutated}
+              />
+            ) : undefined
+          }
           providers={providers}
           currentProviderId={currentProviderId}
           isLoading={isLoading}
@@ -1683,6 +1695,9 @@ function App() {
         className="min-h-0 flex-1 overflow-y-auto scroll-stable overflow-x-hidden px-6 pb-12 pt-4"
       >
         <div className="space-y-4">
+          {activeApp === "codex" ? (
+            <OiOiAccountPanel onProvidersMutated={handleOiOiProvidersMutated} />
+          ) : null}
           <ProviderList
             {...listCallbacks}
             providers={providers}

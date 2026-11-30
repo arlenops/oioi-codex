@@ -774,6 +774,121 @@ pub(crate) fn decode_command_output(bytes: &[u8]) -> String {
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeBinaryProbe {
+    pub installed: bool,
+    pub version: Option<String>,
+    pub path: Option<String>,
+    pub error: Option<String>,
+}
+
+/// 探测基础运行时命令（如 `node` / `npm`）：优先按登录 shell 的 PATH 定位，
+/// 并从 `--version` 输出提取主版本号。只读探测，永不阻塞主线程 UI。
+pub(crate) fn probe_runtime_binary(binary: &str) -> RuntimeBinaryProbe {
+    if binary.is_empty()
+        || !binary
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return RuntimeBinaryProbe {
+            installed: false,
+            version: None,
+            path: None,
+            error: Some("不支持的命令名称".to_string()),
+        };
+    }
+
+    let deadline =
+        tool_process::CommandDeadline::from_timeout(Some(tool_discovery::INSTALL_PROBE_TIMEOUT));
+    let resolved = match tool_discovery::resolve_path_default(binary, deadline) {
+        Ok(found) => found,
+        Err(err) => {
+            return RuntimeBinaryProbe {
+                installed: false,
+                version: None,
+                path: None,
+                error: Some(err),
+            };
+        }
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let resolved = resolved.or_else(|| {
+        let home = crate::config::get_home_dir();
+        let fallbacks = [
+            PathBuf::from("/opt/homebrew/bin").join(binary),
+            PathBuf::from("/usr/local/bin").join(binary),
+            home.join(".volta/bin").join(binary),
+            home.join(".local/share/fnm/aliases/default/bin")
+                .join(binary),
+            home.join(".npm-global/bin").join(binary),
+            home.join(".nvm/current/bin").join(binary),
+        ];
+        fallbacks.into_iter().find(|p| p.is_file())
+    });
+
+    let Some(bin_path) = resolved else {
+        return RuntimeBinaryProbe {
+            installed: false,
+            version: None,
+            path: None,
+            error: None,
+        };
+    };
+
+    let display_path = bin_path.to_string_lossy().into_owned();
+    let dir = bin_path.parent().unwrap_or_else(|| Path::new(""));
+
+    #[cfg(target_os = "windows")]
+    let output_res = {
+        let probe_path = format!("{};{}", dir.display(), effective_path_string());
+        tool_discovery::run_probe_version_command(&bin_path, &probe_path)
+    };
+    #[cfg(not(target_os = "windows"))]
+    let output_res = {
+        let base_path = tool_discovery::effective_path_os().unwrap_or_default();
+        let probe_path = tool_discovery::prepend_search_dir_to_path(dir, &base_path);
+        tool_discovery::run_probe_version_command(&bin_path, &probe_path)
+    };
+
+    match output_res {
+        Ok(output) => {
+            let stdout = decode_command_output(&output.stdout);
+            let stderr = decode_command_output(&output.stderr);
+            let combined = if stdout.trim().is_empty() {
+                stderr.clone()
+            } else {
+                stdout.clone()
+            };
+            if output.status.success() {
+                let version = tool_version::VERSION_RE
+                    .find(&combined)
+                    .map(|m| m.as_str().to_string());
+                RuntimeBinaryProbe {
+                    installed: true,
+                    version,
+                    path: Some(display_path),
+                    error: None,
+                }
+            } else {
+                RuntimeBinaryProbe {
+                    installed: true,
+                    version: None,
+                    path: Some(display_path),
+                    error: Some(last_lines(&combined, 3)),
+                }
+            }
+        }
+        Err(err) => RuntimeBinaryProbe {
+            installed: true,
+            version: None,
+            path: Some(display_path),
+            error: Some(err),
+        },
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn decode_windows_command_output(bytes: &[u8]) -> String {
     if bytes.is_empty() {

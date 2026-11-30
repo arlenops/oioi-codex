@@ -1,0 +1,106 @@
+use tauri::{AppHandle, State};
+
+use crate::oioi_account::{
+    self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
+    OiOiCreateOrderView, OiOiEnvironmentCheckView, OiOiRotateKeyView, OiOiSessionView,
+    OiOiStatusView, OiOiSwitchGroupView,
+};
+use crate::store::AppState;
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_get_session() -> Result<OiOiSessionView, String> {
+    Ok(oioi_account::get_session_view().await)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    origin: Option<String>,
+) -> Result<OiOiBootstrapView, String> {
+    oioi_account::login_and_bootstrap(&app, state.inner(), origin).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_bootstrap(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<OiOiBootstrapView, String> {
+    oioi_account::bootstrap_and_sync(&app, state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_status() -> Result<OiOiStatusView, String> {
+    oioi_account::fetch_status().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_switch_group(group: String) -> Result<OiOiSwitchGroupView, String> {
+    oioi_account::switch_group(group).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_set_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model: String,
+) -> Result<String, String> {
+    oioi_account::set_model(&app, state.inner(), model).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_rotate_key(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<OiOiRotateKeyView, String> {
+    oioi_account::rotate_key(&app, state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_logout() -> Result<bool, String> {
+    oioi_account::logout().await?;
+    Ok(true)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_list_plans() -> Result<OiOiCodexPlansView, String> {
+    oioi_account::list_plans().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_create_order(
+    app: AppHandle,
+    plan_id: u64,
+) -> Result<OiOiCreateOrderView, String> {
+    oioi_account::create_order(&app, plan_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_open_payment_url(app: AppHandle, url: String) -> Result<bool, String> {
+    oioi_account::open_payment_url(&app, url).await?;
+    Ok(true)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_get_order(order_no: String) -> Result<OiOiCodexOrderView, String> {
+    oioi_account::get_order(order_no).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_list_orders() -> Result<Vec<OiOiCodexOrderView>, String> {
+    oioi_account::list_orders().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_check_environment(
+    state: State<'_, AppState>,
+) -> Result<OiOiEnvironmentCheckView, String> {
+    oioi_account::check_environment(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_test_connectivity(
+    state: State<'_, AppState>,
+) -> Result<OiOiConnectivityCheckView, String> {
+    oioi_account::test_connectivity(state.inner()).await
+}

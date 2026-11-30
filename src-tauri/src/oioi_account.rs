@@ -1,0 +1,1841 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::Mutex;
+use toml_edit::{value as toml_value, DocumentMut, Item, Table};
+use url::Url;
+use uuid::Uuid;
+
+use crate::app_config::AppType;
+use crate::config::{get_app_config_dir, read_json_file, write_json_file_private};
+use crate::provider::Provider;
+use crate::services::ProviderService;
+use crate::store::AppState;
+
+pub const DEFAULT_OIOI_ORIGIN: &str = "https://oioiart.com";
+pub const OIOI_CLIENT_ID: &str = "oioi-codex";
+pub const OIOI_MANAGED_PROVIDER_ID: &str = "oioi-managed";
+pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi API";
+const OIOI_SESSION_FILENAME: &str = "oioi_session.json";
+const LOGIN_CALLBACK_TIMEOUT_SECS: u64 = 180;
+
+static OIOI_SESSION_LOCK: std::sync::LazyLock<Mutex<()>> =
+    std::sync::LazyLock::new(|| Mutex::new(()));
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiUserSummary {
+    pub id: u64,
+    pub username: String,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiSession {
+    pub origin: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at: i64,
+    pub user: OiOiUserSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiSessionView {
+    pub authenticated: bool,
+    pub origin: String,
+    pub user: Option<OiOiUserSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiAccountSummary {
+    #[serde(default)]
+    pub id: u64,
+    #[serde(default)]
+    pub oioi_user_id: u64,
+    #[serde(default)]
+    pub newapi_user_id: i64,
+    #[serde(default)]
+    pub newapi_username: String,
+    #[serde(default)]
+    pub current_group: String,
+    #[serde(default)]
+    pub active_token_id: i64,
+    #[serde(default)]
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiBalanceSummary {
+    pub remaining_usd: f64,
+    pub used_usd: f64,
+    pub total_usd: f64,
+    pub quota_units: i64,
+    pub used_quota_units: i64,
+    pub quota_per_unit: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiGroupOption {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub ratio: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiBootstrapProviderPayload {
+    site_url: String,
+    base_url: String,
+    api_key: String,
+    default_model: String,
+    models: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiBootstrapResponse {
+    user: OiOiUserSummary,
+    account: OiOiAccountSummary,
+    balance: OiOiBalanceSummary,
+    groups: Vec<OiOiGroupOption>,
+    provider: OiOiBootstrapProviderPayload,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiStatusResponse {
+    account: OiOiAccountSummary,
+    balance: OiOiBalanceSummary,
+    groups: Vec<OiOiGroupOption>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiSwitchGroupView {
+    pub current_group: String,
+    pub groups: Vec<OiOiGroupOption>,
+    pub default_model: String,
+    pub models: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiCodexPlan {
+    pub id: u64,
+    pub code: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub plan_type: String,
+    pub quota_cents: i64,
+    pub quota_usd: f64,
+    pub amount_fen: i64,
+    pub amount: String,
+    #[serde(default)]
+    pub badge: String,
+    #[serde(default)]
+    pub sort_order: i64,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiCodexPlansView {
+    #[serde(default)]
+    pub items: Vec<OiOiCodexPlan>,
+    #[serde(default)]
+    pub currency: String,
+    #[serde(default)]
+    pub payment_available: bool,
+    #[serde(default)]
+    pub payment_unavailable_reason: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiCodexOrderView {
+    pub order_no: String,
+    #[serde(default)]
+    pub plan_id: u64,
+    #[serde(default)]
+    pub plan_code: String,
+    #[serde(default)]
+    pub plan_name: String,
+    #[serde(default)]
+    pub plan_type: String,
+    #[serde(default)]
+    pub quota_cents: i64,
+    #[serde(default)]
+    pub quota_usd: f64,
+    #[serde(default)]
+    pub quota_units: i64,
+    #[serde(default)]
+    pub amount_fen: i64,
+    #[serde(default)]
+    pub amount: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub pay_status: String,
+    #[serde(default)]
+    pub provider_trade_no: Option<String>,
+    #[serde(default)]
+    pub fulfill_status: String,
+    #[serde(default)]
+    pub fulfill_error: String,
+    #[serde(default)]
+    pub paid_at: Option<String>,
+    #[serde(default)]
+    pub fulfilled_at: Option<String>,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub balance: Option<OiOiBalanceSummary>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiCreateOrderView {
+    pub order_no: String,
+    pub payment_url: String,
+    pub pay_status: String,
+    pub fulfill_status: String,
+    #[serde(default)]
+    pub plan_id: u64,
+    #[serde(default)]
+    pub plan_code: String,
+    #[serde(default)]
+    pub plan_name: String,
+    #[serde(default)]
+    pub plan_type: String,
+    #[serde(default)]
+    pub quota_cents: i64,
+    #[serde(default)]
+    pub quota_usd: f64,
+    #[serde(default)]
+    pub amount_fen: i64,
+    #[serde(default)]
+    pub amount: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiListOrdersResponse {
+    #[serde(default)]
+    items: Vec<OiOiCodexOrderView>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiGetOrderResponse {
+    order: OiOiCodexOrderView,
+    #[serde(default)]
+    balance: Option<OiOiBalanceSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiNodeStatus {
+    pub installed: bool,
+    pub version: Option<String>,
+    pub major: Option<u64>,
+    pub meets_minimum: bool,
+    pub path: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiCodexConfigCheck {
+    pub config_toml_exists: bool,
+    pub config_toml_valid: bool,
+    pub auth_json_exists: bool,
+    pub has_api_key: bool,
+    pub masked_api_key: String,
+    pub base_url: Option<String>,
+    pub model: Option<String>,
+    pub is_oioi_managed_active: bool,
+    pub config_path: String,
+    pub auth_path: String,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiEnvironmentCheckView {
+    pub platform: String,
+    pub arch: String,
+    pub node: OiOiNodeStatus,
+    pub npm: crate::commands::RuntimeBinaryProbe,
+    pub codex_cli_version: Option<String>,
+    pub codex_config: OiOiCodexConfigCheck,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiConnectivityProbe {
+    pub ok: bool,
+    pub status_code: Option<u16>,
+    pub latency_ms: u64,
+    pub target: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiConnectivityCheckView {
+    pub oioi_service: OiOiConnectivityProbe,
+    pub newapi_gateway: OiOiConnectivityProbe,
+    pub model_count: usize,
+    pub remaining_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiRotateKeyResponse {
+    api_key: String,
+    token_id: i64,
+    group: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiRotateKeyView {
+    pub masked_api_key: String,
+    pub token_id: i64,
+    pub group: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiBootstrapView {
+    pub origin: String,
+    pub user: OiOiUserSummary,
+    pub account: OiOiAccountSummary,
+    pub balance: OiOiBalanceSummary,
+    pub groups: Vec<OiOiGroupOption>,
+    pub base_url: String,
+    pub site_url: String,
+    pub current_model: String,
+    pub default_model: String,
+    pub models: Vec<String>,
+    pub masked_api_key: String,
+    pub config_ready: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiStatusView {
+    pub origin: String,
+    pub account: OiOiAccountSummary,
+    pub balance: OiOiBalanceSummary,
+    pub groups: Vec<OiOiGroupOption>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OiOiEnvelope<T> {
+    success: bool,
+    #[serde(default)]
+    message: String,
+    data: Option<T>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiTokenExchangeData {
+    access_token: String,
+    refresh_token: String,
+    expires_in: i64,
+    user: OiOiUserSummary,
+}
+
+pub fn session_file_path() -> PathBuf {
+    get_app_config_dir().join(OIOI_SESSION_FILENAME)
+}
+
+fn now_unix_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn normalize_oioi_origin(raw: Option<&str>) -> Result<String, String> {
+    let input = raw.map(str::trim).filter(|s| !s.is_empty());
+    let candidate = input.unwrap_or(DEFAULT_OIOI_ORIGIN).trim_end_matches('/');
+    let parsed = Url::parse(candidate).map_err(|_| "OiOi 站点地址格式无效".to_string())?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "OiOi 站点地址缺少主机名".to_string())?;
+    match parsed.scheme() {
+        "https" => {}
+        "http" if matches!(host, "127.0.0.1" | "localhost") => {}
+        _ => return Err("OiOi 站点地址必须使用 HTTPS".to_string()),
+    }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("OiOi 站点地址不能包含凭据、查询参数或锚点".to_string());
+    }
+    let port_part = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Ok(format!("{}://{}{}", parsed.scheme(), host, port_part))
+}
+
+pub fn generate_pkce_pair() -> (String, String) {
+    let mut verifier_bytes = [0u8; 32];
+    verifier_bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+    verifier_bytes[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+    let code_verifier = URL_SAFE_NO_PAD.encode(verifier_bytes);
+    let challenge_hash = Sha256::digest(code_verifier.as_bytes());
+    let code_challenge = URL_SAFE_NO_PAD.encode(challenge_hash);
+    (code_verifier, code_challenge)
+}
+
+fn generate_random_state() -> String {
+    let mut state_bytes = [0u8; 24];
+    state_bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+    state_bytes[16..].copy_from_slice(&Uuid::new_v4().as_bytes()[..8]);
+    URL_SAFE_NO_PAD.encode(state_bytes)
+}
+
+pub fn mask_api_key(key: &str) -> String {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= 8 {
+        return "sk-****".to_string();
+    }
+    let prefix: String = chars.iter().take(3).collect();
+    let suffix: String = chars.iter().skip(chars.len() - 4).collect();
+    format!("{prefix}****{suffix}")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoopbackCallbackParams {
+    pub path: String,
+    pub code: Option<String>,
+    pub state: Option<String>,
+    pub error: Option<String>,
+    pub error_description: Option<String>,
+}
+
+pub fn parse_loopback_callback_query(request_line: &str) -> Option<LoopbackCallbackParams> {
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next()?;
+    let target = parts.next()?;
+    if !method.eq_ignore_ascii_case("GET") {
+        return None;
+    }
+    let parsed = Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
+    let mut out = LoopbackCallbackParams {
+        path: parsed.path().to_string(),
+        code: None,
+        state: None,
+        error: None,
+        error_description: None,
+    };
+    for (k, v) in parsed.query_pairs() {
+        match k.as_ref() {
+            "code" => out.code = Some(v.into_owned()),
+            "state" => out.state = Some(v.into_owned()),
+            "error" => out.error = Some(v.into_owned()),
+            "error_description" => out.error_description = Some(v.into_owned()),
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
+pub fn update_codex_toml_fields(
+    existing_toml: Option<&str>,
+    provider_name: &str,
+    base_url: &str,
+    model_override: Option<&str>,
+    fallback_model: &str,
+) -> Result<(String, String), String> {
+    let mut doc = match existing_toml.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => raw
+            .parse::<DocumentMut>()
+            .unwrap_or_else(|_| DocumentMut::new()),
+        None => DocumentMut::new(),
+    };
+
+    let current_model = doc
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let chosen_model = model_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or(current_model)
+        .unwrap_or_else(|| fallback_model.trim().to_string());
+
+    doc["model_provider"] = toml_value("custom");
+    doc["model"] = toml_value(chosen_model.clone());
+    if doc.get("model_reasoning_effort").is_none() {
+        doc["model_reasoning_effort"] = toml_value("high");
+    }
+
+    if !doc.get("model_providers").is_some_and(Item::is_table) {
+        doc.insert("model_providers", Item::Table(Table::new()));
+    }
+    if let Some(providers_table) = doc.get_mut("model_providers").and_then(Item::as_table_mut) {
+        if !providers_table.get("custom").is_some_and(Item::is_table) {
+            providers_table.insert("custom", Item::Table(Table::new()));
+        }
+        if let Some(custom) = providers_table
+            .get_mut("custom")
+            .and_then(Item::as_table_mut)
+        {
+            custom.insert("name", toml_value(provider_name));
+            custom.insert("base_url", toml_value(base_url));
+            custom.insert("wire_api", toml_value("responses"));
+            custom.insert("requires_openai_auth", toml_value(true));
+        }
+    }
+
+    Ok((doc.to_string(), chosen_model))
+}
+
+pub fn build_oioi_codex_provider(
+    existing: Option<&Provider>,
+    base_url: &str,
+    site_url: &str,
+    api_key: &str,
+    forced_model: Option<&str>,
+    fallback_model: &str,
+) -> Result<(Provider, String), String> {
+    let existing_toml = existing
+        .and_then(|p| p.settings_config.get("config"))
+        .and_then(Value::as_str);
+    let (toml_text, chosen_model) = update_codex_toml_fields(
+        existing_toml,
+        OIOI_MANAGED_PROVIDER_NAME,
+        base_url,
+        forced_model,
+        fallback_model,
+    )?;
+
+    let settings_config = json!({
+        "auth": {
+            "OPENAI_API_KEY": api_key,
+        },
+        "config": toml_text,
+    });
+
+    let mut provider = existing.cloned().unwrap_or_else(|| {
+        Provider::with_id(
+            OIOI_MANAGED_PROVIDER_ID.to_string(),
+            OIOI_MANAGED_PROVIDER_NAME.to_string(),
+            settings_config.clone(),
+            Some(site_url.to_string()),
+        )
+    });
+    provider.id = OIOI_MANAGED_PROVIDER_ID.to_string();
+    provider.name = OIOI_MANAGED_PROVIDER_NAME.to_string();
+    provider.settings_config = settings_config;
+    provider.website_url = Some(site_url.to_string());
+    provider.category = Some("third_party".to_string());
+    provider.icon = Some("newapi".to_string());
+    provider.icon_color = Some("#4C6FFF".to_string());
+    if provider.created_at.is_none() {
+        provider.created_at = Some(now_unix_secs());
+    }
+    if provider.sort_index.is_none() {
+        provider.sort_index = Some(0);
+    }
+
+    Ok((provider, chosen_model))
+}
+
+fn load_session_from_disk() -> Option<OiOiSession> {
+    let path = session_file_path();
+    if !path.exists() {
+        return None;
+    }
+    read_json_file::<OiOiSession>(&path).ok()
+}
+
+fn save_session_to_disk(session: &OiOiSession) -> Result<(), String> {
+    write_json_file_private(&session_file_path(), session).map_err(|e| e.to_string())
+}
+
+fn delete_session_from_disk() {
+    let path = session_file_path();
+    if path.exists() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn build_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("初始化网络客户端失败: {e}"))
+}
+
+async fn parse_oioi_response<T: for<'de> Deserialize<'de>>(
+    resp: reqwest::Response,
+) -> Result<T, String> {
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取 OiOi 服务端响应失败: {e}"))?;
+    let envelope: OiOiEnvelope<T> = serde_json::from_str(&body).map_err(|e| {
+        if status.is_server_error() || status.is_client_error() {
+            format!("OiOi 服务返回 HTTP {}: {}", status.as_u16(), body.trim())
+        } else {
+            format!("解析 OiOi 响应失败: {e}")
+        }
+    })?;
+    if !status.is_success() || !envelope.success {
+        let msg = if envelope.message.trim().is_empty() {
+            format!("HTTP {}", status.as_u16())
+        } else {
+            envelope.message.trim().to_string()
+        };
+        return Err(msg);
+    }
+    envelope
+        .data
+        .ok_or_else(|| "OiOi 服务响应缺少数据内容".to_string())
+}
+
+pub async fn get_session_view() -> OiOiSessionView {
+    let _guard = OIOI_SESSION_LOCK.lock().await;
+    match load_session_from_disk() {
+        Some(sess) => OiOiSessionView {
+            authenticated: true,
+            origin: sess.origin,
+            user: Some(sess.user),
+        },
+        None => OiOiSessionView {
+            authenticated: false,
+            origin: DEFAULT_OIOI_ORIGIN.to_string(),
+            user: None,
+        },
+    }
+}
+
+fn html_page_response(status_line: &str, title: &str, message: &str) -> String {
+    let body = format!(
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><title>{title}</title>\
+<style>body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;}}\
+.card{{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:32px 36px;max-width:440px;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;}}\
+h1{{font-size:20px;margin:0 0 10px;}}p{{font-size:14px;color:#475569;line-height:1.6;margin:0;}}</style></head>\
+<body><div class=\"card\"><h1>{title}</h1><p>{message}</p></div></body></html>"
+    );
+    format!(
+        "HTTP/1.1 {status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+async fn wait_for_loopback_code(
+    listener: TcpListener,
+    expected_state: &str,
+) -> Result<String, String> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(LOGIN_CALLBACK_TIMEOUT_SECS);
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Err("登录授权超时，请重新点击登录".to_string());
+        }
+        let remaining = deadline - now;
+        let accept_res = tokio::time::timeout(remaining, listener.accept()).await;
+        let (mut stream, _addr): (_, SocketAddr) = accept_res
+            .map_err(|_| "登录授权超时，请重新点击登录".to_string())?
+            .map_err(|e| format!("接收登录回调失败: {e}"))?;
+
+        let mut buf = [0u8; 4096];
+        let n = stream
+            .read(&mut buf)
+            .await
+            .map_err(|e| format!("读取登录回调数据失败: {e}"))?;
+        if n == 0 {
+            continue;
+        }
+        let req_text = String::from_utf8_lossy(&buf[..n]);
+        let request_line = req_text.lines().next().unwrap_or("");
+        let Some(params) = parse_loopback_callback_query(request_line) else {
+            let _ = stream
+                .write_all(
+                    html_page_response("400 Bad Request", "无效请求", "不支持的回调请求。")
+                        .as_bytes(),
+                )
+                .await;
+            continue;
+        };
+        if params.path != "/callback" {
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            continue;
+        }
+
+        if let Some(err_code) = params.error {
+            let desc = params
+                .error_description
+                .unwrap_or_else(|| "授权未通过，请返回 OiOi-Codex 重试。".to_string());
+            let _ = stream
+                .write_all(
+                    html_page_response(
+                        "400 Bad Request",
+                        "登录未完成",
+                        &format!("{err_code}: {desc}"),
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            return Err(format!("OiOi 登录未完成: {desc}"));
+        }
+
+        if params.state.as_deref() != Some(expected_state) {
+            let _ = stream
+                .write_all(
+                    html_page_response(
+                        "400 Bad Request",
+                        "安全校验失败",
+                        "state 参数不匹配，请回到 OiOi-Codex 重新发起登录。",
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            return Err("登录安全校验失败 (state mismatch)".to_string());
+        }
+
+        let Some(code) = params.code.filter(|c| !c.trim().is_empty()) else {
+            let _ = stream
+                .write_all(
+                    html_page_response(
+                        "400 Bad Request",
+                        "缺少授权码",
+                        "回调地址未携带授权码，请重试。",
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            return Err("登录回调缺少授权码".to_string());
+        };
+
+        let _ = stream
+            .write_all(
+                html_page_response(
+                    "200 OK",
+                    "OiOi 账号授权成功",
+                    "已登录 OiOi-Codex 桌面端，正在自动同步配置。您可以安全关闭此浏览器页面。",
+                )
+                .as_bytes(),
+            )
+            .await;
+        let _ = stream.shutdown().await;
+        return Ok(code);
+    }
+}
+
+async fn ensure_valid_session_locked(client: &reqwest::Client) -> Result<OiOiSession, String> {
+    let mut session =
+        load_session_from_disk().ok_or_else(|| "尚未登录 OiOi 账号，请先点击登录".to_string())?;
+    if session.expires_at > now_unix_secs() + 60 {
+        return Ok(session);
+    }
+
+    let url = format!("{}/api/codex/auth/refresh", session.origin);
+    let resp = client
+        .post(&url)
+        .json(&json!({ "refreshToken": session.refresh_token }))
+        .send()
+        .await
+        .map_err(|e| format!("刷新 OiOi 登录状态失败: {e}"))?;
+
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录状态已失效，请重新登录".to_string());
+    }
+
+    let refreshed: OiOiTokenExchangeData = parse_oioi_response(resp).await?;
+    session.access_token = refreshed.access_token;
+    session.refresh_token = refreshed.refresh_token;
+    session.expires_at = now_unix_secs() + refreshed.expires_in.max(60);
+    session.user = refreshed.user;
+    save_session_to_disk(&session)?;
+    Ok(session)
+}
+
+async fn get_authed_session() -> Result<(reqwest::Client, OiOiSession), String> {
+    let client = build_http_client()?;
+    let _guard = OIOI_SESSION_LOCK.lock().await;
+    let session = ensure_valid_session_locked(&client).await?;
+    Ok((client, session))
+}
+
+fn sync_provider_blocking(
+    state: &AppState,
+    app_handle: &AppHandle,
+    provider_id_to_use: Option<&str>,
+    base_url: &str,
+    site_url: &str,
+    api_key: &str,
+    forced_model: Option<&str>,
+    fallback_model: &str,
+) -> Result<String, String> {
+    let existing = state
+        .db
+        .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+        .map_err(|e| e.to_string())?;
+    let (provider, chosen_model) = build_oioi_codex_provider(
+        existing.as_ref(),
+        base_url,
+        site_url,
+        api_key,
+        forced_model,
+        fallback_model,
+    )?;
+
+    if existing.is_some() {
+        ProviderService::update(
+            state,
+            AppType::Codex,
+            Some(OIOI_MANAGED_PROVIDER_ID),
+            provider,
+        )
+        .map_err(|e| e.to_string())?;
+    } else {
+        ProviderService::add(state, AppType::Codex, provider, true).map_err(|e| e.to_string())?;
+    }
+
+    let current = ProviderService::current(state, AppType::Codex).map_err(|e| e.to_string())?;
+    let target_id = provider_id_to_use.unwrap_or(OIOI_MANAGED_PROVIDER_ID);
+    if current != target_id {
+        ProviderService::switch(state, AppType::Codex, target_id).map_err(|e| e.to_string())?;
+        let _ = app_handle.emit(
+            "provider-switched",
+            json!({
+                "appType": "codex",
+                "providerId": target_id,
+            }),
+        );
+    }
+    Ok(chosen_model)
+}
+
+pub async fn login_and_bootstrap(
+    app: &AppHandle,
+    state: &AppState,
+    raw_origin: Option<String>,
+) -> Result<OiOiBootstrapView, String> {
+    let origin = normalize_oioi_origin(raw_origin.as_deref())?;
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("启动本地登录回调监听失败: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("读取本地回调端口失败: {e}"))?
+        .port();
+    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+    let (code_verifier, code_challenge) = generate_pkce_pair();
+    let oauth_state = generate_random_state();
+
+    let mut auth_url = Url::parse(&format!("{origin}/oauth/authorize"))
+        .map_err(|_| "构建 OiOi 登录地址失败".to_string())?;
+    auth_url
+        .query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", OIOI_CLIENT_ID)
+        .append_pair("redirect_uri", &redirect_uri)
+        .append_pair("scope", "openid profile email")
+        .append_pair("state", &oauth_state)
+        .append_pair("code_challenge", &code_challenge)
+        .append_pair("code_challenge_method", "S256");
+
+    crate::host_open::open_url(app, auth_url.as_str())
+        .map_err(|e| format!("打开系统浏览器失败: {e}"))?;
+
+    let code = wait_for_loopback_code(listener, &oauth_state).await?;
+
+    let client = build_http_client()?;
+    let exchange_url = format!("{origin}/api/codex/auth/exchange");
+    let device_name = std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_else(|_| "OiOi-Codex Desktop".to_string());
+    let resp = client
+        .post(&exchange_url)
+        .json(&json!({
+            "code": code,
+            "redirectUri": redirect_uri,
+            "codeVerifier": code_verifier,
+            "deviceName": device_name,
+            "platform": std::env::consts::OS,
+            "appVersion": env!("CARGO_PKG_VERSION"),
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("换取 OiOi 登录凭证失败: {e}"))?;
+
+    let exchanged: OiOiTokenExchangeData = parse_oioi_response(resp).await?;
+    let session = OiOiSession {
+        origin,
+        access_token: exchanged.access_token,
+        refresh_token: exchanged.refresh_token,
+        expires_at: now_unix_secs() + exchanged.expires_in.max(60),
+        user: exchanged.user,
+    };
+    {
+        let _guard = OIOI_SESSION_LOCK.lock().await;
+        save_session_to_disk(&session)?;
+    }
+
+    bootstrap_and_sync(app, state).await
+}
+
+pub async fn bootstrap_and_sync(
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<OiOiBootstrapView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/bootstrap", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("获取 OiOi 托管配置失败: {e}"))?;
+
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+
+    let payload: OiOiBootstrapResponse = parse_oioi_response(resp).await?;
+    {
+        let _guard = OIOI_SESSION_LOCK.lock().await;
+        if let Some(mut saved) = load_session_from_disk() {
+            saved.user = payload.user.clone();
+            let _ = save_session_to_disk(&saved);
+        }
+    }
+
+    let app_handle = app.clone();
+    let app_state = state.clone();
+    let base_url = payload.provider.base_url.clone();
+    let site_url = payload.provider.site_url.clone();
+    let api_key = payload.provider.api_key.clone();
+    let fallback_model = payload.provider.default_model.clone();
+    let chosen_model = tokio::task::spawn_blocking(move || {
+        sync_provider_blocking(
+            &app_state,
+            &app_handle,
+            Some(OIOI_MANAGED_PROVIDER_ID),
+            &base_url,
+            &site_url,
+            &api_key,
+            None,
+            &fallback_model,
+        )
+    })
+    .await
+    .map_err(|e| format!("写入 Codex 配置任务失败: {e}"))??;
+
+    Ok(OiOiBootstrapView {
+        origin: session.origin,
+        user: payload.user,
+        account: payload.account,
+        balance: payload.balance,
+        groups: payload.groups,
+        base_url: payload.provider.base_url,
+        site_url: payload.provider.site_url,
+        current_model: chosen_model,
+        default_model: payload.provider.default_model,
+        models: payload.provider.models,
+        masked_api_key: mask_api_key(&payload.provider.api_key),
+        config_ready: true,
+    })
+}
+
+pub async fn fetch_status() -> Result<OiOiStatusView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/status", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("刷新 OiOi 账户额度失败: {e}"))?;
+
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let payload: OiOiStatusResponse = parse_oioi_response(resp).await?;
+    Ok(OiOiStatusView {
+        origin: session.origin,
+        account: payload.account,
+        balance: payload.balance,
+        groups: payload.groups,
+    })
+}
+
+pub async fn switch_group(group: String) -> Result<OiOiSwitchGroupView, String> {
+    let target = group.trim().to_string();
+    if target.is_empty() {
+        return Err("请选择目标线路分组".to_string());
+    }
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/group", session.origin);
+    let resp = client
+        .put(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({ "group": target }))
+        .send()
+        .await
+        .map_err(|e| format!("切换线路分组失败: {e}"))?;
+    parse_oioi_response(resp).await
+}
+
+pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Result<String, String> {
+    let target = model.trim().to_string();
+    if target.is_empty() {
+        return Err("请选择有效模型".to_string());
+    }
+    let app_handle = app.clone();
+    let app_state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let existing = app_state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "尚未同步 OiOi API 托管配置，请先点击刷新或重新同步".to_string())?;
+        let existing_toml = existing
+            .settings_config
+            .get("config")
+            .and_then(Value::as_str);
+        let api_key = existing
+            .settings_config
+            .pointer("/auth/OPENAI_API_KEY")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let base_url = existing_toml
+            .and_then(crate::codex_config::extract_codex_base_url)
+            .unwrap_or_else(|| "https://api.oioibot.com/v1".to_string());
+        let site_url = existing
+            .website_url
+            .clone()
+            .unwrap_or_else(|| "https://api.oioibot.com".to_string());
+
+        sync_provider_blocking(
+            &app_state,
+            &app_handle,
+            Some(OIOI_MANAGED_PROVIDER_ID),
+            &base_url,
+            &site_url,
+            &api_key,
+            Some(&target),
+            &target,
+        )
+    })
+    .await
+    .map_err(|e| format!("更新模型配置任务失败: {e}"))?
+}
+
+pub async fn rotate_key(app: &AppHandle, state: &AppState) -> Result<OiOiRotateKeyView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/key/rotate", session.origin);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({}))
+        .send()
+        .await
+        .map_err(|e| format!("重置 API 密钥失败: {e}"))?;
+    let rotated: OiOiRotateKeyResponse = parse_oioi_response(resp).await?;
+
+    let app_handle = app.clone();
+    let app_state = state.clone();
+    let new_key = rotated.api_key.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Some(existing) = app_state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            .map_err(|e| e.to_string())?
+        {
+            let existing_toml = existing
+                .settings_config
+                .get("config")
+                .and_then(Value::as_str);
+            let base_url = existing_toml
+                .and_then(crate::codex_config::extract_codex_base_url)
+                .unwrap_or_else(|| "https://api.oioibot.com/v1".to_string());
+            let site_url = existing
+                .website_url
+                .clone()
+                .unwrap_or_else(|| "https://api.oioibot.com".to_string());
+            sync_provider_blocking(
+                &app_state,
+                &app_handle,
+                Some(OIOI_MANAGED_PROVIDER_ID),
+                &base_url,
+                &site_url,
+                &new_key,
+                None,
+                "gpt-6-sol",
+            )?;
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| format!("更新本地 API 密钥任务失败: {e}"))??;
+
+    Ok(OiOiRotateKeyView {
+        masked_api_key: mask_api_key(&rotated.api_key),
+        token_id: rotated.token_id,
+        group: rotated.group,
+    })
+}
+
+pub async fn logout() -> Result<(), String> {
+    let _guard = OIOI_SESSION_LOCK.lock().await;
+    if let Some(session) = load_session_from_disk() {
+        if let Ok(client) = build_http_client() {
+            let _ = client
+                .post(format!("{}/api/codex/auth/logout", session.origin))
+                .bearer_auth(&session.access_token)
+                .json(&json!({}))
+                .send()
+                .await;
+        }
+    }
+    delete_session_from_disk();
+    Ok(())
+}
+
+fn validate_https_payment_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let parsed = Url::parse(trimmed).map_err(|_| "支付链接格式无效".to_string())?;
+    if parsed.scheme() != "https" || parsed.host_str().is_none() {
+        return Err("仅支持打开 HTTPS 安全支付链接".to_string());
+    }
+    Ok(parsed.to_string())
+}
+
+fn validate_codex_order_no(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err("订单号格式无效".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub async fn list_plans() -> Result<OiOiCodexPlansView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/plans", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("获取 Codex 额度包列表失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    parse_oioi_response(resp).await
+}
+
+pub async fn create_order(app: &AppHandle, plan_id: u64) -> Result<OiOiCreateOrderView, String> {
+    if plan_id == 0 {
+        return Err("请选择有效的额度包".to_string());
+    }
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/orders", session.origin);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({ "planId": plan_id }))
+        .send()
+        .await
+        .map_err(|e| format!("创建充值订单失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let order: OiOiCreateOrderView = parse_oioi_response(resp).await?;
+    let safe_url = validate_https_payment_url(&order.payment_url)?;
+    crate::host_open::open_url(app, &safe_url)
+        .map_err(|e| format!("打开系统浏览器收银台失败: {e}"))?;
+    Ok(order)
+}
+
+pub async fn open_payment_url(app: &AppHandle, url: String) -> Result<(), String> {
+    let safe_url = validate_https_payment_url(&url)?;
+    crate::host_open::open_url(app, &safe_url).map_err(|e| format!("打开支付页面失败: {e}"))
+}
+
+pub async fn get_order(order_no: String) -> Result<OiOiCodexOrderView, String> {
+    let clean_no = validate_codex_order_no(&order_no)?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/orders/{}", session.origin, clean_no);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("查询订单状态失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let mut data: OiOiGetOrderResponse = parse_oioi_response(resp).await?;
+    data.order.balance = data.balance;
+    Ok(data.order)
+}
+
+pub async fn list_orders() -> Result<Vec<OiOiCodexOrderView>, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/orders", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("读取充值记录失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let data: OiOiListOrdersResponse = parse_oioi_response(resp).await?;
+    Ok(data.items)
+}
+
+pub fn parse_node_major(version: &str) -> Option<u64> {
+    let trimmed = version.trim().trim_start_matches(['v', 'V']);
+    let head = trimmed.split('.').next()?.trim();
+    if head.is_empty() {
+        return None;
+    }
+    head.parse::<u64>().ok()
+}
+
+fn check_codex_live_config_blocking(state: &AppState) -> OiOiCodexConfigCheck {
+    let config_path = crate::codex_config::get_codex_config_path();
+    let auth_path = crate::codex_config::get_codex_auth_path();
+    let config_toml_exists = config_path.is_file();
+    let auth_json_exists = auth_path.is_file();
+
+    let mut config_toml_valid = false;
+    let mut base_url = None;
+    let mut model = None;
+    let mut errors: Vec<String> = Vec::new();
+
+    if config_toml_exists {
+        match std::fs::read_to_string(&config_path) {
+            Ok(toml_text) => {
+                if let Err(err) = crate::codex_config::validate_config_toml(&toml_text) {
+                    errors.push(format!("config.toml 校验失败: {err}"));
+                } else {
+                    config_toml_valid = true;
+                }
+                base_url = crate::codex_config::extract_codex_base_url(&toml_text);
+                if let Ok(doc) = toml_text.parse::<DocumentMut>() {
+                    model = doc
+                        .get("model")
+                        .and_then(|item| item.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                }
+            }
+            Err(err) => errors.push(format!("读取 config.toml 失败: {err}")),
+        }
+    }
+
+    let mut has_api_key = false;
+    let mut masked_api_key = String::new();
+    if auth_json_exists {
+        match std::fs::read_to_string(&auth_path) {
+            Ok(raw) => match serde_json::from_str::<Value>(&raw) {
+                Ok(parsed) => {
+                    if let Some(key) = parsed
+                        .get("OPENAI_API_KEY")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|k| !k.is_empty())
+                    {
+                        has_api_key = true;
+                        masked_api_key = mask_api_key(key);
+                    }
+                }
+                Err(err) => errors.push(format!("auth.json 格式无效: {err}")),
+            },
+            Err(err) => errors.push(format!("读取 auth.json 失败: {err}")),
+        }
+    }
+
+    let is_oioi_managed_active = ProviderService::current(state, AppType::Codex)
+        .map(|id| id == OIOI_MANAGED_PROVIDER_ID)
+        .unwrap_or(false);
+
+    OiOiCodexConfigCheck {
+        config_toml_exists,
+        config_toml_valid,
+        auth_json_exists,
+        has_api_key,
+        masked_api_key,
+        base_url,
+        model,
+        is_oioi_managed_active,
+        config_path: config_path.to_string_lossy().into_owned(),
+        auth_path: auth_path.to_string_lossy().into_owned(),
+        error: if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("；"))
+        },
+    }
+}
+
+pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckView, String> {
+    let app_state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        std::thread::scope(|scope| {
+            let node_handle = scope.spawn(|| crate::commands::probe_runtime_binary("node"));
+            let npm_handle = scope.spawn(|| crate::commands::probe_runtime_binary("npm"));
+            let codex_handle = scope.spawn(|| crate::commands::local_tool_version("codex"));
+            let cfg_handle = scope.spawn(|| check_codex_live_config_blocking(&app_state));
+
+            let node_probe =
+                node_handle
+                    .join()
+                    .unwrap_or_else(|_| crate::commands::RuntimeBinaryProbe {
+                        installed: false,
+                        version: None,
+                        path: None,
+                        error: Some("Node.js 探测线程异常".to_string()),
+                    });
+            let npm_probe =
+                npm_handle
+                    .join()
+                    .unwrap_or_else(|_| crate::commands::RuntimeBinaryProbe {
+                        installed: false,
+                        version: None,
+                        path: None,
+                        error: Some("npm 探测线程异常".to_string()),
+                    });
+            let codex_cli_version = codex_handle.join().ok().flatten();
+            let codex_config = cfg_handle
+                .join()
+                .unwrap_or_else(|_| check_codex_live_config_blocking(&app_state));
+
+            let major = node_probe.version.as_deref().and_then(parse_node_major);
+            let meets_minimum = major.is_some_and(|m| m >= 18);
+
+            OiOiEnvironmentCheckView {
+                platform: std::env::consts::OS.to_string(),
+                arch: std::env::consts::ARCH.to_string(),
+                node: OiOiNodeStatus {
+                    installed: node_probe.installed,
+                    version: node_probe.version,
+                    major,
+                    meets_minimum,
+                    path: node_probe.path,
+                    error: node_probe.error,
+                },
+                npm: npm_probe,
+                codex_cli_version,
+                codex_config,
+            }
+        })
+    })
+    .await
+    .map_err(|e| format!("执行环境体检失败: {e}"))
+}
+
+fn read_codex_gateway_target_blocking(state: &AppState) -> (Option<String>, Option<String>) {
+    let mut base_url = std::fs::read_to_string(crate::codex_config::get_codex_config_path())
+        .ok()
+        .and_then(|text| crate::codex_config::extract_codex_base_url(&text));
+    let mut api_key = std::fs::read_to_string(crate::codex_config::get_codex_auth_path())
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|v| {
+            v.get("OPENAI_API_KEY")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_string())
+        })
+        .filter(|s| !s.is_empty());
+
+    if (base_url.is_none() || api_key.is_none())
+        && state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            .is_ok()
+    {
+        if let Ok(Some(provider)) = state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+        {
+            if base_url.is_none() {
+                base_url = provider
+                    .settings_config
+                    .get("config")
+                    .and_then(Value::as_str)
+                    .and_then(crate::codex_config::extract_codex_base_url);
+            }
+            if api_key.is_none() {
+                api_key = provider
+                    .settings_config
+                    .pointer("/auth/OPENAI_API_KEY")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+            }
+        }
+    }
+
+    (base_url, api_key)
+}
+
+pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheckView, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|e| format!("初始化网络探测客户端失败: {e}"))?;
+
+    // 1. OiOi 生态后端探测（已登录测 /api/codex/status，未登录测 /api/health）
+    let session_opt = {
+        let _guard = OIOI_SESSION_LOCK.lock().await;
+        ensure_valid_session_locked(&client).await.ok()
+    };
+
+    let mut remaining_usd = None;
+    let oioi_service = if let Some(sess) = session_opt {
+        let target = format!("{}/api/codex/status", sess.origin);
+        let started = tokio::time::Instant::now();
+        match client
+            .get(&target)
+            .bearer_auth(&sess.access_token)
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let latency_ms = started.elapsed().as_millis() as u64;
+                let code = resp.status().as_u16();
+                if resp.status().is_success() {
+                    if let Ok(status_payload) =
+                        parse_oioi_response::<OiOiStatusResponse>(resp).await
+                    {
+                        remaining_usd = Some(status_payload.balance.remaining_usd);
+                        OiOiConnectivityProbe {
+                            ok: true,
+                            status_code: Some(code),
+                            latency_ms,
+                            target,
+                            detail: format!(
+                                "已连接 OiOi 生态服务，托管账户状态正常（余额 ${:.2}）",
+                                status_payload.balance.remaining_usd
+                            ),
+                        }
+                    } else {
+                        OiOiConnectivityProbe {
+                            ok: true,
+                            status_code: Some(code),
+                            latency_ms,
+                            target,
+                            detail: "OiOi 服务可达".to_string(),
+                        }
+                    }
+                } else if code == 401 {
+                    OiOiConnectivityProbe {
+                        ok: false,
+                        status_code: Some(code),
+                        latency_ms,
+                        target,
+                        detail: "OiOi 登录态已过期，请点击「退出」后重新登录".to_string(),
+                    }
+                } else {
+                    OiOiConnectivityProbe {
+                        ok: false,
+                        status_code: Some(code),
+                        latency_ms,
+                        target,
+                        detail: format!("OiOi 生态接口返回异常状态 HTTP {code}"),
+                    }
+                }
+            }
+            Err(err) => OiOiConnectivityProbe {
+                ok: false,
+                status_code: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+                target,
+                detail: format!("无法连接 OiOi 服务: {err}"),
+            },
+        }
+    } else {
+        let origin = load_session_from_disk()
+            .map(|s| s.origin)
+            .unwrap_or_else(|| DEFAULT_OIOI_ORIGIN.to_string());
+        let target = format!("{origin}/api/health");
+        let started = tokio::time::Instant::now();
+        match client.get(&target).send().await {
+            Ok(resp) => {
+                let latency_ms = started.elapsed().as_millis() as u64;
+                let code = resp.status().as_u16();
+                let ok = resp.status().is_success();
+                OiOiConnectivityProbe {
+                    ok,
+                    status_code: Some(code),
+                    latency_ms,
+                    target,
+                    detail: if ok {
+                        "OiOi 身份服务在线（请先点击「登录 OiOi 账号」完成托管授权）".to_string()
+                    } else {
+                        format!("OiOi 服务返回 HTTP {code}")
+                    },
+                }
+            }
+            Err(err) => OiOiConnectivityProbe {
+                ok: false,
+                status_code: None,
+                latency_ms: started.elapsed().as_millis() as u64,
+                target,
+                detail: format!("无法连接 OiOi 服务: {err}"),
+            },
+        }
+    };
+
+    // 2. New API 网关 /models 探测（仅拉模型列表，零 Token 计费）
+    let app_state = state.clone();
+    let (base_url_opt, api_key_opt) =
+        tokio::task::spawn_blocking(move || read_codex_gateway_target_blocking(&app_state))
+            .await
+            .map_err(|e| format!("读取本机 Codex 网关配置失败: {e}"))?;
+
+    let mut model_count = 0usize;
+    let newapi_gateway = match (base_url_opt, api_key_opt) {
+        (Some(base_url), Some(api_key)) => {
+            let clean_base = base_url.trim_end_matches('/').to_string();
+            let target = format!("{clean_base}/models");
+            let started = tokio::time::Instant::now();
+            match client.get(&target).bearer_auth(&api_key).send().await {
+                Ok(resp) => {
+                    let latency_ms = started.elapsed().as_millis() as u64;
+                    let code = resp.status().as_u16();
+                    let body_text = resp.text().await.unwrap_or_default();
+                    if (200..300).contains(&code) {
+                        if let Ok(json_val) = serde_json::from_str::<Value>(&body_text) {
+                            if let Some(arr) = json_val.get("data").and_then(Value::as_array) {
+                                model_count = arr.len();
+                            }
+                        }
+                        OiOiConnectivityProbe {
+                            ok: true,
+                            status_code: Some(code),
+                            latency_ms,
+                            target,
+                            detail: format!(
+                                "New API 网关连通且密钥有效（可读 {model_count} 个模型）"
+                            ),
+                        }
+                    } else if code == 401 {
+                        OiOiConnectivityProbe {
+                            ok: false,
+                            status_code: Some(code),
+                            latency_ms,
+                            target,
+                            detail: "托管 API Key 无效或已被停用，请在面板点击「重置密钥」后重测"
+                                .to_string(),
+                        }
+                    } else if code == 402 || code == 403 {
+                        OiOiConnectivityProbe {
+                            ok: false,
+                            status_code: Some(code),
+                            latency_ms,
+                            target,
+                            detail: "托管账户余额不足或当前分组无权限访问模型列表".to_string(),
+                        }
+                    } else {
+                        OiOiConnectivityProbe {
+                            ok: false,
+                            status_code: Some(code),
+                            latency_ms,
+                            target,
+                            detail: format!("New API 网关返回 HTTP {code}"),
+                        }
+                    }
+                }
+                Err(err) => OiOiConnectivityProbe {
+                    ok: false,
+                    status_code: None,
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    target,
+                    detail: format!("无法连接到 New API 网关（请检查网络或代理设置）: {err}"),
+                },
+            }
+        }
+        _ => OiOiConnectivityProbe {
+            ok: false,
+            status_code: None,
+            latency_ms: 0,
+            target: String::new(),
+            detail: "本机尚未写入 ~/.codex 托管配置，请先登录 OiOi 账号或点击「重新同步」"
+                .to_string(),
+        },
+    };
+
+    Ok(OiOiConnectivityCheckView {
+        oioi_service,
+        newapi_gateway,
+        model_count,
+        remaining_usd,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pkce_pair_generates_rfc7636_s256_challenge() {
+        let (verifier, challenge) = generate_pkce_pair();
+        assert_eq!(verifier.len(), 43);
+        assert_eq!(challenge.len(), 43);
+        let recomputed = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        assert_eq!(challenge, recomputed);
+    }
+
+    #[test]
+    fn loopback_callback_parser_handles_code_and_errors() {
+        let ok_req = "GET /callback?code=abc123&state=xyz HTTP/1.1";
+        let parsed = parse_loopback_callback_query(ok_req).expect("should parse callback");
+        assert_eq!(parsed.path, "/callback");
+        assert_eq!(parsed.code.as_deref(), Some("abc123"));
+        assert_eq!(parsed.state.as_deref(), Some("xyz"));
+
+        let favicon = "GET /favicon.ico HTTP/1.1";
+        assert_eq!(
+            parse_loopback_callback_query(favicon).unwrap().path,
+            "/favicon.ico"
+        );
+    }
+
+    #[test]
+    fn normalize_origin_accepts_https_and_loopback_rejects_plain_remote() {
+        assert_eq!(
+            normalize_oioi_origin(Some("https://oioiart.com/")).unwrap(),
+            "https://oioiart.com"
+        );
+        assert_eq!(
+            normalize_oioi_origin(Some("http://127.0.0.1:8080/")).unwrap(),
+            "http://127.0.0.1:8080"
+        );
+        assert!(normalize_oioi_origin(Some("http://example.com")).is_err());
+        assert!(normalize_oioi_origin(Some("https://oioiart.com/?a=1")).is_err());
+    }
+
+    #[test]
+    fn build_provider_preserves_selected_model_and_writes_valid_toml() {
+        let (first, model1) = build_oioi_codex_provider(
+            None,
+            "https://api.oioibot.com/v1",
+            "https://api.oioibot.com",
+            "sk-1234567890",
+            None,
+            "gpt-6-sol",
+        )
+        .expect("build first provider");
+        assert_eq!(model1, "gpt-6-sol");
+        let cfg = first.settings_config["config"].as_str().unwrap();
+        crate::codex_config::validate_config_toml(cfg).expect("valid codex toml");
+        assert!(cfg.contains("requires_openai_auth = true"));
+
+        let (switched, model2) = build_oioi_codex_provider(
+            Some(&first),
+            "https://api.oioibot.com/v1",
+            "https://api.oioibot.com",
+            "sk-newkey9999",
+            Some("gpt-6.2-sol"),
+            "gpt-6-sol",
+        )
+        .expect("switch model");
+        assert_eq!(model2, "gpt-6.2-sol");
+
+        let (rotated, model3) = build_oioi_codex_provider(
+            Some(&switched),
+            "https://api.oioibot.com/v1",
+            "https://api.oioibot.com",
+            "sk-rotated5555",
+            None,
+            "gpt-6-sol",
+        )
+        .expect("rotate key preserves model");
+        assert_eq!(model3, "gpt-6.2-sol");
+        assert_eq!(
+            rotated
+                .settings_config
+                .pointer("/auth/OPENAI_API_KEY")
+                .and_then(Value::as_str),
+            Some("sk-rotated5555")
+        );
+    }
+
+    #[test]
+    fn mask_api_key_hides_middle_chars() {
+        assert_eq!(mask_api_key("sk-abcdefgh1234"), "sk-****1234");
+        assert_eq!(mask_api_key("short"), "sk-****");
+    }
+
+    #[test]
+    fn validates_https_payment_url_and_parses_order_dtos() {
+        assert!(validate_https_payment_url("https://pay.example.test/submit.php?pid=1").is_ok());
+        assert!(validate_https_payment_url("http://insecure.example/pay").is_err());
+        assert!(validate_https_payment_url("javascript:alert(1)").is_err());
+        assert_eq!(
+            validate_codex_order_no("CX20261130120000ABC").unwrap(),
+            "CX20261130120000ABC"
+        );
+        assert!(validate_codex_order_no("../secret").is_err());
+
+        let plans_json = r#"{
+            "items": [{
+                "id": 1,
+                "code": "starter-5usd",
+                "name": "入门包",
+                "description": "按量不限期",
+                "planType": "quota_pack",
+                "quotaCents": 500,
+                "quotaUsd": 5.0,
+                "amountFen": 3500,
+                "amount": "35.00",
+                "badge": "推荐",
+                "sortOrder": 10,
+                "enabled": true
+            }],
+            "currency": "CNY",
+            "paymentAvailable": true,
+            "paymentUnavailableReason": ""
+        }"#;
+        let plans: OiOiCodexPlansView = serde_json::from_str(plans_json).expect("parse plans");
+        assert_eq!(plans.items.len(), 1);
+        assert!(plans.payment_available);
+        assert_eq!(plans.items[0].amount, "35.00");
+
+        let order_json = r#"{
+            "order": {
+                "orderNo": "CX20261130120000ABC",
+                "planId": 1,
+                "planCode": "starter-5usd",
+                "planName": "入门包",
+                "planType": "quota_pack",
+                "quotaCents": 500,
+                "quotaUsd": 5.0,
+                "quotaUnits": 2500000,
+                "amountFen": 3500,
+                "amount": "35.00",
+                "provider": "dulupay",
+                "payStatus": "paid",
+                "fulfillStatus": "fulfilled",
+                "fulfillError": "",
+                "createdAt": "2026-11-30T12:00:00Z"
+            },
+            "balance": {
+                "remainingUsd": 5.0,
+                "usedUsd": 0.0,
+                "totalUsd": 5.0,
+                "quotaUnits": 2500000,
+                "usedQuotaUnits": 0,
+                "quotaPerUnit": 500000
+            }
+        }"#;
+        let got: OiOiGetOrderResponse = serde_json::from_str(order_json).expect("parse order");
+        assert_eq!(got.order.fulfill_status, "fulfilled");
+        assert_eq!(got.balance.unwrap().remaining_usd, 5.0);
+    }
+
+    #[test]
+    fn parse_node_major_and_env_connectivity_dtos() {
+        assert_eq!(parse_node_major("v22.14.0"), Some(22));
+        assert_eq!(parse_node_major("20.11.1"), Some(20));
+        assert_eq!(parse_node_major("18"), Some(18));
+        assert_eq!(parse_node_major(""), None);
+        assert_eq!(parse_node_major("unknown"), None);
+
+        let view = OiOiEnvironmentCheckView {
+            platform: "macos".to_string(),
+            arch: "aarch64".to_string(),
+            node: OiOiNodeStatus {
+                installed: true,
+                version: Some("22.14.0".to_string()),
+                major: Some(22),
+                meets_minimum: true,
+                path: Some("/opt/homebrew/bin/node".to_string()),
+                error: None,
+            },
+            npm: crate::commands::RuntimeBinaryProbe {
+                installed: true,
+                version: Some("10.9.2".to_string()),
+                path: Some("/opt/homebrew/bin/npm".to_string()),
+                error: None,
+            },
+            codex_cli_version: Some("0.42.0".to_string()),
+            codex_config: OiOiCodexConfigCheck {
+                config_toml_exists: true,
+                config_toml_valid: true,
+                auth_json_exists: true,
+                has_api_key: true,
+                masked_api_key: "sk-****1234".to_string(),
+                base_url: Some("https://api.oioibot.com/v1".to_string()),
+                model: Some("gpt-6-sol".to_string()),
+                is_oioi_managed_active: true,
+                config_path: "/tmp/.codex/config.toml".to_string(),
+                auth_path: "/tmp/.codex/auth.json".to_string(),
+                error: None,
+            },
+        };
+        let encoded = serde_json::to_value(&view).expect("serialize env check");
+        assert_eq!(encoded["node"]["meetsMinimum"], true);
+        assert_eq!(encoded["codexConfig"]["isOioiManagedActive"], true);
+        assert_eq!(encoded["codexCliVersion"], "0.42.0");
+    }
+}
