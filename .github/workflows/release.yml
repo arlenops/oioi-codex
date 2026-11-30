@@ -668,26 +668,29 @@ jobs:
           mkdir -p "$DMG_STAGE_DIR"
           ditto "$APP_PATH" "$DMG_STAGE_DIR/OiOi-Codex.app"
 
-          codesign_args=()
+          # macOS 自带 bash 3.2。set -u 下空数组 "${arr[@]}" 会报 unbound variable，
+          # 所以没证书时不要展开空的 codesign 参数。
+          create_dmg() {
+            create-dmg \
+              --volname "OiOi-Codex" \
+              --background "src-tauri/icons/dmg-background.png" \
+              --window-size 660 400 \
+              --window-pos 200 120 \
+              --icon-size 80 \
+              --icon "OiOi-Codex.app" 180 220 \
+              --hide-extension "OiOi-Codex.app" \
+              --app-drop-link 480 220 \
+              "$@" \
+              --no-internet-enable \
+              "release-assets/$NEW_DMG" \
+              "$DMG_STAGE_DIR"
+          }
           if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
-            codesign_args=(--codesign "$APPLE_SIGNING_IDENTITY")
+            create_dmg --codesign "$APPLE_SIGNING_IDENTITY"
           else
             echo "Creating an unsigned DMG"
+            create_dmg
           fi
-
-          create-dmg \
-            --volname "OiOi-Codex" \
-            --background "src-tauri/icons/dmg-background.png" \
-            --window-size 660 400 \
-            --window-pos 200 120 \
-            --icon-size 80 \
-            --icon "OiOi-Codex.app" 180 220 \
-            --hide-extension "OiOi-Codex.app" \
-            --app-drop-link 480 220 \
-            "${codesign_args[@]}" \
-            --no-internet-enable \
-            "release-assets/$NEW_DMG" \
-            "$DMG_STAGE_DIR"
 
           rm -rf "$DMG_STAGE_DIR"
           echo "✅ Styled DMG created: $NEW_DMG"
