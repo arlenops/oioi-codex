@@ -806,15 +806,33 @@ async fn get_authed_session() -> Result<(reqwest::Client, OiOiSession), String> 
     Ok((client, session))
 }
 
+struct SyncProviderParams<'a> {
+    base_url: &'a str,
+    site_url: &'a str,
+    api_key: &'a str,
+    forced_model: Option<&'a str>,
+    fallback_model: &'a str,
+}
+
+fn extract_provider_endpoints(existing: &Provider) -> (String, String) {
+    let existing_toml = existing
+        .settings_config
+        .get("config")
+        .and_then(Value::as_str);
+    let base_url = existing_toml
+        .and_then(crate::codex_config::extract_codex_base_url)
+        .unwrap_or_else(|| "https://api.oioibot.com/v1".to_string());
+    let site_url = existing
+        .website_url
+        .clone()
+        .unwrap_or_else(|| "https://api.oioibot.com".to_string());
+    (base_url, site_url)
+}
+
 fn sync_provider_blocking(
     state: &AppState,
     app_handle: &AppHandle,
-    provider_id_to_use: Option<&str>,
-    base_url: &str,
-    site_url: &str,
-    api_key: &str,
-    forced_model: Option<&str>,
-    fallback_model: &str,
+    params: SyncProviderParams<'_>,
 ) -> Result<String, String> {
     let existing = state
         .db
@@ -822,11 +840,11 @@ fn sync_provider_blocking(
         .map_err(|e| e.to_string())?;
     let (provider, chosen_model) = build_oioi_codex_provider(
         existing.as_ref(),
-        base_url,
-        site_url,
-        api_key,
-        forced_model,
-        fallback_model,
+        params.base_url,
+        params.site_url,
+        params.api_key,
+        params.forced_model,
+        params.fallback_model,
     )?;
 
     if existing.is_some() {
@@ -842,14 +860,14 @@ fn sync_provider_blocking(
     }
 
     let current = ProviderService::current(state, AppType::Codex).map_err(|e| e.to_string())?;
-    let target_id = provider_id_to_use.unwrap_or(OIOI_MANAGED_PROVIDER_ID);
-    if current != target_id {
-        ProviderService::switch(state, AppType::Codex, target_id).map_err(|e| e.to_string())?;
+    if current != OIOI_MANAGED_PROVIDER_ID {
+        ProviderService::switch(state, AppType::Codex, OIOI_MANAGED_PROVIDER_ID)
+            .map_err(|e| e.to_string())?;
         let _ = app_handle.emit(
             "provider-switched",
             json!({
                 "appType": "codex",
-                "providerId": target_id,
+                "providerId": OIOI_MANAGED_PROVIDER_ID,
             }),
         );
     }
@@ -962,12 +980,13 @@ pub async fn bootstrap_and_sync(
         sync_provider_blocking(
             &app_state,
             &app_handle,
-            Some(OIOI_MANAGED_PROVIDER_ID),
-            &base_url,
-            &site_url,
-            &api_key,
-            None,
-            &fallback_model,
+            SyncProviderParams {
+                base_url: &base_url,
+                site_url: &site_url,
+                api_key: &api_key,
+                forced_model: None,
+                fallback_model: &fallback_model,
+            },
         )
     })
     .await
@@ -1042,33 +1061,24 @@ pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Resu
             .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "尚未同步 OiOi API 托管配置，请先点击刷新或重新同步".to_string())?;
-        let existing_toml = existing
-            .settings_config
-            .get("config")
-            .and_then(Value::as_str);
         let api_key = existing
             .settings_config
             .pointer("/auth/OPENAI_API_KEY")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let base_url = existing_toml
-            .and_then(crate::codex_config::extract_codex_base_url)
-            .unwrap_or_else(|| "https://api.oioibot.com/v1".to_string());
-        let site_url = existing
-            .website_url
-            .clone()
-            .unwrap_or_else(|| "https://api.oioibot.com".to_string());
+        let (base_url, site_url) = extract_provider_endpoints(&existing);
 
         sync_provider_blocking(
             &app_state,
             &app_handle,
-            Some(OIOI_MANAGED_PROVIDER_ID),
-            &base_url,
-            &site_url,
-            &api_key,
-            Some(&target),
-            &target,
+            SyncProviderParams {
+                base_url: &base_url,
+                site_url: &site_url,
+                api_key: &api_key,
+                forced_model: Some(&target),
+                fallback_model: &target,
+            },
         )
     })
     .await
@@ -1096,26 +1106,17 @@ pub async fn rotate_key(app: &AppHandle, state: &AppState) -> Result<OiOiRotateK
             .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
             .map_err(|e| e.to_string())?
         {
-            let existing_toml = existing
-                .settings_config
-                .get("config")
-                .and_then(Value::as_str);
-            let base_url = existing_toml
-                .and_then(crate::codex_config::extract_codex_base_url)
-                .unwrap_or_else(|| "https://api.oioibot.com/v1".to_string());
-            let site_url = existing
-                .website_url
-                .clone()
-                .unwrap_or_else(|| "https://api.oioibot.com".to_string());
+            let (base_url, site_url) = extract_provider_endpoints(&existing);
             sync_provider_blocking(
                 &app_state,
                 &app_handle,
-                Some(OIOI_MANAGED_PROVIDER_ID),
-                &base_url,
-                &site_url,
-                &new_key,
-                None,
-                "gpt-6-sol",
+                SyncProviderParams {
+                    base_url: &base_url,
+                    site_url: &site_url,
+                    api_key: &new_key,
+                    forced_model: None,
+                    fallback_model: "gpt-6-sol",
+                },
             )?;
         }
         Ok::<(), String>(())
