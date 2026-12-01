@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 export const WindowControlsContext = createContext<ReactNode>(null);
 
 const NO_DRAG = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
-const PAGE_HEADER_HEIGHT = 52;
+const PAGE_HEADER_HEIGHT = 56;
 
 interface AppPageHeaderProps {
   /** 标题前的可操作元素（二级页的返回按钮）；和 icon 二选一 */
@@ -131,7 +131,9 @@ export function AppPageHeader({
 export function usePageHeaderBottom() {
   const [bottom, setBottom] = useState(PAGE_HEADER_HEIGHT);
   useLayoutEffect(() => {
-    const header = document.querySelector("#content-area header");
+    const header =
+      document.querySelector("#app-top-header-row1") ??
+      document.querySelector("#content-area header");
     const measured = header?.getBoundingClientRect().bottom;
     if (measured) setBottom(measured);
   }, []);

@@ -512,7 +512,7 @@ export function OiOiTopUpDialog({
                       return (
                         <div
                           key={plan.id}
-                          className="flex flex-col justify-between rounded-xl border border-border bg-subtle/30 p-4 transition hover:border-primary/50"
+                          className="flex flex-col justify-between rounded-2xl border border-black/[0.07] bg-[#f9f9f8] p-4 transition hover:border-black/25 dark:border-white/[0.1] dark:bg-[#1c1c1c] dark:hover:border-white/25"
                         >
                           <div>
                             <div className="flex items-center justify-between gap-2">
@@ -522,17 +522,17 @@ export function OiOiTopUpDialog({
                               {plan.badge ? (
                                 <Badge
                                   variant="secondary"
-                                  className="text-[11px]"
+                                  className="rounded-full text-[11px]"
                                 >
                                   {plan.badge}
                                 </Badge>
                               ) : null}
                             </div>
                             <div className="mt-2 flex items-baseline justify-between">
-                              <span className="text-2xl font-bold tracking-tight text-primary">
+                              <span className="font-mono text-2xl font-bold tracking-tight text-fg-1">
                                 ${plan.quotaUsd.toFixed(2)}
                               </span>
-                              <span className="text-sm font-semibold text-fg-1">
+                              <span className="font-mono text-sm font-semibold text-fg-1">
                                 ¥{plan.amount}
                               </span>
                             </div>
@@ -545,7 +545,7 @@ export function OiOiTopUpDialog({
 
                           <Button
                             type="button"
-                            className="mt-4 w-full"
+                            className="mt-4 w-full rounded-full"
                             size="sm"
                             disabled={disabled}
                             onClick={() => void handleBuyPlan(plan)}

@@ -78,8 +78,7 @@ import {
   type SettingsSection,
   type View,
 } from "@/lib/navigation";
-import { Sidebar } from "@/components/shell/Sidebar";
-import { useUpdate } from "@/contexts/UpdateContext";
+import { TopNavHeader } from "@/components/shell/TopNavHeader";
 import { AutoUpdatePrompt } from "@/components/AutoUpdatePrompt";
 import { NewLayoutDialog } from "@/components/shell/NewLayoutDialog";
 import {
@@ -91,6 +90,10 @@ import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
 import {
+  CodexModeIcon,
+  OIOI_MANAGED_PROVIDER_ID,
+} from "@/components/providers/codexModeDisplay";
+import {
   hasOpencodeDefinition,
   isNativeOpencodeConfig,
 } from "@/components/providers/forms/helpers/opencodeFormUtils";
@@ -98,10 +101,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { OpenTerminalDialog } from "@/components/providers/OpenTerminalDialog";
 import { discardUnsavedChanges, hasUnsavedChanges } from "@/lib/unsavedChanges";
 import { RefreshAllQuotaButton } from "@/components/settings/auth/RefreshAllQuotaButton";
-import {
-  checkToolUpdatesInBackground,
-  useToolUpdatesAvailable,
-} from "@/components/apps/useToolManagement";
+import { checkToolUpdatesInBackground } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
 import { SwitchModePanel } from "@/components/providers/mode/SwitchModePanel";
@@ -152,6 +152,11 @@ const AddProviderDialog = lazy(() =>
 const SettingsPage = lazy(() =>
   import("@/components/settings/SettingsPage").then((m) => ({
     default: m.SettingsPage,
+  })),
+);
+const UpdatePage = lazy(() =>
+  import("@/components/update/UpdatePage").then((m) => ({
+    default: m.UpdatePage,
   })),
 );
 const AuthCenterPanel = lazy(() =>
@@ -225,7 +230,6 @@ const getInitialApp = (): AppId => "codex";
 function App() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { hasUpdate } = useUpdate();
 
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
@@ -233,7 +237,7 @@ function App() {
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
   const [appConfigScrollTarget, setAppConfigScrollTarget] = useState<AppId>();
-  // 进设置前停留的页面：设置目录里的「← 返回」回到这里
+  // 进设置前停留的页面：Esc 退出设置回到这里
   const settingsReturnViewRef = useRef<View>("providers");
   const [openclawConfigTab, setOpenclawConfigTab] =
     useState<OpenClawConfigTab>("env");
@@ -245,12 +249,19 @@ function App() {
   useEffect(() => {
     if (isAddOpen) setHasOpenedAdd(true);
   }, [isAddOpen]);
-  // 供应商搜索面板：页头按钮和 ⌘F 都能打开；换应用或离开供应商页就收起
+  // 供应商搜索面板：页头按钮和 ⌘F 都能打开；换应用或离开供应商页就收起并清空搜索词
   const [providerSearchOpen, setProviderSearchOpen] = useState(false);
+  const [providerSearchTerm, setProviderSearchTerm] = useState("");
+  const [showAdvancedModes, setShowAdvancedModes] = useState(false);
+  const [oioiAuthenticated, setOioiAuthenticated] = useState<boolean | null>(
+    null,
+  );
+  const [oioiLoginRequestNonce, setOioiLoginRequestNonce] = useState(0);
   const [connectionStatusSlot, setConnectionStatusSlot] =
     useState<HTMLDivElement | null>(null);
   useEffect(() => {
     setProviderSearchOpen(false);
+    setProviderSearchTerm("");
   }, [activeApp, currentView]);
   // 供应商页顶部正在看的那格（直连 / 路由 / 聚合），由 SwitchModePanel 报上来。打开新增、
   // 编辑时记下当时那格（新增记在 formModeView，编辑随供应商记进 editProviderStore），
@@ -313,10 +324,9 @@ function App() {
     }
   }, [settingsData, visibleApps, activeApp, queryClient]);
 
-  // 「启动时检查应用更新」（默认关）：打开了才在后台查一次，查到新版本侧栏「应用」上出现圆点
+  // 「启动时检查应用更新」（默认关）：打开了才在后台查一次
   const checkToolUpdatesOnStartup =
     settingsData?.checkToolUpdatesOnStartup ?? false;
-  const toolUpdatesAvailable = useToolUpdatesAvailable();
   const startupToolCheckDoneRef = useRef(false);
   useEffect(() => {
     if (!checkToolUpdatesOnStartup || startupToolCheckDoneRef.current) return;
@@ -949,6 +959,10 @@ function App() {
     section: SettingsSection = "general",
     appConfigTarget?: AppId,
   ) => {
+    if (section === "about") {
+      openPage("update");
+      return;
+    }
     if (managementBusyRef.current) return;
     if (confirmLeave(() => openSettings(section, appConfigTarget))) return;
     closeProviderPanels();
@@ -958,10 +972,6 @@ function App() {
     setSettingsSection(section);
     setAppConfigScrollTarget(appConfigTarget);
     setCurrentView("settings");
-  };
-
-  const exitSettings = () => {
-    setCurrentView(settingsReturnViewRef.current);
   };
 
   const selectApp = (app: AppId) => {
@@ -1023,13 +1033,8 @@ function App() {
     if (managementBusyRef.current || !confirmLeave(navigate)) navigate();
   });
 
-  // 侧栏、⌘K 进用量统计看全部应用；只有应用页 ⋯ 进来时带应用筛选
+  // 顶部导航、⌘K 进用量统计看全部应用；只有应用页 ⋯ 进来时带应用筛选
   const openPageFromNav = (page: GlobalPage | "settings") => {
-    // 「设置」上的绿点说的是 OiOi-Codex 有新版本，点进去直接到「关于」里的更新按钮
-    if (page === "settings" && hasUpdate) {
-      openSettings("about");
-      return;
-    }
     if (page === "usage") setUsageAppFilter("all");
     openPage(page);
   };
@@ -1649,6 +1654,36 @@ function App() {
     onSearchOpenChange: setProviderSearchOpen,
   };
 
+  const mirrorPlaceholderCard =
+    activeApp === "codex" &&
+    oioiAuthenticated === false &&
+    !providers[OIOI_MANAGED_PROVIDER_ID] ? (
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-black/[0.07] bg-white p-4 transition-all hover:border-black/20 dark:border-white/[0.1] dark:bg-[#161616] dark:hover:border-white/25 sm:flex-row sm:items-center sm:px-5">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <CodexModeIcon kind="mirror" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h3 className="m-0 truncate text-sm font-semibold text-[#0d0d0d] dark:text-white">
+                {t("codexMode.mirrorName")}
+              </h3>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-[#6e6e6e] dark:text-[#999]">
+              {t("codexMode.mirrorDesc")}
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setOioiLoginRequestNonce((n) => n + 1)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#0d0d0d] px-3.5 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-85 dark:bg-white dark:text-[#0d0d0d]"
+          >
+            {t("codexMode.loginToEnable")}
+          </button>
+        </div>
+      </div>
+    ) : undefined;
+
   const renderProviderList = () => {
     if (modeAppId) {
       const startupFailure = startupFailures.find(
@@ -1659,10 +1694,18 @@ function App() {
           key={modeAppId}
           app={modeAppId}
           statusSlot={connectionStatusSlot}
+          oioiVisual={modeAppId === "codex"}
+          showModeTabs={showAdvancedModes}
+          searchTerm={providerSearchTerm}
+          onSearchTermChange={setProviderSearchTerm}
+          hideInternalSearchField={modeAppId === "codex"}
+          mirrorPlaceholderCard={mirrorPlaceholderCard}
           topSlot={
             modeAppId === "codex" ? (
               <OiOiAccountPanel
                 onProvidersMutated={handleOiOiProvidersMutated}
+                onAuthStateChange={setOioiAuthenticated}
+                loginRequestNonce={oioiLoginRequestNonce}
               />
             ) : undefined
           }
@@ -1696,7 +1739,11 @@ function App() {
       >
         <div className="space-y-4">
           {activeApp === "codex" ? (
-            <OiOiAccountPanel onProvidersMutated={handleOiOiProvidersMutated} />
+            <OiOiAccountPanel
+              onProvidersMutated={handleOiOiProvidersMutated}
+              onAuthStateChange={setOioiAuthenticated}
+              loginRequestNonce={oioiLoginRequestNonce}
+            />
           ) : null}
           <ProviderList
             {...listCallbacks}
@@ -1790,9 +1837,12 @@ function App() {
       }
     })();
 
+    const hideLegacyHeader =
+      activeApp === "codex" && currentView === "providers";
+
     return (
       <>
-        {renderAppPageHeader()}
+        {!hideLegacyHeader && renderAppPageHeader()}
         {renderAppSegments()}
         {isOpenClawView && openclawHealthWarnings.length > 0 && (
           <OpenClawHealthBanner warnings={openclawHealthWarnings} />
@@ -1894,6 +1944,8 @@ function App() {
         );
       case "apps":
         return <AppsPage />;
+      case "update":
+        return <UpdatePage />;
       default:
         return null;
     }
@@ -1901,9 +1953,15 @@ function App() {
 
   const renderContent = () => {
     if (currentView === "settings") {
+      const effectiveSection =
+        settingsSection === "about" ? "general" : settingsSection;
       return (
         <SettingsPage
-          section={settingsSection}
+          section={effectiveSection}
+          onSelectSection={(sec) => {
+            setAppConfigScrollTarget(undefined);
+            setSettingsSection(sec);
+          }}
           appConfigScrollTarget={appConfigScrollTarget}
           onImportSuccess={handleImportSuccess}
           onOpenApps={() => setCurrentView("apps")}
@@ -1915,30 +1973,37 @@ function App() {
   };
 
   return (
-    <WindowControlsContext.Provider
-      value={useAppWindowControls ? <WindowControls /> : null}
-    >
-      <div className="flex h-screen overflow-hidden bg-app text-fg-1 selection:bg-action/25">
-        <Sidebar
-          activeApp={activeApp}
+    <WindowControlsContext.Provider value={null}>
+      <div className="flex h-screen flex-col overflow-hidden bg-app text-fg-1 selection:bg-action/25">
+        <TopNavHeader
           view={currentView}
-          visibleApps={visibleApps}
-          settingsSection={settingsSection}
-          onSelectApp={selectApp}
+          onSelectStart={() => selectApp("codex")}
           onSelectPage={openPageFromNav}
-          onSelectSettingsSection={(section) => {
-            setAppConfigScrollTarget(undefined);
-            setSettingsSection(section);
+          onConnectionStatusSlot={setConnectionStatusSlot}
+          searchOpen={providerSearchOpen}
+          onSearchOpenChange={(open) => {
+            setProviderSearchOpen(open);
+            if (!open) setProviderSearchTerm("");
           }}
-          onExitSettings={exitSettings}
-          appsUpdateAvailable={
-            checkToolUpdatesOnStartup && toolUpdatesAvailable
-          }
+          searchTerm={providerSearchTerm}
+          onSearchTermChange={setProviderSearchTerm}
+          onAddProvider={() => {
+            if (currentView !== "providers") selectApp("codex");
+            openAddProvider(currentModeView);
+          }}
+          showAdvancedModes={showAdvancedModes}
+          onToggleAdvancedModes={() => {
+            setShowAdvancedModes((prev) => !prev);
+            if (currentView !== "providers") selectApp("codex");
+          }}
+          onOpenConfigDir={() => openSettings("appConfig", activeApp)}
+          onOpenUpdate={() => openPage("update")}
+          windowControls={useAppWindowControls ? <WindowControls /> : null}
         />
         <main
           ref={mainScrollRef}
           id="content-area"
-          className="relative isolate flex min-w-0 flex-1 flex-col overflow-hidden bg-app"
+          className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app"
         >
           {showEnvBanner && envConflicts.length > 0 && (
             <EnvWarningBanner
@@ -1972,7 +2037,7 @@ function App() {
                   ? "app"
                   : currentView
             }
-            className="flex min-h-0 flex-1 flex-col"
+            className="view-fade flex min-h-0 flex-1 flex-col"
           >
             <Suspense fallback={<PageLoading />}>{renderContent()}</Suspense>
           </div>

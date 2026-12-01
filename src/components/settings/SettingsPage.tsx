@@ -52,6 +52,15 @@ import { useSettings } from "@/hooks/useSettings";
 import { useImportExport } from "@/hooks/useImportExport";
 import type { SettingsFormState } from "@/hooks/useSettings";
 import { isTextEditableTarget } from "@/utils/domUtils";
+import { cn } from "@/lib/utils";
+
+const TOP_NAV_SETTINGS_SECTIONS: SettingsSection[] = [
+  "general",
+  "appConfig",
+  "routing",
+  "network",
+  "data",
+];
 
 const SECTION_ICON: Record<
   SettingsSection,
@@ -67,6 +76,7 @@ const SECTION_ICON: Record<
 
 interface SettingsPageProps {
   section: SettingsSection;
+  onSelectSection?: (section: SettingsSection) => void;
   /** 从应用页的「配置目录」进入时，定位到该应用的配置区域。 */
   appConfigScrollTarget?: AppId;
   onImportSuccess?: () => void | Promise<void>;
@@ -77,11 +87,12 @@ interface SettingsPageProps {
 }
 
 /**
- * 设置（v7）：侧栏换成设置目录，这里只渲染当前分组。设置里只放偏好，功能页都在侧栏。
- * 开关类即时保存；路径类改完点本节的「保存」。
+ * 设置：当传入 onSelectSection（顶部极简导航布局）时，顶部展示 5 个二级分段切换；
+ * 未传入时保留原 AppPageHeader 供独立测试或旧壳使用。
  */
 export function SettingsPage({
   section,
+  onSelectSection,
   appConfigScrollTarget,
   onImportSuccess,
   onOpenApps,
@@ -532,10 +543,12 @@ export function SettingsPage({
 
   return (
     <>
-      <AppPageHeader
-        icon={<SectionIcon className="h-5 w-5" strokeWidth={1.5} />}
-        title={t(`settings.sections.${section}`)}
-      />
+      {!onSelectSection && (
+        <AppPageHeader
+          icon={<SectionIcon className="h-5 w-5" strokeWidth={1.5} />}
+          title={t(`settings.sections.${section}`)}
+        />
+      )}
       <div
         ref={scrollRef}
         id="main-content"
@@ -546,7 +559,49 @@ export function SettingsPage({
             <Loader2 className="h-8 w-8 animate-spin text-fg-3" />
           </div>
         ) : (
-          <SettingsBody>{renderSection()}</SettingsBody>
+          <SettingsBody>
+            {onSelectSection && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="m-0 text-lg font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+                    {t("oioiShell.settingsTitle")}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#6e6e6e] dark:text-[#999]">
+                    {t("oioiShell.settingsSubtitle")}
+                  </p>
+                </div>
+                <div
+                  role="tablist"
+                  aria-label={t("nav.settings")}
+                  className="inline-flex flex-wrap items-center gap-1 rounded-full border border-black/[0.06] bg-[#f1f1ef] p-1 dark:border-white/[0.08] dark:bg-[#1b1b1b]"
+                >
+                  {TOP_NAV_SETTINGS_SECTIONS.map((item) => {
+                    const ItemIcon = SECTION_ICON[item];
+                    const active = section === item;
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => onSelectSection(item)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-all",
+                          active
+                            ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
+                            : "text-[#5d5d5d] hover:text-[#0d0d0d] dark:text-[#a3a3a3] dark:hover:text-white",
+                        )}
+                      >
+                        <ItemIcon className="h-3.5 w-3.5" strokeWidth={1.8} />
+                        <span>{t(`settings.sections.${item}`)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {renderSection()}
+          </SettingsBody>
         )}
       </div>
 

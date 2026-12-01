@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Activity,
-  CheckCircle2,
+  Check,
   ChevronDown,
   ChevronUp,
   KeyRound,
   LogIn,
   LogOut,
   RefreshCw,
-  RotateCcw,
   ShoppingBag,
   Sparkles,
   Terminal,
   Wallet,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { HoverTip } from "@/components/ui/hover-tip";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -36,9 +37,12 @@ import {
 } from "@/lib/api/oioiAccount";
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
+import { cn } from "@/lib/utils";
 
 interface OiOiAccountPanelProps {
   onProvidersMutated?: () => void;
+  onAuthStateChange?: (authenticated: boolean) => void;
+  loginRequestNonce?: number;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -53,9 +57,15 @@ function formatUsd(value: number | undefined): string {
   return value >= 1 ? `$${value.toFixed(2)}` : `$${value.toFixed(4)}`;
 }
 
+const ACTION_PILL_CLASS =
+  "inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-3.5 py-2 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-50 dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]";
+
 export function OiOiAccountPanel({
   onProvidersMutated,
+  onAuthStateChange,
+  loginRequestNonce = 0,
 }: OiOiAccountPanelProps) {
+  const { t } = useTranslation();
   const [initializing, setInitializing] = useState(true);
   const [session, setSession] = useState<OiOiSessionView | null>(null);
   const [bootstrap, setBootstrap] = useState<OiOiBootstrapView | null>(null);
@@ -90,6 +100,7 @@ export function OiOiAccountPanel({
           origin: data.origin,
           user: data.user,
         });
+        onAuthStateChange?.(true);
         onProvidersMutated?.();
         if (!silent) {
           toast.success("已同步 OiOi 托管配置到 Codex");
@@ -106,12 +117,13 @@ export function OiOiAccountPanel({
         if (latestSession && !latestSession.authenticated) {
           setSession(latestSession);
           setBootstrap(null);
+          onAuthStateChange?.(false);
         }
       } finally {
         setSyncing(false);
       }
     },
-    [onProvidersMutated],
+    [onAuthStateChange, onProvidersMutated],
   );
 
   useEffect(() => {
@@ -121,6 +133,7 @@ export function OiOiAccountPanel({
         const sess = await oioiAccountApi.getSession();
         if (cancelled) return;
         setSession(sess);
+        onAuthStateChange?.(Boolean(sess.authenticated));
         if (sess.origin) {
           setOriginInput(sess.origin);
         }
@@ -140,9 +153,9 @@ export function OiOiAccountPanel({
     return () => {
       cancelled = true;
     };
-  }, [loadBootstrap]);
+  }, [loadBootstrap, onAuthStateChange]);
 
-  const handleLogin = async () => {
+  const handleLogin = useCallback(async () => {
     setLoggingIn(true);
     setSyncError(null);
     try {
@@ -153,6 +166,7 @@ export function OiOiAccountPanel({
         origin: data.origin,
         user: data.user,
       });
+      onAuthStateChange?.(true);
       onProvidersMutated?.();
       toast.success("登录成功，已自动配置 Codex 与 ~/.codex/");
     } catch (err) {
@@ -162,9 +176,23 @@ export function OiOiAccountPanel({
     } finally {
       setLoggingIn(false);
     }
-  };
+  }, [onAuthStateChange, onProvidersMutated, originInput]);
+
+  const handledLoginNonceRef = useRef(loginRequestNonce);
+  useEffect(() => {
+    if (
+      loginRequestNonce > 0 &&
+      loginRequestNonce !== handledLoginNonceRef.current
+    ) {
+      handledLoginNonceRef.current = loginRequestNonce;
+      if (!session?.authenticated && !loggingIn) {
+        void handleLogin();
+      }
+    }
+  }, [handleLogin, loggingIn, loginRequestNonce, session?.authenticated]);
 
   const handleRefreshStatus = async () => {
+    if (refreshingStatus || syncing || !bootstrap) return;
     setRefreshingStatus(true);
     setSyncError(null);
     try {
@@ -302,6 +330,7 @@ export function OiOiAccountPanel({
       setSession({ authenticated: false, origin: originInput, user: null });
       setBootstrap(null);
       setSyncError(null);
+      onAuthStateChange?.(false);
       toast.success("已退出 OiOi 生态账号");
     } catch (err) {
       toast.error(errorMessage(err, "退出登录失败"));
@@ -312,10 +341,10 @@ export function OiOiAccountPanel({
 
   if (initializing) {
     return (
-      <section className="rounded-xl border border-border bg-surface p-4 shadow-sm">
-        <div className="flex items-center gap-2 text-sm text-fg-2">
+      <section className="rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_6px_24px_-12px_rgba(0,0,0,0.06)] dark:border-white/[0.1] dark:bg-[#161616] sm:p-6">
+        <div className="flex items-center gap-2 text-xs text-[#6e6e6e] dark:text-[#999]">
           <RefreshCw className="h-4 w-4 animate-spin" />
-          <span>正在检查 OiOi 生态登录状态...</span>
+          <span>{t("oioiAccount.checkingSession")}</span>
         </div>
       </section>
     );
@@ -323,102 +352,110 @@ export function OiOiAccountPanel({
 
   if (!session?.authenticated) {
     return (
-      <section className="rounded-xl border border-border bg-surface p-4 shadow-sm">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" />
-              <h2 className="text-base font-semibold text-fg-1">
-                OiOi 生态一键配置
+      <section className="rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_6px_24px_-12px_rgba(0,0,0,0.06)] dark:border-white/[0.1] dark:bg-[#161616] sm:p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[#0d0d0d] dark:text-white" />
+              <h2 className="text-base font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+                {t("oioiAccount.setupTitle")}
               </h2>
-              <Badge variant="outline" className="text-[11px] font-normal">
-                小白免手动配 Key
+              <Badge
+                variant="outline"
+                className="rounded-full border-black/[0.1] bg-[#f4f4f2] px-2.5 py-0.5 text-[11px] font-normal text-[#5d5d5d] dark:border-white/[0.12] dark:bg-[#222222] dark:text-[#cccccc]"
+              >
+                {t("oioiAccount.noKeyBadge")}
               </Badge>
             </div>
-            <p className="text-xs leading-relaxed text-fg-2">
-              使用 OiOi 账号登录后，系统将自动创建隔离托管子账号并写入{" "}
-              <code className="rounded bg-subtle px-1 py-0.5 text-[11px]">
+            <p className="text-xs leading-relaxed text-[#6e6e6e] dark:text-[#999]">
+              {t("oioiAccount.setupDescPrefix")}
+              <code className="rounded-md bg-[#f4f4f2] px-1.5 py-0.5 font-mono text-[11px] text-[#0d0d0d] dark:bg-[#222222] dark:text-white">
                 ~/.codex/config.toml
-              </code>{" "}
-              与{" "}
-              <code className="rounded bg-subtle px-1 py-0.5 text-[11px]">
+              </code>
+              {t("oioiAccount.setupDescAnd")}
+              <code className="rounded-md bg-[#f4f4f2] px-1.5 py-0.5 font-mono text-[11px] text-[#0d0d0d] dark:bg-[#222222] dark:text-white">
                 auth.json
               </code>
-              ，打开终端即可直接运行 Codex。
+              {t("oioiAccount.setupDescSuffix")}
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
               type="button"
-              variant="outline"
-              size="sm"
+              className={ACTION_PILL_CLASS}
               onClick={() => setEnvCheckOpen(true)}
             >
-              <Activity className="me-1 h-3.5 w-3.5" />
-              <span>环境体检</span>
-            </Button>
-            <Button
+              <Activity className="h-3.5 w-3.5 opacity-75" />
+              <span>{t("oioiAccount.envCheck")}</span>
+            </button>
+            <button
               type="button"
-              variant="ghost"
-              size="sm"
+              className={ACTION_PILL_CLASS}
               onClick={() => setShowOriginPicker((v) => !v)}
               disabled={loggingIn}
             >
-              <span>环境</span>
+              <span>{t("oioiAccount.environment")}</span>
               {showOriginPicker ? (
-                <ChevronUp className="ms-1 h-3.5 w-3.5" />
+                <ChevronUp className="h-3.5 w-3.5 opacity-75" />
               ) : (
-                <ChevronDown className="ms-1 h-3.5 w-3.5" />
+                <ChevronDown className="h-3.5 w-3.5 opacity-75" />
               )}
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
               onClick={() => void handleLogin()}
               disabled={loggingIn}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0d0d0d] px-4 py-2 text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-[#0d0d0d]"
             >
               {loggingIn ? (
                 <>
-                  <RefreshCw className="me-1.5 h-4 w-4 animate-spin" />
-                  <span>等待浏览器授权...</span>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span>{t("oioiAccount.waitingAuth")}</span>
                 </>
               ) : (
                 <>
-                  <LogIn className="me-1.5 h-4 w-4" />
-                  <span>登录 OiOi 账号</span>
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>{t("oioiAccount.loginButton")}</span>
                 </>
               )}
-            </Button>
+            </button>
           </div>
         </div>
 
         {showOriginPicker ? (
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-            <span className="text-xs text-fg-2">身份站点：</span>
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
+            <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
+              {t("oioiAccount.originLabel")}
+            </span>
             {OIOI_ORIGIN_PRESETS.map((preset) => (
-              <Button
+              <button
                 key={preset.value}
                 type="button"
-                size="sm"
-                variant={originInput === preset.value ? "default" : "outline"}
                 onClick={() => setOriginInput(preset.value)}
                 disabled={loggingIn}
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                  originInput === preset.value
+                    ? "bg-[#0d0d0d] text-white dark:bg-white dark:text-[#0d0d0d]"
+                    : "bg-[#f4f4f2] text-[#5d5d5d] hover:text-[#0d0d0d] dark:bg-[#222222] dark:text-[#a3a3a3] dark:hover:text-white",
+                )}
               >
                 {preset.label}
-              </Button>
+              </button>
             ))}
             <Input
               value={originInput}
               onChange={(e) => setOriginInput(e.target.value)}
               placeholder="https://oioiart.com"
-              className="h-8 w-56 text-xs"
+              className="h-8 w-56 rounded-full border-black/[0.1] bg-[#f9f9f8] px-3 text-xs dark:border-white/[0.12] dark:bg-[#1c1c1c]"
               disabled={loggingIn}
             />
           </div>
         ) : null}
 
         {syncError ? (
-          <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="mt-4 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs text-destructive">
             {syncError}
           </div>
         ) : null}
@@ -437,171 +474,188 @@ export function OiOiAccountPanel({
     bootstrap?.user.username ||
     session.user?.displayName ||
     session.user?.username ||
-    "OiOi 用户";
+    t("oioiAccount.defaultUser");
   const initialChar = displayName.slice(0, 1).toUpperCase();
   const groupList = bootstrap?.groups ?? [];
   const modelList = bootstrap?.models ?? [];
+  const originHost = (bootstrap?.origin || session.origin).replace(
+    /^https?:\/\//,
+    "",
+  );
+  const readyTip = [
+    bootstrap?.account.newapiUsername
+      ? `${t("oioiAccount.managedAccountPrefix")}${bootstrap.account.newapiUsername}`
+      : "",
+    originHost,
+    bootstrap?.maskedApiKey ?? "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-4 shadow-sm">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
+    <section className="space-y-6 rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_6px_24px_-12px_rgba(0,0,0,0.06)] dark:border-white/[0.1] dark:bg-[#161616] sm:p-6">
+      {/* Top Row: Account Identity & Quick Actions */}
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0d0d0d] text-base font-semibold text-white dark:bg-white dark:text-[#0d0d0d]">
             {initialChar}
           </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-sm font-semibold text-fg-1">
-                {displayName}
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <span className="truncate text-base font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+              {displayName}
+            </span>
+            <HoverTip content={readyTip || t("oioiAccount.codexReady")}>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                <Check className="h-3.5 w-3.5" strokeWidth={2.2} />
+                <span>{t("oioiAccount.codexReady")}</span>
               </span>
-              <Badge
-                variant="outline"
-                className="gap-1 text-[11px] font-normal"
-              >
-                <CheckCircle2 className="h-3 w-3 text-emerald-500" />
-                <span>~/.codex 已就绪</span>
-              </Badge>
-              {bootstrap?.maskedApiKey ? (
-                <Badge variant="secondary" className="font-mono text-[11px]">
-                  {bootstrap.maskedApiKey}
-                </Badge>
-              ) : null}
-            </div>
-            <p className="truncate text-xs text-fg-2">
-              {bootstrap?.account.newapiUsername
-                ? `托管账号 ${bootstrap.account.newapiUsername} · `
-                : ""}
-              {(bootstrap?.origin || session.origin).replace(
-                /^https?:\/\//,
-                "",
-              )}
-            </p>
+            </HoverTip>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
+        <div className="flex flex-wrap items-center gap-2">
+          <button
             type="button"
-            variant="outline"
-            size="sm"
+            className={ACTION_PILL_CLASS}
             onClick={() => void handleOpenTerminal()}
             disabled={openingTerminal || syncing || !bootstrap}
           >
-            <Terminal className="me-1 h-3.5 w-3.5" />
-            <span>{openingTerminal ? "打开中..." : "打开终端"}</span>
-          </Button>
-          <Button
+            <Terminal className="h-3.5 w-3.5 opacity-75" strokeWidth={2} />
+            <span>
+              {openingTerminal
+                ? t("oioiAccount.openingTerminal")
+                : t("oioiAccount.openTerminal")}
+            </span>
+          </button>
+
+          <button
             type="button"
-            variant="outline"
-            size="sm"
+            className={ACTION_PILL_CLASS}
             onClick={() => setEnvCheckOpen(true)}
           >
-            <Activity className="me-1 h-3.5 w-3.5" />
-            <span>环境体检</span>
-          </Button>
-          <Button
+            <Activity className="h-3.5 w-3.5 opacity-75" strokeWidth={2} />
+            <span>{t("oioiAccount.envCheck")}</span>
+          </button>
+
+          <button
             type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void handleRefreshStatus()}
-            disabled={refreshingStatus || syncing || !bootstrap}
-          >
-            <RefreshCw
-              className={`me-1 h-3.5 w-3.5 ${refreshingStatus ? "animate-spin" : ""}`}
-            />
-            <span>刷新余额</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
+            className={ACTION_PILL_CLASS}
             onClick={() => void loadBootstrap(false)}
             disabled={syncing}
           >
-            <RotateCcw
-              className={`me-1 h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
+            <RefreshCw
+              className={cn(
+                "h-3.5 w-3.5 opacity-75",
+                syncing && "animate-spin",
+              )}
+              strokeWidth={2}
             />
-            <span>重新同步</span>
-          </Button>
-          <Button
+            <span>{t("oioiAccount.resync")}</span>
+          </button>
+
+          <button
             type="button"
-            variant="outline"
-            size="sm"
+            className={ACTION_PILL_CLASS}
             onClick={() => setRotateConfirmOpen(true)}
             disabled={rotatingKey || syncing || !bootstrap}
           >
-            <KeyRound className="me-1 h-3.5 w-3.5" />
-            <span>重置密钥</span>
-          </Button>
-          <Button
+            <KeyRound className="h-3.5 w-3.5 opacity-75" strokeWidth={2} />
+            <span>{t("oioiAccount.resetKey")}</span>
+          </button>
+
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
             onClick={() => void handleLogout()}
             disabled={loggingOut}
+            className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-xs font-medium text-[#6e6e6e] transition-colors hover:bg-rose-500/[0.06] hover:text-rose-600 disabled:pointer-events-none disabled:opacity-50 dark:text-[#999] dark:hover:text-rose-400"
           >
-            <LogOut className="me-1 h-3.5 w-3.5" />
-            <span>退出</span>
-          </Button>
+            <LogOut className="h-3.5 w-3.5" strokeWidth={2} />
+            <span>{t("oioiAccount.logout")}</span>
+          </button>
         </div>
       </div>
 
       {syncError ? (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-xs text-destructive">
           <span>{syncError}</span>
           <Button
             type="button"
             size="sm"
             variant="outline"
+            className="h-7 rounded-full text-xs"
             onClick={() => void loadBootstrap(false)}
             disabled={syncing}
           >
-            重试同步
+            {t("oioiAccount.retrySync")}
           </Button>
         </div>
       ) : null}
 
+      {/* Bottom Row: 3 Metric / Instant Control Cards */}
       {bootstrap ? (
-        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-border pt-3 md:grid-cols-3">
-          <div className="flex flex-col justify-between rounded-lg border border-border bg-subtle/40 px-3 py-2.5">
-            <div className="flex items-center justify-between text-xs text-fg-2">
-              <span className="flex items-center gap-1">
-                <Wallet className="h-3.5 w-3.5" />
-                可用额度 (USD)
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* Card 1: Available Quota (USD) */}
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+            <div className="flex items-center justify-between text-xs text-[#6e6e6e] dark:text-[#999]">
+              <span className="inline-flex items-center gap-1.5">
+                <Wallet className="h-3.5 w-3.5 opacity-80" strokeWidth={1.8} />
+                <span>{t("oioiAccount.availableQuota")}</span>
               </span>
-              <span>已用 {formatUsd(bootstrap.balance.usedUsd)}</span>
+              <HoverTip content={t("oioiAccount.refreshBalanceTip")}>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshStatus()}
+                  disabled={refreshingStatus || syncing}
+                  className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[11px] transition-colors hover:bg-black/[0.05] hover:text-[#0d0d0d] disabled:opacity-50 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  {refreshingStatus && (
+                    <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                  )}
+                  <span>
+                    {t("oioiAccount.usedQuota", {
+                      value: formatUsd(bootstrap.balance.usedUsd),
+                    })}
+                  </span>
+                </button>
+              </HoverTip>
             </div>
-            <div className="mt-1 flex items-center justify-between gap-2">
-              <div className="text-lg font-semibold tabular-nums text-fg-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[#0d0d0d] dark:text-white">
                 {formatUsd(bootstrap.balance.remainingUsd)}
-              </div>
-              <Button
+              </span>
+              <button
                 type="button"
-                size="sm"
-                className="h-7 px-2.5 text-xs"
                 onClick={() => setTopUpOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0d0d0d] px-4 py-2 text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-85 dark:bg-white dark:text-[#0d0d0d]"
               >
-                <ShoppingBag className="me-1 h-3.5 w-3.5" />
-                购买额度
-              </Button>
+                <ShoppingBag className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>{t("oioiAccount.buyQuota")}</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-lg border border-border bg-subtle/40 px-3 py-2.5">
-            <span className="mb-1.5 text-xs text-fg-2">
-              线路分组（即时切换）
+          {/* Card 2: Route Group Selector */}
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+            <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
+              {t("oioiAccount.routeGroupLabel")}
             </span>
             <Select
               value={bootstrap.account.currentGroup}
               onValueChange={(value) => void handleSwitchGroup(value)}
               disabled={switchingGroup || groupList.length === 0}
             >
-              <SelectTrigger className="h-8 bg-surface text-xs">
-                <SelectValue placeholder="选择线路分组" />
+              <SelectTrigger className="h-[42px] rounded-xl border-black/[0.09] bg-white px-3.5 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
+                <SelectValue
+                  placeholder={t("oioiAccount.routeGroupPlaceholder")}
+                />
               </SelectTrigger>
               <SelectContent>
                 {groupList.map((group) => (
-                  <SelectItem key={group.id} value={group.id}>
+                  <SelectItem
+                    key={group.id}
+                    value={group.id}
+                    className="font-mono text-xs"
+                  >
                     {group.label}
                     {group.ratio ? ` · ${group.ratio}x` : ""}
                   </SelectItem>
@@ -610,19 +664,28 @@ export function OiOiAccountPanel({
             </Select>
           </div>
 
-          <div className="flex flex-col justify-between rounded-lg border border-border bg-subtle/40 px-3 py-2.5">
-            <span className="mb-1.5 text-xs text-fg-2">默认 Codex 模型</span>
+          {/* Card 3: Default Codex Model */}
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+            <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
+              {t("oioiAccount.defaultModelLabel")}
+            </span>
             <Select
               value={bootstrap.currentModel}
               onValueChange={(value) => void handleSetModel(value)}
               disabled={settingModel || modelList.length === 0}
             >
-              <SelectTrigger className="h-8 bg-surface text-xs">
-                <SelectValue placeholder="选择默认模型" />
+              <SelectTrigger className="h-[42px] rounded-xl border-black/[0.09] bg-white px-3.5 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
+                <SelectValue
+                  placeholder={t("oioiAccount.defaultModelPlaceholder")}
+                />
               </SelectTrigger>
               <SelectContent>
                 {modelList.map((model) => (
-                  <SelectItem key={model} value={model}>
+                  <SelectItem
+                    key={model}
+                    value={model}
+                    className="font-mono text-xs"
+                  >
                     {model}
                   </SelectItem>
                 ))}
@@ -631,18 +694,18 @@ export function OiOiAccountPanel({
           </div>
         </div>
       ) : (
-        <div className="mt-3 text-xs text-fg-2">
+        <div className="text-xs text-[#6e6e6e] dark:text-[#999]">
           {syncing
-            ? "正在开通托管账号并同步 ~/.codex 配置..."
-            : "尚未完成托管配置同步，请点击右上角「重新同步」。"}
+            ? t("oioiAccount.provisioning")
+            : t("oioiAccount.notSyncedHint")}
         </div>
       )}
 
       <ConfirmDialog
         isOpen={rotateConfirmOpen}
-        title="重置 OiOi Codex 密钥？"
-        message="重置后会立即签发新密钥并更新本机 ~/.codex/auth.json，原有旧密钥会同步停用。"
-        confirmText="确认重置"
+        title={t("oioiAccount.resetKeyTitle")}
+        message={t("oioiAccount.resetKeyMessage")}
+        confirmText={t("oioiAccount.resetKeyConfirm")}
         pending={rotatingKey}
         onConfirm={() => void handleRotateKey()}
         onCancel={() => setRotateConfirmOpen(false)}

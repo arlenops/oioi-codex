@@ -67,6 +67,7 @@ const BUTTON_ICON: Record<string, LucideIcon> = {
 interface ProviderCardActionsProps {
   providerName: string;
   presentation: CardPresentation;
+  oioiVisual?: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onDuplicate?: () => void;
@@ -89,6 +90,7 @@ interface ProviderCardActionsProps {
 export function ProviderCardActions({
   providerName,
   presentation,
+  oioiVisual = false,
   onEdit,
   onDelete,
   onDuplicate,
@@ -101,23 +103,47 @@ export function ProviderCardActions({
 }: ProviderCardActionsProps) {
   const { t } = useTranslation();
   const { status, buttons, move, menuItems = [] } = presentation;
+  const iconButtonClass = oioiVisual
+    ? "h-8 w-8 rounded-full text-[#5d5d5d] hover:bg-black/[0.06] hover:text-[#0d0d0d] dark:text-[#a3a3a3] dark:hover:bg-white/10 dark:hover:text-white"
+    : undefined;
 
   return (
     <div className="flex shrink-0 items-center gap-2">
       {/* 主操作位定宽：图标按钮和「● 使用中」这类状态文字宽度不同，不定宽的话
           切换后左边的用量会被推开、跟其他卡片对不齐。按最长的常见状态留宽，靠右对齐 */}
-      <div className="flex min-w-20 items-center justify-end gap-1">
-        {status && (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-body font-medium text-fg-1">
-            <span
-              aria-hidden="true"
-              className={cn("h-1.5 w-1.5 rounded-full", DOT[status.dot])}
-            />
-            {status.label}
-          </span>
+      <div
+        className={cn(
+          "flex items-center justify-end gap-1",
+          !oioiVisual && "min-w-20",
         )}
+      >
+        {status &&
+          (oioiVisual ? (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0d0d0d] px-3 py-1 text-xs font-medium text-white dark:bg-white dark:text-[#0d0d0d]">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  status.dot === "direct" ? "bg-emerald-400" : DOT[status.dot],
+                )}
+              />
+              {status.label}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-body font-medium text-fg-1">
+              <span
+                aria-hidden="true"
+                className={cn("h-1.5 w-1.5 rounded-full", DOT[status.dot])}
+              />
+              {status.label}
+            </span>
+          ))}
         {buttons.map((button) => (
-          <PrimaryButton key={button.key} button={button} />
+          <PrimaryButton
+            key={button.key}
+            button={button}
+            oioiVisual={oioiVisual}
+          />
         ))}
       </div>
 
@@ -129,6 +155,7 @@ export function ProviderCardActions({
             <Button
               variant="quiet"
               size="icon-compact"
+              className={iconButtonClass}
               aria-label={t("providerCard.action.moveUp", {
                 name: providerName,
               })}
@@ -144,6 +171,7 @@ export function ProviderCardActions({
             <Button
               variant="quiet"
               size="icon-compact"
+              className={iconButtonClass}
               aria-label={t("providerCard.action.moveDown", {
                 name: providerName,
               })}
@@ -168,6 +196,7 @@ export function ProviderCardActions({
           <Button
             variant="quiet"
             size="icon-compact"
+            className={iconButtonClass}
             aria-label={t("providerCard.action.openTerminal", {
               name: providerName,
             })}
@@ -185,6 +214,7 @@ export function ProviderCardActions({
         <Button
           variant="quiet"
           size="icon-compact"
+          className={iconButtonClass}
           aria-label={t("providerCard.action.edit", { name: providerName })}
           onClick={onEdit}
         >
@@ -198,6 +228,7 @@ export function ProviderCardActions({
             <Button
               variant="quiet"
               size="icon-compact"
+              className={iconButtonClass}
               aria-label={t("providerCard.action.more", {
                 name: providerName,
               })}
@@ -318,7 +349,13 @@ function ModeMenuItem({ item }: { item: CardMenuItem }) {
   );
 }
 
-function PrimaryButton({ button }: { button: CardButton }) {
+function PrimaryButton({
+  button,
+  oioiVisual = false,
+}: {
+  button: CardButton;
+  oioiVisual?: boolean;
+}) {
   const Icon = BUTTON_ICON[button.key] ?? CircleDot;
   const icon = <Icon className="h-4 w-4" strokeWidth={1.5} />;
   return (
@@ -326,6 +363,11 @@ function PrimaryButton({ button }: { button: CardButton }) {
       <Button
         variant="quiet"
         size="icon-compact"
+        className={
+          oioiVisual
+            ? "h-8 w-8 rounded-full text-[#5d5d5d] hover:bg-black/[0.06] hover:text-[#0d0d0d] dark:text-[#a3a3a3] dark:hover:bg-white/10 dark:hover:text-white"
+            : undefined
+        }
         aria-label={button.label}
         onClick={button.onClick}
       >

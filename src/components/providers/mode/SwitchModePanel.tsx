@@ -54,6 +54,7 @@ import { RouteSettingsSheet } from "./RouteSettingsSheet";
 import { StackSettingsSheet } from "./StackSettingsSheet";
 import { useCodexPauseOfficialLogin } from "./CodexPauseOfficialLogin";
 import { useDesktopConfigMessages } from "./useDesktopConfigMessages";
+import { resolveCodexModeDisplay } from "../codexModeDisplay";
 import { type AppIdWith, appHas } from "@/config/appSpecs";
 
 type ListCallbacks = Pick<
@@ -73,6 +74,12 @@ interface SwitchModePanelProps extends ListCallbacks {
   app: AppIdWith<"routeMode">;
   statusSlot?: HTMLDivElement | null;
   topSlot?: React.ReactNode;
+  oioiVisual?: boolean;
+  showModeTabs?: boolean;
+  searchTerm?: string;
+  onSearchTermChange?: (term: string) => void;
+  hideInternalSearchField?: boolean;
+  mirrorPlaceholderCard?: React.ReactNode;
   providers: Record<string, Provider>;
   currentProviderId: string;
   isLoading: boolean;
@@ -102,6 +109,12 @@ const modesFor = (app: AppIdWith<"routeMode">): AppMode[] =>
 export function SwitchModePanel({
   statusSlot,
   topSlot,
+  oioiVisual = false,
+  showModeTabs = true,
+  searchTerm,
+  onSearchTermChange,
+  hideInternalSearchField = false,
+  mirrorPlaceholderCard,
   app,
   providers,
   currentProviderId,
@@ -180,8 +193,14 @@ export function SwitchModePanel({
   }, [needsRouteRequest?.nonce, providers]);
 
   const providerList = useMemo(() => Object.values(providers), [providers]);
-  const nameOf = (id: string | null) =>
-    (id && providers[id]?.name) || t("mode.noProvider");
+  const nameOf = (id: string | null) => {
+    const target = id ? providers[id] : undefined;
+    if (!target) return t("mode.noProvider");
+    if (oioiVisual && app === "codex") {
+      return resolveCodexModeDisplay(target, t).displayName;
+    }
+    return target.name || t("mode.noProvider");
+  };
 
   const stackMembers = useMemo(() => {
     const members = new Map<string, number>();
@@ -563,94 +582,141 @@ export function SwitchModePanel({
     );
   }
 
+  const isStatusConnected =
+    active === "direct"
+      ? Boolean(directId && providers[directId])
+      : serviceRunning &&
+        modeView?.attached &&
+        Boolean(routeId && providers[routeId]);
+  const showTabs = showModeTabs || active !== "direct";
+
   return (
     <>
       {statusSlot &&
         createPortal(
           <HoverTip content={`${status.lead} ${status.value}`}>
-            <span
-              tabIndex={0}
-              aria-label={`${status.lead} ${status.value}`}
-              className={cn(
-                badgeVariants({ variant: "outline" }),
-                "max-w-full gap-1 border-border bg-surface px-2.5 py-1 text-body font-normal",
-              )}
-            >
+            {oioiVisual ? (
               <span
-                aria-hidden="true"
+                tabIndex={0}
+                aria-label={`${status.lead} ${status.value}`}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-black/[0.07] bg-white px-3 py-1 text-xs font-medium text-[#4a4a4a] dark:border-white/[0.1] dark:bg-[#1c1c1c] dark:text-[#ccc]"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-2 w-2 shrink-0 rounded-full",
+                    isStatusConnected
+                      ? active === "direct"
+                        ? "bg-emerald-500"
+                        : MODE_TONE[active].dot
+                      : "bg-fg-3",
+                  )}
+                />
+                <span className="shrink-0">{t(`mode.names.${active}`)}</span>
+                <span aria-hidden="true" className="opacity-40">
+                  ·
+                </span>
+                <span className="min-w-0 truncate font-mono text-[#0d0d0d] dark:text-white">
+                  {active === "stack" ? nameOf(routeId) : status.value}
+                </span>
+              </span>
+            ) : (
+              <span
+                tabIndex={0}
+                aria-label={`${status.lead} ${status.value}`}
                 className={cn(
-                  "me-1 h-1.5 w-1.5 shrink-0 rounded-full",
-                  (
-                    active === "direct"
-                      ? Boolean(directId && providers[directId])
-                      : serviceRunning &&
-                        modeView?.attached &&
-                        Boolean(routeId && providers[routeId])
-                  )
-                    ? MODE_TONE[active].dot
-                    : "bg-fg-3",
+                  badgeVariants({ variant: "outline" }),
+                  "max-w-full gap-1 border-border bg-surface px-2.5 py-1 text-body font-normal",
                 )}
-              />
-              <span className="shrink-0 text-fg-2">
-                {t(`mode.names.${active}`)}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "me-1 h-1.5 w-1.5 shrink-0 rounded-full",
+                    isStatusConnected ? MODE_TONE[active].dot : "bg-fg-3",
+                  )}
+                />
+                <span className="shrink-0 text-fg-2">
+                  {t(`mode.names.${active}`)}
+                </span>
+                <span aria-hidden="true" className="text-fg-3">
+                  ·
+                </span>
+                <span className="min-w-0 truncate font-medium text-fg-1">
+                  {active === "stack" ? nameOf(routeId) : status.value}
+                </span>
               </span>
-              <span aria-hidden="true" className="text-fg-3">
-                ·
-              </span>
-              <span className="min-w-0 truncate font-medium text-fg-1">
-                {active === "stack" ? nameOf(routeId) : status.value}
-              </span>
-            </span>
+            )}
           </HoverTip>,
           statusSlot,
         )}
-      <ModeTabs
-        modes={modes}
-        active={active}
-        view={view}
-        onView={setView}
-        failover={
-          hasFailover && view === "route" && active === "route"
-            ? {
-                enabled: failoverOn,
-                disabled: setFailover.isPending,
-                onChange: handleFailoverChange,
-              }
-            : undefined
-        }
-        onOpenRouteSettings={
-          hasFailover && view === "route" && active === "route"
-            ? () => setRouteSettingsOpen(true)
-            : undefined
-        }
-        onOpenStackSettings={
-          app === "codex" && view === "stack" && active === "stack"
-            ? () => setStackSettingsOpen(true)
-            : undefined
-        }
-        searchSlotRef={setSearchSlot}
-      />
+      {showTabs && (
+        <ModeTabs
+          modes={modes}
+          active={active}
+          view={view}
+          onView={setView}
+          failover={
+            hasFailover && view === "route" && active === "route"
+              ? {
+                  enabled: failoverOn,
+                  disabled: setFailover.isPending,
+                  onChange: handleFailoverChange,
+                }
+              : undefined
+          }
+          onOpenRouteSettings={
+            hasFailover && view === "route" && active === "route"
+              ? () => setRouteSettingsOpen(true)
+              : undefined
+          }
+          onOpenStackSettings={
+            app === "codex" && view === "stack" && active === "stack"
+              ? () => setStackSettingsOpen(true)
+              : undefined
+          }
+          searchSlotRef={hideInternalSearchField ? undefined : setSearchSlot}
+        />
+      )}
       <div
         ref={scrollRef}
         id="main-content"
-        className="min-h-0 flex-1 overflow-y-auto scroll-stable overflow-x-hidden px-6 pb-12 pt-3"
-      >
-        {notices.length > 0 && (
-          <div role="status" className="mb-3 flex flex-col gap-2">
-            {notices}
-          </div>
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto scroll-stable overflow-x-hidden",
+          oioiVisual ? "px-5 pb-12 pt-6 sm:px-7" : "px-6 pb-12 pt-3",
         )}
-        {topSlot ? <div className="mb-4">{topSlot}</div> : null}
-        <ProviderList
-          {...listCallbacks}
-          providers={providers}
-          currentProviderId={currentProviderId}
-          appId={app}
-          isLoading={isLoading}
-          onSwitch={(provider) => void onSwitch(provider)}
-          switchMode={switchMode}
-          searchSlot={searchSlot}
-        />
+      >
+        <div
+          className={cn(
+            oioiVisual && "mx-auto w-full max-w-[1160px] space-y-6",
+          )}
+        >
+          {notices.length > 0 && (
+            <div role="status" className="mb-3 flex flex-col gap-2">
+              {notices}
+            </div>
+          )}
+          {topSlot ? (
+            <div className={oioiVisual ? undefined : "mb-4"}>{topSlot}</div>
+          ) : null}
+          <ProviderList
+            {...listCallbacks}
+            oioiVisual={oioiVisual}
+            searchTerm={searchTerm}
+            onSearchTermChange={onSearchTermChange}
+            hideInternalSearchField={hideInternalSearchField}
+            mirrorPlaceholderCard={mirrorPlaceholderCard}
+            providers={providers}
+            currentProviderId={currentProviderId}
+            appId={app}
+            isLoading={isLoading}
+            onSwitch={(provider) => void onSwitch(provider)}
+            switchMode={switchMode}
+            searchSlot={
+              hideInternalSearchField || !showTabs ? undefined : searchSlot
+            }
+          />
+        </div>
       </div>
 
       <ModeDialog

@@ -3,90 +3,84 @@
 @tailwind utilities;
 
 @layer base {
-  /* shadcn 组件用的 HSL token（可以带 /50 这类透明度），取值对齐 v7 设计稿的 tokens.css */
+  /* shadcn 组件用的 HSL token（可以带 /50 这类透明度），对齐 OiOi 极简黑白桌面端风格 */
   :root {
     --background: 0 0% 100%;
-    --foreground: 240 5.9% 10%;
+    --foreground: 0 0% 5.1%;
     --card: 0 0% 100%;
-    --card-foreground: 240 5.9% 10%;
+    --card-foreground: 0 0% 5.1%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 5.9% 10%;
+    --popover-foreground: 0 0% 5.1%;
 
-    /* v7：主操作色和 --action-bg 一致（黑白），不再是蓝色 */
-    --primary: 240 5.9% 10%;
+    /* 主操作色与 --action-bg 一致（极简黑白） */
+    --primary: 0 0% 5.1%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 240 10.3% 94.3%;
-    --secondary-foreground: 240 5.9% 10%;
+    --secondary: 60 6.7% 95.3%;
+    --secondary-foreground: 0 0% 5.1%;
 
-    --muted: 240 10.3% 94.3%;
-    --muted-foreground: 240 4.3% 41.4%;
-    --accent: 240 10.3% 94.3%;
-    --accent-foreground: 240 5.9% 10%;
+    --muted: 60 6.7% 95.3%;
+    --muted-foreground: 0 0% 43%;
+    --accent: 60 6.7% 95.3%;
+    --accent-foreground: 0 0% 5.1%;
 
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 10.2% 90.4%;
-    --input: 240 10.2% 90.4%;
-    /* 焦点环 = 主题色 #F97316（docs/design-system.html） */
-    --ring: 24.6 95% 53.1%;
+    --border: 0 0% 91.5%;
+    --input: 0 0% 90%;
+    --ring: 0 0% 15%;
 
     --radius: 0.5rem;
   }
 
   .dark {
-    --background: 240 3.4% 11.4%;
-    /* 文字色与下方 --text-1 一致（#e4e4e7）：纯白主文字铺满整屏时刺眼 */
-    --foreground: 240 5.9% 90%;
-    --card: 240 5.2% 19%;
-    --card-foreground: 240 5.9% 90%;
-    --popover: 240 5.2% 19%;
-    --popover-foreground: 240 5.9% 90%;
+    --background: 0 0% 6.7%;
+    --foreground: 0 0% 96.1%;
+    --card: 0 0% 8.6%;
+    --card-foreground: 0 0% 96.1%;
+    --popover: 0 0% 10.2%;
+    --popover-foreground: 0 0% 96.1%;
 
-    --primary: 240 4.8% 95.9%;
-    --primary-foreground: 240 5.9% 10%;
+    --primary: 0 0% 100%;
+    --primary-foreground: 0 0% 5.1%;
 
-    --secondary: 240 5% 15.7%;
-    --secondary-foreground: 240 5.9% 90%;
+    --secondary: 0 0% 13.3%;
+    --secondary-foreground: 0 0% 96.1%;
 
-    --muted: 240 5% 15.7%;
-    --muted-foreground: 240 5.4% 68.6%;
-    --accent: 240 5% 15.7%;
-    --accent-foreground: 240 5.9% 90%;
+    --muted: 0 0% 11%;
+    --muted-foreground: 0 0% 64%;
+    --accent: 0 0% 13.3%;
+    --accent-foreground: 0 0% 96.1%;
 
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 5.3% 25.7%;
-    --input: 240 5.3% 25.7%;
-    /* 深色下焦点色压低饱和度和亮度（约 #d8783a），亮橙描边在深底上太刺眼 */
-    --ring: 24 66% 54%;
+    --border: 0 0% 18%;
+    --input: 0 0% 20%;
+    --ring: 0 0% 85%;
   }
 
-  /* v7 设计 token（docs/research/2026-09-30-ui-design-v7/project/tokens.css）。
-     --border / --ring 沿用上面的 HSL 版本，其余照设计稿的名字。
-     --action-* 是实心按钮、开关的开、勾选框的操作色；主题色 #F97316 只覆盖这一组和 --ring。
-     --action-text：橙色当文字用（链接）时用深一档，保证对比度。 */
+  /* 极简黑白设计 token，保留模式色 / 状态色 / 图表色 */
   :root {
     --bg-app: #ffffff;
-    --bg-sidebar: #f5f5f7;
-    --bg-subtle: #efeff2;
-    --bg-selected: #e4e4ea;
+    --bg-sidebar: #fafaf9;
+    --bg-subtle: #f4f4f2;
+    --bg-selected: #ecece8;
     --bg-card: #ffffff;
-    --border-strong: #cfcfd6;
-    --text-1: #18181b;
-    --text-2: #52525b;
-    --text-3: #65656e;
-    --action-bg: #f97316;
+    --border-strong: #d4d4d2;
+    --text-1: #0d0d0d;
+    --text-2: #5d5d5d;
+    --text-3: #7a7a7a;
+    --action-bg: #0d0d0d;
     --action-fg: #ffffff;
-    --action-hover: #ea620a;
-    --action-text: #c2410c;
-    --action-soft: #fff1e6;
-    --inverse-bg: #18181b;
+    --action-hover: #262626;
+    --action-text: #0d0d0d;
+    --action-soft: #f4f4f2;
+    --inverse-bg: #0d0d0d;
     --inverse-fg: #ffffff;
-    --inverse-hover: #2e2e33;
-    --overlay: rgba(9, 9, 11, 0.36);
+    --inverse-hover: #262626;
+    --overlay: rgba(9, 9, 11, 0.3);
     --control-off: #888890;
 
     /* 模式色：直连蓝、路由青绿、聚合紫。--*-border 是当前卡片的边框，等于各自的 fill */
@@ -152,28 +146,24 @@
   }
 
   .dark {
-    --bg-app: #1c1c1e;
-    --bg-sidebar: #161618;
-    --bg-subtle: #26262a;
-    --bg-selected: #313136;
-    --bg-card: #2e2e33;
-    --border-strong: #4a4a52;
-    /* 三档文字都比纯白压低一截并拉开明度差：太亮时三档都贴近白色，整屏显得刺眼、层次压平。
-       次级、三级对卡片底、选中底（--bg-card / --bg-selected）都 ≥ 4.5:1 */
-    --text-1: #e4e4e7;
-    --text-2: #ababb3;
-    --text-3: #9a9aa2;
-    /* 深色模式：实心块压暗一档（大面积不刺眼）+ 白字；文字、焦点描边用亮一档的 #fb923c */
-    --action-bg: #ea580c;
-    --action-fg: #ffffff;
-    --action-hover: #f06d1f;
-    --action-text: #fb923c;
-    /* 深色下浅橙底用半透明叠在卡片 / 侧栏底色上：不透明的深橙会发闷、像一块棕色 */
-    --action-soft: rgba(249, 115, 21, 0.12);
-    --inverse-bg: #f4f4f5;
-    --inverse-fg: #18181b;
-    --inverse-hover: #e4e4e7;
-    --overlay: rgba(0, 0, 0, 0.55);
+    --bg-app: #111111;
+    --bg-sidebar: #141414;
+    --bg-subtle: #1c1c1c;
+    --bg-selected: #262626;
+    --bg-card: #161616;
+    --border-strong: #333336;
+    --text-1: #f5f5f5;
+    --text-2: #a3a3a3;
+    --text-3: #888888;
+    --action-bg: #ffffff;
+    --action-fg: #0d0d0d;
+    --action-hover: #e5e5e5;
+    --action-text: #ffffff;
+    --action-soft: rgba(255, 255, 255, 0.08);
+    --inverse-bg: #ffffff;
+    --inverse-fg: #0d0d0d;
+    --inverse-hover: #e5e5e5;
+    --overlay: rgba(0, 0, 0, 0.65);
     --control-off: #6f6f77;
 
     /* 深色模式的模式色压低亮度和饱和度：原来的亮蓝 / 青绿 / 亮紫在深底上太刺眼。
@@ -509,6 +499,21 @@ html[data-window-active="false"] .status-heartbeat {
   animation: pi-thinking-popover-out 150ms cubic-bezier(0.4, 0, 1, 1);
 }
 
+@keyframes viewFade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-fade {
+  animation: viewFade 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .status-heartbeat {
     opacity: 1;
@@ -523,13 +528,17 @@ html[data-window-active="false"] .status-heartbeat {
   .pi-thinking-popover[data-state] {
     animation: none;
   }
+
+  .view-fade {
+    animation: none;
+  }
 }
 
 /* 细滚动条常显：不设 scrollbar-width / scrollbar-color，
    否则 Chromium（WebView2）会忽略下面的 ::-webkit-scrollbar 样式 */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track,
@@ -538,10 +547,12 @@ html[data-window-active="false"] .status-heartbeat {
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
   border-radius: 9999px;
-  background-clip: padding-box;
-  background-color: var(--border-strong);
+  background-color: rgba(0, 0, 0, 0.14);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
 }
 
 ::-webkit-scrollbar-thumb:hover {

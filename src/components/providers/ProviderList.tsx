@@ -71,6 +71,7 @@ import {
   type ProviderSection,
   type SwitchModeInput,
 } from "@/components/providers/presentation";
+import { resolveCodexModeDisplay } from "@/components/providers/codexModeDisplay";
 import { appHas } from "@/config/appSpecs";
 
 /** 切换式应用（Claude Code / Codex / Gemini CLI / Grok Build）的模式状态和动作，由供应商页传入。 */
@@ -109,6 +110,11 @@ interface ProviderListProps {
    * 与第一个分组标题同行
    */
   searchSlot?: HTMLElement | null;
+  oioiVisual?: boolean;
+  searchTerm?: string;
+  onSearchTermChange?: (term: string) => void;
+  hideInternalSearchField?: boolean;
+  mirrorPlaceholderCard?: React.ReactNode;
 }
 
 export function ProviderList({
@@ -132,6 +138,11 @@ export function ProviderList({
   searchOpen,
   onSearchOpenChange,
   searchSlot,
+  oioiVisual = false,
+  searchTerm: controlledSearchTerm,
+  onSearchTermChange,
+  hideInternalSearchField = false,
+  mirrorPlaceholderCard,
 }: ProviderListProps) {
   const { t } = useTranslation();
   const { checkProvider, isChecking } = useStreamCheck(appId);
@@ -298,7 +309,9 @@ export function ProviderList({
     },
   });
 
-  const [searchTerm, setSearchTerm] = useState("");
+  const [innerSearchTerm, setInnerSearchTerm] = useState("");
+  const searchTerm = controlledSearchTerm ?? innerSearchTerm;
+  const setSearchTerm = onSearchTermChange ?? setInnerSearchTerm;
   const [innerSearchOpen, setInnerSearchOpen] = useState(false);
   const isSearchOpen = searchOpen ?? innerSearchOpen;
   const setIsSearchOpen = onSearchOpenChange ?? setInnerSearchOpen;
@@ -349,22 +362,33 @@ export function ProviderList({
   // 每家可被搜到的文字：名称、备注、官网、请求地址（请求地址要解析配置，只随列表变化重算）
   const searchIndex = useMemo(
     () =>
-      sortedProviders.map((provider) => ({
-        provider,
-        text: [
-          provider.name,
-          provider.notes,
-          provider.websiteUrl,
-          extractProviderBaseUrl(provider.settingsConfig),
-        ]
-          .filter(Boolean)
-          .join("\n")
-          .toLowerCase(),
-      })),
-    [sortedProviders],
+      sortedProviders.map((provider) => {
+        const modeDisplay =
+          oioiVisual && appId === "codex"
+            ? resolveCodexModeDisplay(provider, t)
+            : null;
+        return {
+          provider,
+          text: [
+            provider.name,
+            modeDisplay?.displayName,
+            modeDisplay?.defaultDescription,
+            provider.notes,
+            provider.websiteUrl,
+            extractProviderBaseUrl(provider.settingsConfig),
+          ]
+            .filter(Boolean)
+            .join("\n")
+            .toLowerCase(),
+        };
+      }),
+    [appId, oioiVisual, sortedProviders, t],
   );
 
-  const searchKeyword = isSearchOpen ? searchTerm.trim().toLowerCase() : "";
+  const searchKeyword =
+    isSearchOpen || (hideInternalSearchField && searchTerm.trim().length > 0)
+      ? searchTerm.trim().toLowerCase()
+      : "";
 
   // DSH 登录了 DeepSeek 账号时，「已添加」最前面画一张官方账号卡（不是供应商行，见 DshAccountCard）
   const { data: dshAccount } = useDshAccountStatus(appId === "dsh");
@@ -577,7 +601,20 @@ export function ProviderList({
     );
   }
 
-  if (sortedProviders.length === 0 && !dshAccountCard) {
+  const showMirrorPlaceholder = Boolean(
+    oioiVisual &&
+      mirrorPlaceholderCard &&
+      (!searchKeyword ||
+        `${t("codexMode.mirrorName")}\n${t("codexMode.mirrorDesc")}`
+          .toLowerCase()
+          .includes(searchKeyword)),
+  );
+
+  if (
+    sortedProviders.length === 0 &&
+    !dshAccountCard &&
+    !mirrorPlaceholderCard
+  ) {
     return (
       <div className="space-y-4">
         {piStateErrorNotice}
@@ -620,6 +657,7 @@ export function ProviderList({
       appId={appId}
       presentation={presentation}
       isCurrent={isCurrentFor(provider)}
+      oioiVisual={oioiVisual}
       onEdit={onEdit}
       onDelete={onDelete}
       onDuplicate={onDuplicate}
@@ -640,7 +678,7 @@ export function ProviderList({
   );
 
   // 搜索框放在列表上方第一行的最右端，不盖住卡片、打开时卡片也不下移
-  const searchField = (
+  const searchField = hideInternalSearchField ? null : (
     <AnimatePresence>
       {isSearchOpen && (
         <motion.div
@@ -719,14 +757,33 @@ export function ProviderList({
   const showListHeader =
     !hostedSearch && (Boolean(leadSection?.title) || isSearchOpen);
 
+  const showOiOiModeHeader = Boolean(oioiVisual && appId === "codex");
+  const totalOiOiModes =
+    filteredProviders.length + (showMirrorPlaceholder ? 1 : 0);
+
   // 卡片列表铺满主区域，和页头同宽
   return (
-    <div className="space-y-4">
+    <div className={oioiVisual ? "space-y-3" : "space-y-4"}>
       {piStateErrorNotice}
       {liveConfigErrorNotice}
       {unreadableNotice}
-      {searchSlot && createPortal(searchField, searchSlot)}
-      {showListHeader && (
+      {searchSlot && searchField && createPortal(searchField, searchSlot)}
+      {showOiOiModeHeader && (
+        <div className="flex flex-col justify-between gap-2 px-1 sm:flex-row sm:items-baseline">
+          <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-2.5">
+            <h2 className="m-0 shrink-0 text-xs font-semibold uppercase tracking-wider text-[#6e6e6e] dark:text-[#888]">
+              {t("codexMode.sectionTitle")}
+            </h2>
+            <p className="text-[11px] leading-relaxed text-[#7a7a7a] dark:text-[#999]">
+              {t("codexMode.historyIsolationHint")}
+            </p>
+          </div>
+          <span className="shrink-0 font-mono text-xs text-[#888]">
+            {t("codexMode.modeCount", { count: totalOiOiModes })}
+          </span>
+        </div>
+      )}
+      {!showOiOiModeHeader && showListHeader && (
         <div
           className={cn(
             "flex min-h-8 items-center gap-3",
@@ -740,11 +797,22 @@ export function ProviderList({
         </div>
       )}
 
-      {filteredProviders.length === 0 && !showDshAccountCard ? (
-        <div className="rounded-panel border border-dashed border-border px-6 py-8 text-center text-body text-fg-2">
-          {t("provider.noSearchResults", {
-            defaultValue: "No providers match your search.",
-          })}
+      {filteredProviders.length === 0 &&
+      !showDshAccountCard &&
+      !showMirrorPlaceholder ? (
+        <div
+          className={cn(
+            "px-6 py-8 text-center",
+            oioiVisual
+              ? "rounded-2xl border border-dashed border-black/15 text-xs text-[#888] dark:border-white/15"
+              : "rounded-panel border border-dashed border-border text-body text-fg-2",
+          )}
+        >
+          {oioiVisual
+            ? t("codexMode.emptySearch")
+            : t("provider.noSearchResults", {
+                defaultValue: "No providers match your search.",
+              })}
         </div>
       ) : (
         <DndContext
@@ -754,16 +822,21 @@ export function ProviderList({
           onDragEnd={handleDragEnd}
         >
           {sections.map((section, index) => (
-            <section key={section.key} className="space-y-2">
+            <section
+              key={section.key}
+              className={oioiVisual ? "space-y-3" : "space-y-2"}
+            >
               {section.title && !(index === 0 && liftLeadTitle) && (
                 <div className="pt-1">{renderSectionTitle(section)}</div>
               )}
               {section.key === "added" &&
                 showDshAccountCard &&
                 dshAccountCard && <DshAccountCard status={dshAccountCard} />}
+              {index === 0 && showMirrorPlaceholder && mirrorPlaceholderCard}
               {section.items.length === 0 &&
               section.emptyText &&
-              !(section.key === "added" && showDshAccountCard) ? (
+              !(section.key === "added" && showDshAccountCard) &&
+              !(index === 0 && showMirrorPlaceholder) ? (
                 <div className="rounded-panel border border-dashed border-border px-4 py-3 text-caption text-fg-3">
                   {section.emptyText}
                 </div>
@@ -772,7 +845,7 @@ export function ProviderList({
                   items={section.items.map((item) => item.provider.id)}
                   strategy={verticalListSortingStrategy}
                 >
-                  <div className="space-y-2">
+                  <div className={oioiVisual ? "space-y-3" : "space-y-2"}>
                     {section.items.map((item) =>
                       renderCard(item.provider, item.presentation),
                     )}
@@ -792,6 +865,7 @@ interface SortableProviderCardProps {
   appId: AppId;
   presentation: CardPresentation;
   isCurrent: boolean;
+  oioiVisual?: boolean;
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
   onDuplicate: (provider: Provider) => void;

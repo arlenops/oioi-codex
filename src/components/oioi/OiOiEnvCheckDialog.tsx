@@ -258,6 +258,7 @@ export function OiOiEnvCheckDialog({
               type="button"
               variant="outline"
               size="sm"
+              className="rounded-full"
               disabled={checking}
               onClick={() => void runEnvCheck()}
             >
@@ -278,7 +279,7 @@ export function OiOiEnvCheckDialog({
           ) : null}
 
           {/* 1. Node.js & npm */}
-          <div className="rounded-xl border border-border bg-subtle/35 p-3.5">
+          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {envData?.node.meetsMinimum ? (
@@ -355,7 +356,7 @@ export function OiOiEnvCheckDialog({
           </div>
 
           {/* 2. Codex CLI */}
-          <div className="rounded-xl border border-border bg-subtle/35 p-3.5">
+          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {codexCliOk ? (
@@ -456,7 +457,7 @@ export function OiOiEnvCheckDialog({
           </div>
 
           {/* 3. 本机 ~/.codex 托管配置 */}
-          <div className="rounded-xl border border-border bg-subtle/35 p-3.5">
+          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {configOk ? (
@@ -537,7 +538,7 @@ export function OiOiEnvCheckDialog({
           </div>
 
           {/* 4. 连通性自检 */}
-          <div className="rounded-xl border border-border bg-subtle/35 p-3.5">
+          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {connResult ? (
