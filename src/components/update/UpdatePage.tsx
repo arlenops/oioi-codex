@@ -190,7 +190,7 @@ export function UpdatePage() {
     [version],
   );
   const currentEntry = recentEntries[0];
-  const displayVersion = version ?? "0.3.1";
+  const displayVersion = version ?? "0.3.2";
 
   return (
     <div

@@ -1,6 +1,6 @@
 [package]
 name = "oioi-codex"
-version = "0.3.1"
+version = "0.3.2"
 description = "Codex provider manager"
 authors = ["Jason Young"]
 license = "MIT"

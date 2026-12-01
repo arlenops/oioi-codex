@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.3.2] - 2026-12-01
+
+Security hardening release covering OAuth loopback callbacks, origin allowlists, HTTP client bounds, input validation, and production npm dependencies.
+
+### Security
+
+- **OAuth Loopback Callback Hardening**: Escaped HTML title/error output, added `Content-Security-Policy` / `X-Content-Type-Options` / `Referrer-Policy` / `Cache-Control` response headers, validated `state` before processing `error` parameters, and added a 5-second per-connection read timeout in [oioi_account.rs](src-tauri/src/oioi_account.rs).
+- **Release Origin Allowlist & Managed Endpoint Validation**: Restricted release-build OAuth origins to official `oioiart.com` hosts, moved staging/loopback origin selection behind `import.meta.env.DEV` in [oioiAccount.ts](src/lib/api/oioiAccount.ts) and [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), re-validated stored session origins, and validated managed endpoint URLs prior to writing local configs.
+- **HTTP Limits & Input Validation**: Disabled automatic HTTP redirects and enforced a 4 MiB response body cap across OiOi/New API requests, tightened `validate_https_payment_url` against credentials and private/loopback targets, and added `validate_codex_model_name`.
+- **Production Dependency Advisories Cleared**: Upgraded `zod` (`^4.6.7`), `yaml` (`^2.9.1`), and `i18next` (`^26.7.2`) so `pnpm audit --prod` reports zero known vulnerabilities.
+
 ## [0.3.1] - 2026-12-01
 
 Added a native **Models** (`模型`) pricing catalog synced from New API and switched default Cloudflare R2 release distribution to the `oioi` bucket.

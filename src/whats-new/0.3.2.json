@@ -1,0 +1,20 @@
+{
+  "version": "0.3.2",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复 OAuth 登录回调转义、状态校验与超时保护",
+      "en": "Hardened OAuth loopback callback escaping, state checks, and read timeouts"
+    },
+    {
+      "type": "improve",
+      "zh": "正式版锁定官方身份域名并强化 HTTP 与参数校验",
+      "en": "Restricted release sign-in to official origins with stricter HTTP and input checks"
+    },
+    {
+      "type": "fix",
+      "zh": "升级前端核心依赖，清零已知安全漏洞",
+      "en": "Updated frontend dependencies (zod, yaml, i18next) to resolve audit advisories"
+    }
+  ]
+}
