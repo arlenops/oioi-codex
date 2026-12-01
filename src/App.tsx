@@ -159,6 +159,11 @@ const UpdatePage = lazy(() =>
     default: m.UpdatePage,
   })),
 );
+const ModelsPage = lazy(() =>
+  import("@/components/models/ModelsPage").then((m) => ({
+    default: m.ModelsPage,
+  })),
+);
 const AuthCenterPanel = lazy(() =>
   import("@/components/settings/AuthCenterPanel").then((m) => ({
     default: m.AuthCenterPanel,
@@ -1940,6 +1945,16 @@ function App() {
             appId={sharedFeatureApp}
             fromApp={activeApp}
             onOpenTerminalSettings={() => openSettings("general")}
+          />
+        );
+      case "models":
+        return (
+          <ModelsPage
+            onModelChanged={() => {
+              void queryClient.invalidateQueries({
+                queryKey: ["providers", "codex"],
+              });
+            }}
           />
         );
       case "apps":

@@ -76,7 +76,7 @@ flowchart LR
 - [src/components/providers/mode/SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) 与 [src/App.tsx](src/App.tsx#L1627-L1668)：`modeAppId === "codex"` 时在路由/供应商面板顶部挂载 `OiOiAccountPanel` 并联动刷新 `["providers", "codex"]`。
 
 ### 发版与 R2 分发
-- [scripts/sync-release-r2.mjs](scripts/sync-release-r2.mjs)：基于构建产物生成带 SHA-256 的 `downloads.json` 与指向 R2 资产的 `r2-latest.json`，并上传至 `s3://<bucket>/releases/oioi-codex/`（已配置 `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`、`AWS_RESPONSE_CHECKSUM_VALIDATION=when_required` 与 `R2_ENDPOINT` 尾部斜杠清理）。
+- [scripts/sync-release-r2.mjs](scripts/sync-release-r2.mjs)：基于构建产物生成带 SHA-256 的 `downloads.json` 与指向 R2 资产的 `r2-latest.json`，并上传至 `s3://<bucket>/releases/oioi-codex/`（已配置 `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`、`AWS_RESPONSE_CHECKSUM_VALIDATION=when_required`，以及 `R2_ENDPOINT` 尾部斜杠与可选 `/<bucket>` 后缀清理）。
 - [.github/workflows/release.yml](.github/workflows/release.yml#L843-L1046)：`publish-release` 绑定 `environment: release`、检出源码与 Node.js 20，在上传 GitHub Releases 后执行 `node scripts/sync-release-r2.mjs --upload`。
 - [src/whats-new/0.2.0.json](src/whats-new/0.2.0.json) 与 [CHANGELOG.md](CHANGELOG.md)：`0.2.0` 更新摘要与变更记录。
 
@@ -158,7 +158,7 @@ git diff --check
    git tag -a v<版本> -m "Release v<版本>"
    git push origin v<版本>
    ```
-5. 在 `https://github.com/arlenops/oioi-codex/actions` 检查审批、全平台构建及 `Sync release assets & manifests to Cloudflare R2` 是否成功；随后可核对 `https://pub-17e5e75b659744e89d5250935bd6f394.r2.dev/releases/oioi-codex/downloads.json` 与 `latest.json`。
+5. 在 `https://github.com/arlenops/oioi-codex/actions` 检查审批、全平台构建及 `Sync release assets & manifests to Cloudflare R2` 是否成功；随后可核对 `https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-codex/downloads.json` 与 `latest.json`。
 
 ---
 

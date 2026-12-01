@@ -64,7 +64,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQzQTRERTlCRDY5Qjc1NEYKUldSUGRadldtOTZrMHdUUUhlaHNlZDhnSG5VK2lEZkpPZWtBT015K1p4YkFXUWJkVmlBZnFYL1oK",
       "endpoints": [
-        "https://pub-17e5e75b659744e89d5250935bd6f394.r2.dev/releases/oioi-codex/latest.json",
+        "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-codex/latest.json",
         "https://github.com/arlenops/oioi-codex/releases/latest/download/latest.json"
       ]
     }

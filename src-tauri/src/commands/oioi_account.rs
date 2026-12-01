@@ -2,8 +2,8 @@ use tauri::{AppHandle, State};
 
 use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
-    OiOiCreateOrderView, OiOiEnvironmentCheckView, OiOiRotateKeyView, OiOiSessionView,
-    OiOiStatusView, OiOiSwitchGroupView,
+    OiOiCreateOrderView, OiOiEnvironmentCheckView, OiOiModelPricingView, OiOiRotateKeyView,
+    OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
 };
 use crate::store::AppState;
 
@@ -103,4 +103,11 @@ pub async fn oioi_account_test_connectivity(
     state: State<'_, AppState>,
 ) -> Result<OiOiConnectivityCheckView, String> {
     oioi_account::test_connectivity(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_list_model_pricing(
+    state: State<'_, AppState>,
+) -> Result<OiOiModelPricingView, String> {
+    oioi_account::list_model_pricing(state.inner()).await
 }

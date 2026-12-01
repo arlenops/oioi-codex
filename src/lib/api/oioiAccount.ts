@@ -189,6 +189,54 @@ export interface OiOiConnectivityCheckView {
   remainingUsd?: number | null;
 }
 
+export interface OiOiPricingVendor {
+  id: number;
+  name: string;
+  icon: string;
+}
+
+export interface OiOiPricingEndpoint {
+  path: string;
+  method: string;
+}
+
+export interface OiOiPricingModelItem {
+  modelName: string;
+  description: string;
+  icon: string;
+  vendorId?: number | null;
+  quotaType: number;
+  modelRatio: number;
+  modelPrice: number;
+  completionRatio: number;
+  ownerBy: string;
+  enableGroups: string[];
+  supportedEndpointTypes: string[];
+  billingMode?: string | null;
+  billingExpr?: string | null;
+  tags: string[];
+}
+
+export interface OiOiModelPricingView {
+  siteUrl: string;
+  pricingUrl: string;
+  fetchedAt: number;
+  quotaPerUnit: number;
+  usdExchangeRate: number;
+  quotaDisplayType: string;
+  currentModel?: string | null;
+  managedProviderReady: boolean;
+  autoGroups: string[];
+  groupRatio: Record<string, number>;
+  usableGroup: Record<string, string>;
+  vendors: OiOiPricingVendor[];
+  supportedEndpoint: Record<string, OiOiPricingEndpoint>;
+  recommendedOrder: string[];
+  requestOrder: string[];
+  tokenOrder: string[];
+  models: OiOiPricingModelItem[];
+}
+
 export const OIOI_ORIGIN_PRESETS = [
   { label: "正式站 (oioiart.com)", value: "https://oioiart.com" },
   { label: "测试站 (www.oioiai.net)", value: "https://www.oioiai.net" },
@@ -236,4 +284,7 @@ export const oioiAccountApi = {
 
   testConnectivity: (): Promise<OiOiConnectivityCheckView> =>
     invoke("oioi_account_test_connectivity"),
+
+  listModelPricing: (): Promise<OiOiModelPricingView> =>
+    invoke("oioi_account_list_model_pricing"),
 };

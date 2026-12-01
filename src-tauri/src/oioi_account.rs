@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -21,6 +22,7 @@ use crate::services::ProviderService;
 use crate::store::AppState;
 
 pub const DEFAULT_OIOI_ORIGIN: &str = "https://oioiart.com";
+const DEFAULT_NEWAPI_SITE_ORIGIN: &str = "https://api.oioibot.com";
 pub const OIOI_CLIENT_ID: &str = "oioi-codex";
 pub const OIOI_MANAGED_PROVIDER_ID: &str = "oioi-managed";
 pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi API";
@@ -355,6 +357,185 @@ pub struct OiOiStatusView {
     pub account: OiOiAccountSummary,
     pub balance: OiOiBalanceSummary,
     pub groups: Vec<OiOiGroupOption>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPricingVendor {
+    pub id: i64,
+    pub name: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPricingEndpoint {
+    pub path: String,
+    pub method: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPricingModelItem {
+    pub model_name: String,
+    pub description: String,
+    pub icon: String,
+    pub vendor_id: Option<i64>,
+    pub quota_type: i32,
+    pub model_ratio: f64,
+    pub model_price: f64,
+    pub completion_ratio: f64,
+    pub owner_by: String,
+    pub enable_groups: Vec<String>,
+    pub supported_endpoint_types: Vec<String>,
+    pub billing_mode: Option<String>,
+    pub billing_expr: Option<String>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiModelPricingView {
+    pub site_url: String,
+    pub pricing_url: String,
+    pub fetched_at: i64,
+    pub quota_per_unit: f64,
+    pub usd_exchange_rate: f64,
+    pub quota_display_type: String,
+    pub current_model: Option<String>,
+    pub managed_provider_ready: bool,
+    pub auto_groups: Vec<String>,
+    pub group_ratio: HashMap<String, f64>,
+    pub usable_group: HashMap<String, String>,
+    pub vendors: Vec<OiOiPricingVendor>,
+    pub supported_endpoint: HashMap<String, OiOiPricingEndpoint>,
+    pub recommended_order: Vec<String>,
+    pub request_order: Vec<String>,
+    pub token_order: Vec<String>,
+    pub models: Vec<OiOiPricingModelItem>,
+}
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::deserialize(deserializer)?;
+    Ok(opt.unwrap_or_default())
+}
+
+fn deserialize_string_map_with_null_values<'de, D>(
+    deserializer: D,
+) -> Result<HashMap<String, String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Option<HashMap<String, Option<String>>> = Option::deserialize(deserializer)?;
+    Ok(raw
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(k, v)| (k, v.unwrap_or_default()))
+        .collect())
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawNewApiVendor {
+    #[serde(default)]
+    id: i64,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    name: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    icon: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawNewApiEndpoint {
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    path: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    method: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawNewApiModelOrder {
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    recommended: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    requests: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    tokens: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawNewApiPricingItem {
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    model_name: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    description: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    icon: String,
+    #[serde(default)]
+    vendor_id: Option<i64>,
+    #[serde(default)]
+    quota_type: i32,
+    #[serde(default)]
+    model_ratio: f64,
+    #[serde(default)]
+    model_price: f64,
+    #[serde(default)]
+    completion_ratio: f64,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    owner_by: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    enable_groups: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    supported_endpoint_types: Vec<String>,
+    #[serde(default)]
+    billing_mode: Option<String>,
+    #[serde(default)]
+    billing_expr: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    tags: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawNewApiPricingResponse {
+    #[serde(default)]
+    success: bool,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    message: String,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    data: Vec<RawNewApiPricingItem>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    group_ratio: HashMap<String, f64>,
+    #[serde(default, deserialize_with = "deserialize_string_map_with_null_values")]
+    usable_group: HashMap<String, String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    auto_groups: Vec<String>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    vendors: Vec<RawNewApiVendor>,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    supported_endpoint: HashMap<String, RawNewApiEndpoint>,
+    #[serde(default)]
+    model_order: Option<RawNewApiModelOrder>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawNewApiStatusData {
+    #[serde(default)]
+    quota_per_unit: Option<f64>,
+    #[serde(default)]
+    usd_exchange_rate: Option<f64>,
+    #[serde(default)]
+    quota_display_type: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawNewApiStatusResponse {
+    #[serde(default)]
+    success: bool,
+    #[serde(default)]
+    data: Option<RawNewApiStatusData>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1633,6 +1814,207 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
     })
 }
 
+fn parse_valid_site_origin(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = Url::parse(trimmed).ok()?;
+    let host = parsed.host_str()?;
+    match parsed.scheme() {
+        "https" => {}
+        "http" if matches!(host, "127.0.0.1" | "localhost" | "[::1]" | "::1") => {}
+        _ => return None,
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let port_part = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Some(format!("{}://{}{}", parsed.scheme(), host, port_part))
+}
+
+fn extract_newapi_site_origin(candidate: Option<&str>) -> String {
+    candidate
+        .and_then(parse_valid_site_origin)
+        .unwrap_or_else(|| DEFAULT_NEWAPI_SITE_ORIGIN.to_string())
+}
+
+fn extract_provider_model(existing: &Provider) -> Option<String> {
+    let config_toml = existing
+        .settings_config
+        .get("config")
+        .and_then(Value::as_str)?;
+    let doc = config_toml.trim().parse::<DocumentMut>().ok()?;
+    doc.get("model")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+}
+
+fn read_pricing_context_blocking(state: &AppState) -> (String, Option<String>, bool) {
+    match state
+        .db
+        .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+    {
+        Ok(Some(provider)) => {
+            let (base_url, site_url) = extract_provider_endpoints(&provider);
+            let origin = parse_valid_site_origin(&site_url)
+                .unwrap_or_else(|| extract_newapi_site_origin(Some(&base_url)));
+            let current_model = extract_provider_model(&provider);
+            (origin, current_model, true)
+        }
+        _ => (DEFAULT_NEWAPI_SITE_ORIGIN.to_string(), None, false),
+    }
+}
+
+fn map_raw_pricing_to_view(
+    site_origin: String,
+    current_model: Option<String>,
+    managed_provider_ready: bool,
+    raw: RawNewApiPricingResponse,
+    status_data: Option<RawNewApiStatusData>,
+) -> OiOiModelPricingView {
+    let quota_per_unit = status_data
+        .as_ref()
+        .and_then(|s| s.quota_per_unit)
+        .filter(|&v| v > 0.0)
+        .unwrap_or(500_000.0);
+    let usd_exchange_rate = status_data
+        .as_ref()
+        .and_then(|s| s.usd_exchange_rate)
+        .filter(|&v| v > 0.0)
+        .unwrap_or(1.0);
+    let quota_display_type = status_data
+        .and_then(|s| s.quota_display_type)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "USD".to_string());
+
+    let model_order = raw.model_order.unwrap_or_default();
+    let pricing_url = format!("{site_origin}/pricing");
+
+    OiOiModelPricingView {
+        site_url: site_origin,
+        pricing_url,
+        fetched_at: now_unix_secs(),
+        quota_per_unit,
+        usd_exchange_rate,
+        quota_display_type,
+        current_model,
+        managed_provider_ready,
+        auto_groups: raw.auto_groups,
+        group_ratio: raw.group_ratio,
+        usable_group: raw.usable_group,
+        vendors: raw
+            .vendors
+            .into_iter()
+            .map(|v| OiOiPricingVendor {
+                id: v.id,
+                name: v.name,
+                icon: v.icon,
+            })
+            .collect(),
+        supported_endpoint: raw
+            .supported_endpoint
+            .into_iter()
+            .map(|(k, v)| {
+                (
+                    k,
+                    OiOiPricingEndpoint {
+                        path: v.path,
+                        method: v.method,
+                    },
+                )
+            })
+            .collect(),
+        recommended_order: model_order.recommended,
+        request_order: model_order.requests,
+        token_order: model_order.tokens,
+        models: raw
+            .data
+            .into_iter()
+            .map(|m| OiOiPricingModelItem {
+                model_name: m.model_name,
+                description: m.description,
+                icon: m.icon,
+                vendor_id: m.vendor_id,
+                quota_type: m.quota_type,
+                model_ratio: m.model_ratio,
+                model_price: m.model_price,
+                completion_ratio: m.completion_ratio,
+                owner_by: m.owner_by,
+                enable_groups: m.enable_groups,
+                supported_endpoint_types: m.supported_endpoint_types,
+                billing_mode: m.billing_mode,
+                billing_expr: m.billing_expr,
+                tags: m.tags,
+            })
+            .collect(),
+    }
+}
+
+pub async fn list_model_pricing(state: &AppState) -> Result<OiOiModelPricingView, String> {
+    let app_state = state.clone();
+    let (site_origin, current_model, managed_provider_ready) =
+        tokio::task::spawn_blocking(move || read_pricing_context_blocking(&app_state))
+            .await
+            .map_err(|e| format!("读取本地 New API 节点配置失败: {e}"))?;
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .connect_timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|e| format!("初始化网络客户端失败: {e}"))?;
+
+    let pricing_api_url = format!("{site_origin}/api/pricing");
+    let status_api_url = format!("{site_origin}/api/status");
+
+    let (pricing_res, status_res) = tokio::join!(
+        client.get(&pricing_api_url).send(),
+        client.get(&status_api_url).send(),
+    );
+
+    let pricing_resp = pricing_res.map_err(|e| format!("获取模型价格失败: {e}"))?;
+    let pricing_status = pricing_resp.status();
+    let pricing_body = pricing_resp
+        .text()
+        .await
+        .map_err(|e| format!("读取模型价格响应失败: {e}"))?;
+    if !pricing_status.is_success() {
+        return Err(format!("模型价格接口返回 HTTP {}", pricing_status.as_u16()));
+    }
+
+    let raw_pricing: RawNewApiPricingResponse =
+        serde_json::from_str(&pricing_body).map_err(|e| format!("解析模型价格数据失败: {e}"))?;
+    if !raw_pricing.success {
+        let msg = raw_pricing.message.trim();
+        return Err(if msg.is_empty() {
+            "New API 模型价格接口返回失败状态".to_string()
+        } else {
+            msg.to_string()
+        });
+    }
+
+    let status_data = match status_res {
+        Ok(resp) if resp.status().is_success() => resp
+            .json::<RawNewApiStatusResponse>()
+            .await
+            .ok()
+            .filter(|s| s.success)
+            .and_then(|s| s.data),
+        _ => None,
+    };
+
+    Ok(map_raw_pricing_to_view(
+        site_origin,
+        current_model,
+        managed_provider_ready,
+        raw_pricing,
+        status_data,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1838,5 +2220,128 @@ mod tests {
         assert_eq!(encoded["node"]["meetsMinimum"], true);
         assert_eq!(encoded["codexConfig"]["isOioiManagedActive"], true);
         assert_eq!(encoded["codexCliVersion"], "0.42.0");
+    }
+
+    #[test]
+    fn extract_newapi_site_origin_strips_path_and_validates_scheme() {
+        assert_eq!(
+            extract_newapi_site_origin(Some("https://api.oioibot.com/v1")),
+            "https://api.oioibot.com"
+        );
+        assert_eq!(
+            extract_newapi_site_origin(Some("http://127.0.0.1:3001/v1")),
+            "http://127.0.0.1:3001"
+        );
+        assert_eq!(
+            extract_newapi_site_origin(Some("http://[::1]:4000/v1")),
+            "http://[::1]:4000"
+        );
+        assert_eq!(
+            extract_newapi_site_origin(Some("http://remote.example.com/v1")),
+            DEFAULT_NEWAPI_SITE_ORIGIN
+        );
+        assert_eq!(
+            extract_newapi_site_origin(Some("not-a-url")),
+            DEFAULT_NEWAPI_SITE_ORIGIN
+        );
+        assert_eq!(extract_newapi_site_origin(None), DEFAULT_NEWAPI_SITE_ORIGIN);
+    }
+
+    #[test]
+    fn parses_newapi_pricing_with_tiered_expr_and_null_fields() {
+        let pricing_json = r#"{
+            "success": true,
+            "message": null,
+            "auto_groups": ["default", "claude code"],
+            "group_ratio": { "default": 1, "claude code": 2, "lite": 0.5 },
+            "usable_group": { "default": "默认分组", "VIP-T1": null },
+            "vendors": [{ "id": 1, "name": "Gemini", "icon": "Gemini.Color" }],
+            "supported_endpoint": {
+                "openai": { "path": "/v1/chat/completions", "method": "POST" }
+            },
+            "model_order": {
+                "recommended": null,
+                "requests": ["gpt-6-astra", "gpt-image-2"],
+                "tokens": ["gpt-6-astra"]
+            },
+            "data": [
+                {
+                    "model_name": "gpt-6-astra",
+                    "description": "Flagship model",
+                    "icon": "OpenAI",
+                    "vendor_id": 2,
+                    "quota_type": 0,
+                    "model_ratio": 37.5,
+                    "model_price": 0,
+                    "completion_ratio": 2,
+                    "owner_by": null,
+                    "enable_groups": ["default"],
+                    "supported_endpoint_types": ["openai"],
+                    "billing_mode": "tiered_expr",
+                    "billing_expr": "len <= 272000 ? tier(\"standard\", p * 10 + c * 50 + cr * 1) : tier(\"long_context\", p * 20 + c * 75 + cr * 2)",
+                    "tags": null
+                },
+                {
+                    "model_name": "gpt-image-2",
+                    "description": "Image model",
+                    "icon": "OpenAI",
+                    "vendor_id": 2,
+                    "quota_type": 1,
+                    "model_ratio": 0,
+                    "model_price": 0.15,
+                    "completion_ratio": 0,
+                    "enable_groups": ["default", "image"],
+                    "supported_endpoint_types": ["image-generation"],
+                    "billing_mode": "tiered_expr",
+                    "billing_expr": "(tier(\"res_base\", fixed(0.15))) * (has(param(\"size\"), \"4K\") ? 2 : 1)"
+                },
+                {
+                    "model_name": "claude-opus-4-6",
+                    "description": "Standard ratio model",
+                    "icon": "Claude.Color",
+                    "vendor_id": 3,
+                    "quota_type": 0,
+                    "model_ratio": 2.5,
+                    "model_price": 0,
+                    "completion_ratio": 5,
+                    "enable_groups": ["claude code"],
+                    "supported_endpoint_types": ["anthropic"]
+                }
+            ]
+        }"#;
+
+        let raw: RawNewApiPricingResponse =
+            serde_json::from_str(pricing_json).expect("deserialize pricing");
+        assert!(raw.success);
+        assert_eq!(raw.data.len(), 3);
+        assert_eq!(raw.usable_group.get("VIP-T1").map(String::as_str), Some(""));
+
+        let status_json = r#"{
+            "success": true,
+            "data": {
+                "quota_per_unit": 500000,
+                "usd_exchange_rate": 1,
+                "quota_display_type": "CNY"
+            }
+        }"#;
+        let status: RawNewApiStatusResponse =
+            serde_json::from_str(status_json).expect("deserialize status");
+
+        let view = map_raw_pricing_to_view(
+            "https://api.oioibot.com".to_string(),
+            Some("gpt-6-astra".to_string()),
+            true,
+            raw,
+            status.data,
+        );
+        assert_eq!(view.pricing_url, "https://api.oioibot.com/pricing");
+        assert_eq!(view.quota_display_type, "CNY");
+        assert_eq!(view.current_model.as_deref(), Some("gpt-6-astra"));
+        assert!(view.managed_provider_ready);
+        assert_eq!(view.request_order, vec!["gpt-6-astra", "gpt-image-2"]);
+        assert!(view.recommended_order.is_empty());
+        assert_eq!(view.models[0].billing_mode.as_deref(), Some("tiered_expr"));
+        assert_eq!(view.models[1].quota_type, 1);
+        assert_eq!(view.models[2].model_ratio, 2.5);
     }
 }

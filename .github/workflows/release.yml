@@ -1033,7 +1033,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE || 'https://pub-17e5e75b659744e89d5250935bd6f394.r2.dev' }}
+          R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE || 'https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev' }}
           RELEASE_TAG: ${{ github.ref_name }}
           GITHUB_REPO: ${{ github.repository }}
         run: |

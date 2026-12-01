@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChartColumn,
   Clock,
+  Cpu,
   Download,
   Layers,
   Moon,
@@ -164,6 +165,13 @@ export function TopNavHeader({
       selected: isStartPage,
       icon: <CodexBrandMark className="h-3.5 w-3.5 shrink-0" />,
       onClick: onSelectStart,
+    },
+    {
+      key: "models",
+      label: t("nav.models"),
+      selected: view === "models",
+      icon: <Cpu className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />,
+      onClick: () => onSelectPage("models"),
     },
     {
       key: "mcp",

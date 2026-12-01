@@ -1667,6 +1667,7 @@ pub fn run() {
             commands::oioi_account_list_orders,
             commands::oioi_account_check_environment,
             commands::oioi_account_test_connectivity,
+            commands::oioi_account_list_model_pricing,
             commands::get_xai_oauth_models,
             commands::get_xai_oauth_quota,
             commands::get_coding_plan_quota,

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const DEFAULT_R2_PUBLIC_BASE =
-  "https://pub-17e5e75b659744e89d5250935bd6f394.r2.dev";
+  "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev";
 const DEFAULT_REPO = "arlenops/oioi-codex";
 
 function parseArgs(argv) {
@@ -79,7 +79,8 @@ function matchDownloadKey(filename) {
   if (lower.endsWith(".dmg")) return "macos_dmg";
   if (lower.endsWith("-macos.zip")) return "macos_zip";
   if (lower.endsWith("-windows-arm64.msi")) return "win_arm64_msi";
-  if (lower.endsWith("-windows-arm64-portable.zip")) return "win_arm64_portable";
+  if (lower.endsWith("-windows-arm64-portable.zip"))
+    return "win_arm64_portable";
   if (lower.endsWith("-windows.msi")) return "win_x64_msi";
   if (lower.endsWith("-windows-portable.zip")) return "win_x64_portable";
   if (lower.endsWith("-linux-arm64.appimage")) return "linux_arm64_appimage";
@@ -186,7 +187,10 @@ function main() {
 
   const r2LatestPath = path.join(outDir, "r2-latest.json");
   const downloadsPath = path.join(outDir, "downloads.json");
-  fs.writeFileSync(r2LatestPath, `${JSON.stringify(latestManifest, null, 2)}\n`);
+  fs.writeFileSync(
+    r2LatestPath,
+    `${JSON.stringify(latestManifest, null, 2)}\n`,
+  );
   fs.writeFileSync(
     downloadsPath,
     `${JSON.stringify(downloadsManifest, null, 2)}\n`,
@@ -200,8 +204,14 @@ function main() {
     return;
   }
 
-  const endpoint = (process.env.R2_ENDPOINT || "").trim().replace(/\/+$/, "");
+  const rawEndpoint = (process.env.R2_ENDPOINT || "")
+    .trim()
+    .replace(/\/+$/, "");
   const bucket = (process.env.R2_BUCKET || "").trim();
+  const endpoint =
+    bucket && rawEndpoint.endsWith(`/${bucket}`)
+      ? rawEndpoint.slice(0, -(bucket.length + 1))
+      : rawEndpoint;
   const accessKeyId = (process.env.R2_ACCESS_KEY_ID || "").trim();
   const secretAccessKey = (process.env.R2_SECRET_ACCESS_KEY || "").trim();
 
@@ -229,11 +239,10 @@ function main() {
   };
 
   for (const { name, fullPath } of uploadableAssets) {
-    s3Cp(
-      fullPath,
-      `s3://${bucket}/releases/oioi-codex/${opts.tag}/${name}`,
-      ["--cache-control", "public, max-age=31536000, immutable"],
-    );
+    s3Cp(fullPath, `s3://${bucket}/releases/oioi-codex/${opts.tag}/${name}`, [
+      "--cache-control",
+      "public, max-age=31536000, immutable",
+    ]);
   }
 
   const jsonArgs = [
@@ -262,7 +271,9 @@ function main() {
     `s3://${bucket}/releases/oioi-codex/downloads.json`,
     jsonArgs,
   );
-  console.log(`Uploaded ${uploadableAssets.length} release assets and R2 manifests to s3://${bucket}/releases/oioi-codex/.`);
+  console.log(
+    `Uploaded ${uploadableAssets.length} release assets and R2 manifests to s3://${bucket}/releases/oioi-codex/.`,
+  );
 }
 
 main();
