@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.3.1] - 2026-12-01
+
+Added a native **Models** (`模型`) pricing catalog synced from New API and switched default Cloudflare R2 release distribution to the `oioi` bucket.
+
+### Added
+
+- **Native Models Pricing Catalog (`模型`)**: Added [ModelsPage](src/components/models/ModelsPage.tsx), [ModelDetailDialog](src/components/models/ModelDetailDialog.tsx), [pricingParser](src/components/models/pricingParser.ts), and Tauri command `oioi_account_list_model_pricing` to sync live pricing from New API anonymous `/api/pricing` and `/api/status` endpoints, supporting standard ratio billing, dynamic `tiered_expr` token tiers, per-call 4K multipliers, group ratios, `/1M` ↔ `/1K` & `$` ↔ `¥` toggles, and one-click `设为默认` Codex model switching.
+
+### Changed
+
+- **Cloudflare R2 Mirror & Endpoint Normalization**: Switched the default R2 updater endpoint and release mirror URL to `https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev` (`oioi` bucket), and updated [scripts/sync-release-r2.mjs](scripts/sync-release-r2.mjs) to strip an optional trailing `/<bucket>` segment from `R2_ENDPOINT`.
+
 ## [0.3.0] - 2026-12-01
 
 Redesigned the OiOi-Codex desktop interface into a minimalist black-and-white top-navigation shell while preserving full OiOi account orchestration and local Codex CLI management.

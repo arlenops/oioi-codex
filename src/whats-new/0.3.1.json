@@ -1,0 +1,20 @@
+{
+  "version": "0.3.1",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增模型页，实时同步网关计费并支持一键设为默认",
+      "en": "Added Models page synced from New API pricing with one-click default switch"
+    },
+    {
+      "type": "improve",
+      "zh": "支持动态阶梯计费、分组倍率折算与 1M/1K 单位切换",
+      "en": "Supports dynamic tiered rates, group multipliers, and /1M or /1K unit toggle"
+    },
+    {
+      "type": "improve",
+      "zh": "更新默认 Cloudflare R2 镜像地址至新分发桶",
+      "en": "Switched default Cloudflare R2 mirror and updater endpoint to the new bucket"
+    }
+  ]
+}
