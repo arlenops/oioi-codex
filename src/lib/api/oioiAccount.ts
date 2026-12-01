@@ -237,10 +237,13 @@ export interface OiOiModelPricingView {
   models: OiOiPricingModelItem[];
 }
 
-export const OIOI_ORIGIN_PRESETS = [
-  { label: "正式站 (oioiart.com)", value: "https://oioiart.com" },
-  { label: "测试站 (www.oioiai.net)", value: "https://www.oioiai.net" },
-] as const;
+export const OIOI_ORIGIN_PRESETS: readonly { label: string; value: string }[] =
+  import.meta.env.DEV
+    ? [
+        { label: "正式站 (oioiart.com)", value: "https://oioiart.com" },
+        { label: "测试站 (www.oioiai.net)", value: "https://www.oioiai.net" },
+      ]
+    : [{ label: "正式站 (oioiart.com)", value: "https://oioiart.com" }];
 
 export const oioiAccountApi = {
   getSession: (): Promise<OiOiSessionView> =>

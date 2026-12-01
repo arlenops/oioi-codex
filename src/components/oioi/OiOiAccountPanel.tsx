@@ -159,7 +159,9 @@ export function OiOiAccountPanel({
     setLoggingIn(true);
     setSyncError(null);
     try {
-      const data = await oioiAccountApi.login(originInput);
+      const data = await oioiAccountApi.login(
+        import.meta.env.DEV ? originInput : undefined,
+      );
       setBootstrap(data);
       setSession({
         authenticated: true,
@@ -389,19 +391,21 @@ export function OiOiAccountPanel({
               <Activity className="h-3.5 w-3.5 opacity-75" />
               <span>{t("oioiAccount.envCheck")}</span>
             </button>
-            <button
-              type="button"
-              className={ACTION_PILL_CLASS}
-              onClick={() => setShowOriginPicker((v) => !v)}
-              disabled={loggingIn}
-            >
-              <span>{t("oioiAccount.environment")}</span>
-              {showOriginPicker ? (
-                <ChevronUp className="h-3.5 w-3.5 opacity-75" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 opacity-75" />
-              )}
-            </button>
+            {import.meta.env.DEV ? (
+              <button
+                type="button"
+                className={ACTION_PILL_CLASS}
+                onClick={() => setShowOriginPicker((v) => !v)}
+                disabled={loggingIn}
+              >
+                <span>{t("oioiAccount.environment")}</span>
+                {showOriginPicker ? (
+                  <ChevronUp className="h-3.5 w-3.5 opacity-75" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 opacity-75" />
+                )}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void handleLogin()}
@@ -423,7 +427,7 @@ export function OiOiAccountPanel({
           </div>
         </div>
 
-        {showOriginPicker ? (
+        {import.meta.env.DEV && showOriginPicker ? (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-black/[0.06] pt-4 dark:border-white/[0.08]">
             <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
               {t("oioiAccount.originLabel")}

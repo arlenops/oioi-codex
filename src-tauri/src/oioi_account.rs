@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -12,7 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use toml_edit::{value as toml_value, DocumentMut, Item, Table};
-use url::Url;
+use url::{Host, Url};
 use uuid::Uuid;
 
 use crate::app_config::AppType;
@@ -23,11 +23,15 @@ use crate::store::AppState;
 
 pub const DEFAULT_OIOI_ORIGIN: &str = "https://oioiart.com";
 const DEFAULT_NEWAPI_SITE_ORIGIN: &str = "https://api.oioibot.com";
+const OFFICIAL_OIOI_HOSTS: &[&str] = &["oioiart.com", "www.oioiart.com"];
+const DEV_OIOI_HOSTS: &[&str] = &["oioiai.net", "www.oioiai.net"];
 pub const OIOI_CLIENT_ID: &str = "oioi-codex";
 pub const OIOI_MANAGED_PROVIDER_ID: &str = "oioi-managed";
 pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi API";
 const OIOI_SESSION_FILENAME: &str = "oioi_session.json";
 const LOGIN_CALLBACK_TIMEOUT_SECS: u64 = 180;
+const LOOPBACK_READ_TIMEOUT_SECS: u64 = 5;
+const MAX_OIOI_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 static OIOI_SESSION_LOCK: std::sync::LazyLock<Mutex<()>> =
     std::sync::LazyLock::new(|| Mutex::new(()));
@@ -566,27 +570,74 @@ fn now_unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
-pub fn normalize_oioi_origin(raw: Option<&str>) -> Result<String, String> {
+fn normalize_oioi_origin_with_policy(
+    raw: Option<&str>,
+    allow_dev_origins: bool,
+) -> Result<String, String> {
     let input = raw.map(str::trim).filter(|s| !s.is_empty());
     let candidate = input.unwrap_or(DEFAULT_OIOI_ORIGIN).trim_end_matches('/');
     let parsed = Url::parse(candidate).map_err(|_| "OiOi 站点地址格式无效".to_string())?;
     let host = parsed
         .host_str()
-        .ok_or_else(|| "OiOi 站点地址缺少主机名".to_string())?;
-    match parsed.scheme() {
-        "https" => {}
-        "http" if matches!(host, "127.0.0.1" | "localhost") => {}
-        _ => return Err("OiOi 站点地址必须使用 HTTPS".to_string()),
+        .ok_or_else(|| "OiOi 站点地址缺少主机名".to_string())?
+        .to_ascii_lowercase();
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || (parsed.path() != "" && parsed.path() != "/")
+    {
+        return Err("OiOi 站点地址不能包含路径、凭据、查询参数或锚点".to_string());
     }
+    match parsed.scheme() {
+        "https" => {
+            if parsed.port().is_some() {
+                return Err("OiOi 官方站点不支持自定义端口".to_string());
+            }
+            let allowed = OFFICIAL_OIOI_HOSTS.contains(&host.as_str())
+                || (allow_dev_origins && DEV_OIOI_HOSTS.contains(&host.as_str()));
+            if !allowed {
+                return Err("不支持的 OiOi 站点地址".to_string());
+            }
+            Ok(format!("https://{host}"))
+        }
+        "http" if allow_dev_origins && matches!(host.as_str(), "127.0.0.1" | "localhost") => {
+            let port_part = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+            Ok(format!("http://{host}{port_part}"))
+        }
+        _ => Err("OiOi 站点地址必须使用官方 HTTPS 域名".to_string()),
+    }
+}
+
+pub fn normalize_oioi_origin(raw: Option<&str>) -> Result<String, String> {
+    normalize_oioi_origin_with_policy(raw, cfg!(debug_assertions))
+}
+
+fn validate_managed_endpoint_url(raw: &str, allow_loopback: bool) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("托管服务端点地址不能为空".to_string());
+    }
+    let parsed = Url::parse(trimmed).map_err(|_| "托管服务端点地址格式无效".to_string())?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "托管服务端点缺少主机名".to_string())?
+        .to_ascii_lowercase();
     if !parsed.username().is_empty()
         || parsed.password().is_some()
         || parsed.query().is_some()
         || parsed.fragment().is_some()
     {
-        return Err("OiOi 站点地址不能包含凭据、查询参数或锚点".to_string());
+        return Err("托管服务端点地址包含非法组件".to_string());
     }
-    let port_part = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
-    Ok(format!("{}://{}{}", parsed.scheme(), host, port_part))
+    match parsed.scheme() {
+        "https" => {}
+        "http"
+            if allow_loopback
+                && matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]" | "::1") => {}
+        _ => return Err("托管服务端点必须使用 HTTPS".to_string()),
+    }
+    Ok(trimmed.trim_end_matches('/').to_string())
 }
 
 pub fn generate_pkce_pair() -> (String, String) {
@@ -780,22 +831,55 @@ fn delete_session_from_disk() {
     }
 }
 
-fn build_http_client() -> Result<reqwest::Client, String> {
+fn build_http_client_with_timeouts(
+    timeout_secs: u64,
+    connect_timeout_secs: u64,
+) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .connect_timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(timeout_secs))
+        .connect_timeout(Duration::from_secs(connect_timeout_secs))
         .build()
         .map_err(|e| format!("初始化网络客户端失败: {e}"))
+}
+
+fn build_http_client() -> Result<reqwest::Client, String> {
+    build_http_client_with_timeouts(20, 10)
+}
+
+async fn read_response_text_limited(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<String, String> {
+    if let Some(len) = resp.content_length() {
+        if len > max_bytes as u64 {
+            return Err(format!("{label}响应体积超出安全上限 ({len} bytes)"));
+        }
+    }
+    let mut buf = Vec::with_capacity(
+        resp.content_length()
+            .and_then(|n| usize::try_from(n).ok())
+            .map_or(0, |n| n.min(max_bytes)),
+    );
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("读取{label}响应失败: {e}"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("{label}响应体积超出安全上限"));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    String::from_utf8(buf).map_err(|_| format!("{label}响应编码无效 (非 UTF-8)"))
 }
 
 async fn parse_oioi_response<T: for<'de> Deserialize<'de>>(
     resp: reqwest::Response,
 ) -> Result<T, String> {
     let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| format!("读取 OiOi 服务端响应失败: {e}"))?;
+    let body = read_response_text_limited(resp, MAX_OIOI_RESPONSE_BYTES, " OiOi 服务端").await?;
     let envelope: OiOiEnvelope<T> = serde_json::from_str(&body).map_err(|e| {
         if status.is_server_error() || status.is_client_error() {
             format!("OiOi 服务返回 HTTP {}: {}", status.as_u16(), body.trim())
@@ -819,10 +903,17 @@ async fn parse_oioi_response<T: for<'de> Deserialize<'de>>(
 pub async fn get_session_view() -> OiOiSessionView {
     let _guard = OIOI_SESSION_LOCK.lock().await;
     match load_session_from_disk() {
-        Some(sess) => OiOiSessionView {
-            authenticated: true,
-            origin: sess.origin,
-            user: Some(sess.user),
+        Some(sess) => match normalize_oioi_origin(Some(&sess.origin)) {
+            Ok(valid_origin) => OiOiSessionView {
+                authenticated: true,
+                origin: valid_origin,
+                user: Some(sess.user),
+            },
+            Err(_) => OiOiSessionView {
+                authenticated: false,
+                origin: DEFAULT_OIOI_ORIGIN.to_string(),
+                user: None,
+            },
         },
         None => OiOiSessionView {
             authenticated: false,
@@ -832,16 +923,40 @@ pub async fn get_session_view() -> OiOiSessionView {
     }
 }
 
+fn escape_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn html_page_response(status_line: &str, title: &str, message: &str) -> String {
+    let safe_title = escape_html(title);
+    let safe_message = escape_html(message);
     let body = format!(
-        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><title>{title}</title>\
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"/><title>{safe_title}</title>\
 <style>body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;}}\
 .card{{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:32px 36px;max-width:440px;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;}}\
 h1{{font-size:20px;margin:0 0 10px;}}p{{font-size:14px;color:#475569;line-height:1.6;margin:0;}}</style></head>\
-<body><div class=\"card\"><h1>{title}</h1><p>{message}</p></div></body></html>"
+<body><div class=\"card\"><h1>{safe_title}</h1><p>{safe_message}</p></div></body></html>"
     );
     format!(
-        "HTTP/1.1 {status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {status_line}\r\n\
+Content-Type: text/html; charset=utf-8\r\n\
+Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\n\
+X-Content-Type-Options: nosniff\r\n\
+Referrer-Policy: no-referrer\r\n\
+Cache-Control: no-store\r\n\
+Content-Length: {}\r\n\
+Connection: close\r\n\r\n{}",
         body.len(),
         body
     )
@@ -864,13 +979,15 @@ async fn wait_for_loopback_code(
             .map_err(|e| format!("接收登录回调失败: {e}"))?;
 
         let mut buf = [0u8; 4096];
-        let n = stream
-            .read(&mut buf)
-            .await
-            .map_err(|e| format!("读取登录回调数据失败: {e}"))?;
-        if n == 0 {
-            continue;
-        }
+        let read_res = tokio::time::timeout(
+            remaining.min(Duration::from_secs(LOOPBACK_READ_TIMEOUT_SECS)),
+            stream.read(&mut buf),
+        )
+        .await;
+        let n = match read_res {
+            Ok(Ok(n)) if n > 0 => n,
+            _ => continue,
+        };
         let req_text = String::from_utf8_lossy(&buf[..n]);
         let request_line = req_text.lines().next().unwrap_or("");
         let Some(params) = parse_loopback_callback_query(request_line) else {
@@ -880,6 +997,7 @@ async fn wait_for_loopback_code(
                         .as_bytes(),
                 )
                 .await;
+            let _ = stream.shutdown().await;
             continue;
         };
         if params.path != "/callback" {
@@ -888,6 +1006,22 @@ async fn wait_for_loopback_code(
                     b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 )
                 .await;
+            let _ = stream.shutdown().await;
+            continue;
+        }
+
+        if params.state.as_deref() != Some(expected_state) {
+            let _ = stream
+                .write_all(
+                    html_page_response(
+                        "400 Bad Request",
+                        "安全校验失败",
+                        "state 参数不匹配，请回到 OiOi-Codex 重新发起登录。",
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            let _ = stream.shutdown().await;
             continue;
         }
 
@@ -905,21 +1039,8 @@ async fn wait_for_loopback_code(
                     .as_bytes(),
                 )
                 .await;
+            let _ = stream.shutdown().await;
             return Err(format!("OiOi 登录未完成: {desc}"));
-        }
-
-        if params.state.as_deref() != Some(expected_state) {
-            let _ = stream
-                .write_all(
-                    html_page_response(
-                        "400 Bad Request",
-                        "安全校验失败",
-                        "state 参数不匹配，请回到 OiOi-Codex 重新发起登录。",
-                    )
-                    .as_bytes(),
-                )
-                .await;
-            return Err("登录安全校验失败 (state mismatch)".to_string());
         }
 
         let Some(code) = params.code.filter(|c| !c.trim().is_empty()) else {
@@ -933,6 +1054,7 @@ async fn wait_for_loopback_code(
                     .as_bytes(),
                 )
                 .await;
+            let _ = stream.shutdown().await;
             return Err("登录回调缺少授权码".to_string());
         };
 
@@ -954,6 +1076,8 @@ async fn wait_for_loopback_code(
 async fn ensure_valid_session_locked(client: &reqwest::Client) -> Result<OiOiSession, String> {
     let mut session =
         load_session_from_disk().ok_or_else(|| "尚未登录 OiOi 账号，请先点击登录".to_string())?;
+    session.origin = normalize_oioi_origin(Some(&session.origin))
+        .map_err(|_| "本地登录会话的站点地址不受信任，请重新登录".to_string())?;
     if session.expires_at > now_unix_secs() + 60 {
         return Ok(session);
     }
@@ -1153,8 +1277,12 @@ pub async fn bootstrap_and_sync(
 
     let app_handle = app.clone();
     let app_state = state.clone();
-    let base_url = payload.provider.base_url.clone();
-    let site_url = payload.provider.site_url.clone();
+    let base_url =
+        validate_managed_endpoint_url(&payload.provider.base_url, cfg!(debug_assertions))?;
+    let site_url =
+        validate_managed_endpoint_url(&payload.provider.site_url, cfg!(debug_assertions))?;
+    let base_url_for_task = base_url.clone();
+    let site_url_for_task = site_url.clone();
     let api_key = payload.provider.api_key.clone();
     let fallback_model = payload.provider.default_model.clone();
     let chosen_model = tokio::task::spawn_blocking(move || {
@@ -1162,8 +1290,8 @@ pub async fn bootstrap_and_sync(
             &app_state,
             &app_handle,
             SyncProviderParams {
-                base_url: &base_url,
-                site_url: &site_url,
+                base_url: &base_url_for_task,
+                site_url: &site_url_for_task,
                 api_key: &api_key,
                 forced_model: None,
                 fallback_model: &fallback_model,
@@ -1179,8 +1307,8 @@ pub async fn bootstrap_and_sync(
         account: payload.account,
         balance: payload.balance,
         groups: payload.groups,
-        base_url: payload.provider.base_url,
-        site_url: payload.provider.site_url,
+        base_url,
+        site_url,
         current_model: chosen_model,
         default_model: payload.provider.default_model,
         models: payload.provider.models,
@@ -1229,11 +1357,21 @@ pub async fn switch_group(group: String) -> Result<OiOiSwitchGroupView, String> 
     parse_oioi_response(resp).await
 }
 
-pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Result<String, String> {
-    let target = model.trim().to_string();
-    if target.is_empty() {
-        return Err("请选择有效模型".to_string());
+fn validate_codex_model_name(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 256
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err("模型名称格式无效".to_string());
     }
+    Ok(trimmed.to_string())
+}
+
+pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Result<String, String> {
+    let target = validate_codex_model_name(&model)?;
     let app_handle = app.clone();
     let app_state = state.clone();
     tokio::task::spawn_blocking(move || {
@@ -1315,24 +1453,61 @@ pub async fn rotate_key(app: &AppHandle, state: &AppState) -> Result<OiOiRotateK
 pub async fn logout() -> Result<(), String> {
     let _guard = OIOI_SESSION_LOCK.lock().await;
     if let Some(session) = load_session_from_disk() {
-        if let Ok(client) = build_http_client() {
-            let _ = client
-                .post(format!("{}/api/codex/auth/logout", session.origin))
-                .bearer_auth(&session.access_token)
-                .json(&json!({}))
-                .send()
-                .await;
+        if let Ok(valid_origin) = normalize_oioi_origin(Some(&session.origin)) {
+            if let Ok(client) = build_http_client() {
+                let _ = client
+                    .post(format!("{valid_origin}/api/codex/auth/logout"))
+                    .bearer_auth(&session.access_token)
+                    .json(&json!({}))
+                    .send()
+                    .await;
+            }
         }
     }
     delete_session_from_disk();
     Ok(())
 }
 
+fn is_disallowed_payment_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]))
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unicast_link_local()
+                || v6.is_unique_local()
+        }
+    }
+}
+
 fn validate_https_payment_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err("支付链接长度无效".to_string());
+    }
     let parsed = Url::parse(trimmed).map_err(|_| "支付链接格式无效".to_string())?;
-    if parsed.scheme() != "https" || parsed.host_str().is_none() {
-        return Err("仅支持打开 HTTPS 安全支付链接".to_string());
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("仅支持打开不含凭据的 HTTPS 安全支付链接".to_string());
+    }
+    match parsed.host() {
+        Some(Host::Domain(domain)) => {
+            let lower = domain.trim_end_matches('.').to_ascii_lowercase();
+            if lower.is_empty() || lower == "localhost" || lower.ends_with(".localhost") {
+                return Err("支付链接主机名不受信任".to_string());
+            }
+        }
+        Some(Host::Ipv4(v4)) if !is_disallowed_payment_ip(IpAddr::V4(v4)) => {}
+        Some(Host::Ipv6(v6)) if !is_disallowed_payment_ip(IpAddr::V6(v6)) => {}
+        _ => return Err("支付链接主机地址不受信任".to_string()),
     }
     Ok(parsed.to_string())
 }
@@ -1619,11 +1794,7 @@ fn read_codex_gateway_target_blocking(state: &AppState) -> (Option<String>, Opti
 }
 
 pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheckView, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .connect_timeout(Duration::from_secs(8))
-        .build()
-        .map_err(|e| format!("初始化网络探测客户端失败: {e}"))?;
+    let client = build_http_client_with_timeouts(15, 8)?;
 
     // 1. OiOi 生态后端探测（已登录测 /api/codex/status，未登录测 /api/health）
     let session_opt = {
@@ -1696,7 +1867,7 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
         }
     } else {
         let origin = load_session_from_disk()
-            .map(|s| s.origin)
+            .and_then(|s| normalize_oioi_origin(Some(&s.origin)).ok())
             .unwrap_or_else(|| DEFAULT_OIOI_ORIGIN.to_string());
         let target = format!("{origin}/api/health");
         let started = tokio::time::Instant::now();
@@ -1744,7 +1915,13 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                 Ok(resp) => {
                     let latency_ms = started.elapsed().as_millis() as u64;
                     let code = resp.status().as_u16();
-                    let body_text = resp.text().await.unwrap_or_default();
+                    let body_text = if (200..300).contains(&code) {
+                        read_response_text_limited(resp, MAX_OIOI_RESPONSE_BYTES, " New API 网关")
+                            .await
+                            .unwrap_or_default()
+                    } else {
+                        String::new()
+                    };
                     if (200..300).contains(&code) {
                         if let Ok(json_val) = serde_json::from_str::<Value>(&body_text) {
                             if let Some(arr) = json_val.get("data").and_then(Value::as_array) {
@@ -1961,11 +2138,7 @@ pub async fn list_model_pricing(state: &AppState) -> Result<OiOiModelPricingView
             .await
             .map_err(|e| format!("读取本地 New API 节点配置失败: {e}"))?;
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .connect_timeout(Duration::from_secs(8))
-        .build()
-        .map_err(|e| format!("初始化网络客户端失败: {e}"))?;
+    let client = build_http_client_with_timeouts(15, 8)?;
 
     let pricing_api_url = format!("{site_origin}/api/pricing");
     let status_api_url = format!("{site_origin}/api/status");
@@ -1977,13 +2150,11 @@ pub async fn list_model_pricing(state: &AppState) -> Result<OiOiModelPricingView
 
     let pricing_resp = pricing_res.map_err(|e| format!("获取模型价格失败: {e}"))?;
     let pricing_status = pricing_resp.status();
-    let pricing_body = pricing_resp
-        .text()
-        .await
-        .map_err(|e| format!("读取模型价格响应失败: {e}"))?;
     if !pricing_status.is_success() {
         return Err(format!("模型价格接口返回 HTTP {}", pricing_status.as_u16()));
     }
+    let pricing_body =
+        read_response_text_limited(pricing_resp, MAX_OIOI_RESPONSE_BYTES, "模型价格").await?;
 
     let raw_pricing: RawNewApiPricingResponse =
         serde_json::from_str(&pricing_body).map_err(|e| format!("解析模型价格数据失败: {e}"))?;
@@ -1997,12 +2168,14 @@ pub async fn list_model_pricing(state: &AppState) -> Result<OiOiModelPricingView
     }
 
     let status_data = match status_res {
-        Ok(resp) if resp.status().is_success() => resp
-            .json::<RawNewApiStatusResponse>()
-            .await
-            .ok()
-            .filter(|s| s.success)
-            .and_then(|s| s.data),
+        Ok(resp) if resp.status().is_success() => {
+            read_response_text_limited(resp, MAX_OIOI_RESPONSE_BYTES, "站点状态")
+                .await
+                .ok()
+                .and_then(|text| serde_json::from_str::<RawNewApiStatusResponse>(&text).ok())
+                .filter(|s| s.success)
+                .and_then(|s| s.data)
+        }
         _ => None,
     };
 
@@ -2343,5 +2516,154 @@ mod tests {
         assert_eq!(view.models[0].billing_mode.as_deref(), Some("tiered_expr"));
         assert_eq!(view.models[1].quota_type, 1);
         assert_eq!(view.models[2].model_ratio, 2.5);
+    }
+
+    #[test]
+    fn normalize_origin_enforces_release_and_dev_allowlists() {
+        // Release policy: only official domains over HTTPS without custom ports or paths
+        assert_eq!(
+            normalize_oioi_origin_with_policy(Some("https://oioiart.com/"), false).unwrap(),
+            "https://oioiart.com"
+        );
+        assert_eq!(
+            normalize_oioi_origin_with_policy(Some("https://www.oioiart.com"), false).unwrap(),
+            "https://www.oioiart.com"
+        );
+        assert!(normalize_oioi_origin_with_policy(Some("https://www.oioiai.net"), false).is_err());
+        assert!(normalize_oioi_origin_with_policy(Some("http://127.0.0.1:8080"), false).is_err());
+        assert!(normalize_oioi_origin_with_policy(Some("https://evil.com"), false).is_err());
+        assert!(
+            normalize_oioi_origin_with_policy(Some("https://oioiart.com:8443"), false).is_err()
+        );
+        assert!(
+            normalize_oioi_origin_with_policy(Some("https://oioiart.com/oauth"), false).is_err()
+        );
+
+        // Dev policy: additionally allows oioiai.net and loopback http, still rejects arbitrary domains
+        assert_eq!(
+            normalize_oioi_origin_with_policy(Some("https://www.oioiai.net"), true).unwrap(),
+            "https://www.oioiai.net"
+        );
+        assert_eq!(
+            normalize_oioi_origin_with_policy(Some("http://127.0.0.1:8080"), true).unwrap(),
+            "http://127.0.0.1:8080"
+        );
+        assert!(normalize_oioi_origin_with_policy(Some("https://evil.com"), true).is_err());
+        assert!(
+            normalize_oioi_origin_with_policy(Some("https://user:pass@oioiart.com"), true).is_err()
+        );
+    }
+
+    #[test]
+    fn html_page_response_escapes_html_and_sets_security_headers() {
+        let resp = html_page_response(
+            "400 Bad Request",
+            "<script>alert(1)</script>",
+            "bad & \"quoted\" 'input' <b>tag</b>",
+        );
+        assert!(resp.contains("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\n"));
+        assert!(resp.contains("X-Content-Type-Options: nosniff\r\n"));
+        assert!(resp.contains("Referrer-Policy: no-referrer\r\n"));
+        assert!(resp.contains("Cache-Control: no-store\r\n"));
+        assert!(!resp.contains("<script>"));
+        assert!(resp.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(
+            resp.contains("bad &amp; &quot;quoted&quot; &#39;input&#39; &lt;b&gt;tag&lt;/b&gt;")
+        );
+    }
+
+    #[tokio::test]
+    async fn wait_for_loopback_code_ignores_wrong_state_and_accepts_valid_callback() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback test listener");
+        let addr = listener.local_addr().expect("listener addr");
+
+        let server =
+            tokio::spawn(
+                async move { wait_for_loopback_code(listener, "expected_state_123").await },
+            );
+
+        // 1. Send forged callback with wrong state and XSS payload in error_description
+        let mut forged = tokio::net::TcpStream::connect(addr)
+            .await
+            .expect("connect forged");
+        forged
+            .write_all(
+                b"GET /callback?error=access_denied&error_description=%3Cscript%3Ealert(1)%3C/script%3E&state=wrong HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            )
+            .await
+            .expect("write forged");
+        let mut forged_resp = Vec::new();
+        forged
+            .read_to_end(&mut forged_resp)
+            .await
+            .expect("read forged resp");
+        let forged_text = String::from_utf8_lossy(&forged_resp);
+        assert!(forged_text.starts_with("HTTP/1.1 400 Bad Request\r\n"));
+        assert!(forged_text.contains("Content-Security-Policy: default-src 'none'"));
+        assert!(!forged_text.contains("<script>"));
+
+        // 2. Send legitimate callback with matching state
+        let mut legit = tokio::net::TcpStream::connect(addr)
+            .await
+            .expect("connect legit");
+        legit
+            .write_all(
+                b"GET /callback?code=real_code_456&state=expected_state_123 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            )
+            .await
+            .expect("write legit");
+        let mut legit_resp = Vec::new();
+        legit
+            .read_to_end(&mut legit_resp)
+            .await
+            .expect("read legit resp");
+        let legit_text = String::from_utf8_lossy(&legit_resp);
+        assert!(legit_text.starts_with("HTTP/1.1 200 OK\r\n"));
+
+        let code = server
+            .await
+            .expect("join server")
+            .expect("should recover code after forged callback");
+        assert_eq!(code, "real_code_456");
+    }
+
+    #[test]
+    fn validates_payment_url_model_name_and_managed_endpoints() {
+        assert!(validate_https_payment_url("https://user:pass@pay.example.test/pay").is_err());
+        assert!(validate_https_payment_url("https://127.0.0.1/pay").is_err());
+        assert!(validate_https_payment_url("https://localhost/pay").is_err());
+        assert!(validate_https_payment_url("https://sub.localhost/pay").is_err());
+        assert!(validate_https_payment_url("https://10.0.0.1/pay").is_err());
+        assert!(validate_https_payment_url("https://169.254.169.254/latest").is_err());
+        let long_url = format!("https://pay.example.test/{}", "a".repeat(4100));
+        assert!(validate_https_payment_url(&long_url).is_err());
+
+        assert_eq!(
+            validate_codex_model_name("  gpt-6-sol  ").unwrap(),
+            "gpt-6-sol"
+        );
+        assert_eq!(
+            validate_codex_model_name("claude-opus-4-6").unwrap(),
+            "claude-opus-4-6"
+        );
+        assert!(validate_codex_model_name("").is_err());
+        assert!(validate_codex_model_name("gpt 6 sol").is_err());
+        assert!(validate_codex_model_name("gpt-6\nmodel = \"evil\"").is_err());
+        assert!(validate_codex_model_name(&"x".repeat(257)).is_err());
+
+        assert_eq!(
+            validate_managed_endpoint_url("https://api.oioibot.com/v1/", false).unwrap(),
+            "https://api.oioibot.com/v1"
+        );
+        assert!(validate_managed_endpoint_url("http://remote.example/v1", false).is_err());
+        assert!(validate_managed_endpoint_url("https://u:p@api.oioibot.com/v1", true).is_err());
+        assert!(validate_managed_endpoint_url("https://api.oioibot.com/v1?x=1", true).is_err());
+        assert_eq!(
+            validate_managed_endpoint_url("http://127.0.0.1:3001/v1", true).unwrap(),
+            "http://127.0.0.1:3001/v1"
+        );
+        assert!(validate_managed_endpoint_url("http://127.0.0.1:3001/v1", false).is_err());
     }
 }
