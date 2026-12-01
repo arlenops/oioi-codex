@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.3.0] - 2026-12-01
+
+Redesigned the OiOi-Codex desktop interface into a minimalist black-and-white top-navigation shell while preserving full OiOi account orchestration and local Codex CLI management.
+
+### Changed
+
+- **Minimalist Top-Navigation Shell**: Replaced the left sidebar with a two-row header featuring macOS traffic-light spacing, live connection pill, expandable inline mode search, light/dark theme toggle, and an 8-pill horizontal section switcher.
+- **OiOi Account Card & Compute Mode List**: Redesigned the top account control card and renamed default compute modes to `Codex镜像版` (`oioi-managed`) and `Codex官方版` (`codex-official`) with local chat history isolation guidance.
+- **Standalone Updates View & Segmented Settings**: Promoted client updates and release changelogs to a dedicated top-level `更新` tab and added horizontal section tabs inside `设置`.
+
 ## [0.2.0] - 2026-11-30
 
 Integrated OiOi ecosystem authentication, in-app USD quota packs, beginner environment diagnostics, and Cloudflare R2 distribution mirrors.

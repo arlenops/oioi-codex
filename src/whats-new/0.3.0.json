@@ -1,0 +1,20 @@
+{
+  "version": "0.3.0",
+  "items": [
+    {
+      "type": "new",
+      "zh": "全新极简黑白顶部导航界面与一键深浅色切换",
+      "en": "Minimalist black-and-white top navigation shell with quick theme switching"
+    },
+    {
+      "type": "improve",
+      "zh": "重构账号控制卡，支持 Codex 镜像版与官方版清晰区分",
+      "en": "Redesigned account card and clearer Codex Mirror vs Official compute modes"
+    },
+    {
+      "type": "new",
+      "zh": "新增独立更新页面与设置页顶部横向分段切换",
+      "en": "Added a dedicated Updates view and horizontal section tabs in Settings"
+    }
+  ]
+}
