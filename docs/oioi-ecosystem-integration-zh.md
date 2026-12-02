@@ -2,7 +2,7 @@
 
 - **核对日期**：2026-12-02
 - **仓库**：`/Users/arlen/code/moyan_codex`（远端 `https://github.com/arlenops/oioi-codex.git`）
-- **当前版本**：`v0.4.0`（分支 `main`，原生订阅套餐全面替换发布版）
+- **当前版本**：`v0.4.1`（分支 `main`，原生工单与站内信 + 订阅界面优化发布版）
 
 本文件面向在 `moyan_codex` 窗口接手开发的工程师与 AI 助手，说明 OiOi-Codex 桌面端与 OIOI 主站、New API 中转站、Dulupay 收银台及 Cloudflare R2 分发之间的架构边界、现有代码、校验方法与发版 SOP。
 
@@ -12,7 +12,7 @@
 
 | 模块 | 所在仓库 / 分支 | 当前版本 / 状态 | 线上与构建状态（2026-12-02 核对） |
 | --- | --- | --- | --- |
-| **OiOi-Codex 桌面端** | `/Users/arlen/code/moyan_codex` (`main`) | `v0.4.0` | 已完成 `模型` 页、安全加固（`v0.3.2`）及 New API 原生订阅套餐全量替换，准备发版推送 `v0.4.0` |
+| **OiOi-Codex 桌面端** | `/Users/arlen/code/moyan_codex` (`main`) | `v0.4.1` | 已完成 `模型` 页、原生订阅替换、`工单与站内信` 页签及订阅界面优化，准备推送发布 `v0.4.1` |
 | **OIOI 主站后端 & 管理后台** | `/Users/arlen/code/moyan_ai-decimal-points` (`codex/moyan`) | 已上线订阅升级版 | 已上线 New API 原生订阅客户端、防重绑定、升级分组降级纠偏及管理后台绑定 UI |
 | **OIOI 独立官网首页** | `/Users/arlen/code/moyan_ai-decimal-points` (`oioi_home`) | `dc4e8473-codex1` | 已发布至 `https://oioibot.com/` |
 | **New API 中转站** | 独立产品（`https://api.oioibot.com`，S2） | 原版 `v1.0.0-rc.52` | **零改源码**；通过管理员 PAT（需含 `billing:read`、`billing:write`）+ 托管子账号 User PAT（已含 `wallet:read`）编排订阅套餐 |

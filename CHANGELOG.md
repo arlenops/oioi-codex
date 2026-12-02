@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.1] - 2026-12-02
+
+Added native in-app **Tickets & Inbox** (`工单`) synced with the OiOi web portal and support backend, and refined the subscription account card and checkout dialog UI.
+
+### Added
+
+- **Native Tickets & Inbox (`工单`)**: Added [TicketsPage](src/components/oioi/TicketsPage.tsx), top navigation unread indicator dot in [TopNavHeader](src/components/shell/TopNavHeader.tsx), Rust portal client commands in [oioi_account.rs](src-tauri/src/oioi_account.rs) & [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), plus external email-verification guidance and auto mark-read sync via `/api/codex/portal/*`.
+- **Corporate Billing & Invoice Shortcut**: Added a one-click `前往提交开票工单` shortcut inside [OiOiTopUpDialog](src/components/oioi/OiOiTopUpDialog.tsx) that opens the Tickets page pre-selected to the `billing` category.
+
+### Changed
+
+- **Subscription Card & Plan Grid Polish**: Removed redundant wallet balance text from [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx) and [OiOiTopUpDialog](src/components/oioi/OiOiTopUpDialog.tsx), surfaced `nextResetTime` in [OiOiTopUpDialog](src/components/oioi/OiOiTopUpDialog.tsx), updated the plan grid to 4 columns on desktop, simplified footer hints, and added corporate invoicing guidance.
+
 ## [0.4.0] - 2026-12-02
 
 Migrated OiOi-Codex account orchestration and in-app checkout from legacy USD quota packs to **native New API Subscription Plans**.

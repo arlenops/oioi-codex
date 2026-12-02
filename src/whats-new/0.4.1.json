@@ -1,0 +1,20 @@
+{
+  "version": "0.4.1",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增原生「工单」与站内信页签，与官网及后台同步工单回复与未读提醒",
+      "en": "Added native Tickets & Inbox tab synced with OiOi web portal replies and unread alerts"
+    },
+    {
+      "type": "improve",
+      "zh": "优化订阅卡片与选购弹窗：移除钱包余量、支持四列展示与周期重置时间",
+      "en": "Refined subscription card and 4-column plan grid with reset times and cleaner layout"
+    },
+    {
+      "type": "improve",
+      "zh": "订阅弹窗新增对公支付与开票说明，并支持一键跳转提交开票工单",
+      "en": "Added corporate invoicing guidance and a one-click billing ticket shortcut in checkout"
+    }
+  ]
+}
