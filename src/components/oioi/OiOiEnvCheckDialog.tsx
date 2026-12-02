@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
@@ -79,6 +80,7 @@ export function OiOiEnvCheckDialog({
   onResyncConfig,
   onOpenTopUp,
 }: OiOiEnvCheckDialogProps) {
+  const { t } = useTranslation();
   const [checking, setChecking] = useState(false);
   const [envData, setEnvData] = useState<OiOiEnvironmentCheckView | null>(null);
   const [envError, setEnvError] = useState<string | null>(null);
@@ -247,11 +249,10 @@ export function OiOiEnvCheckDialog({
             <div>
               <DialogTitle className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-primary" />
-                <span>OiOi-Codex 一键环境体检</span>
+                <span>{t("oioiAccount.envCheckTitle")}</span>
               </DialogTitle>
               <DialogDescription className="mt-1">
-                自动检查 Node.js、Codex CLI、~/.codex 托管配置与 New API
-                模型网关连通性
+                {t("oioiAccount.envCheckDesc")}
               </DialogDescription>
             </div>
             <Button
@@ -265,7 +266,7 @@ export function OiOiEnvCheckDialog({
               <RefreshCw
                 className={`me-1.5 h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
               />
-              重新体检
+              {t("oioiAccount.envCheckRecheck")}
             </Button>
           </div>
         </DialogHeader>
@@ -288,11 +289,13 @@ export function OiOiEnvCheckDialog({
                   <AlertCircle className="h-4 w-4 text-amber-500" />
                 )}
                 <span className="text-sm font-semibold text-fg-1">
-                  1. Node.js & npm 运行环境
+                  {t("oioiAccount.envCheckNodeTitle")}
                 </span>
               </div>
               {checking && !envData ? (
-                <Badge variant="outline">检测中...</Badge>
+                <Badge variant="outline">
+                  {t("oioiAccount.envCheckChecking")}
+                </Badge>
               ) : envData?.node.meetsMinimum ? (
                 <Badge
                   variant="outline"
@@ -303,24 +306,29 @@ export function OiOiEnvCheckDialog({
                 </Badge>
               ) : envData?.node.installed ? (
                 <Badge variant="destructive">
-                  版本过低 (v{envData.node.version || "?"}，建议 ≥ 18)
+                  {t("oioiAccount.envCheckNodeLowVersion", {
+                    version: envData.node.version || "?",
+                  })}
                 </Badge>
               ) : (
-                <Badge variant="destructive">未检测到 Node.js</Badge>
+                <Badge variant="destructive">
+                  {t("oioiAccount.envCheckNodeMissing")}
+                </Badge>
               )}
             </div>
 
             {envData?.node.path ? (
               <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
-                路径：{envData.node.path}
+                {t("oioiAccount.envCheckPathPrefix", {
+                  path: envData.node.path,
+                })}
               </p>
             ) : null}
 
             {envData && !envData.node.meetsMinimum ? (
               <div className="mt-2.5 space-y-2">
                 <p className="text-xs text-fg-2">
-                  运行 npm 版 Codex CLI 需要 Node.js 18+（推荐 LTS
-                  20/22）。也可点下方「一键安装 Codex CLI」使用官方独立安装包。
+                  {t("oioiAccount.envCheckNodeHint")}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -334,21 +342,20 @@ export function OiOiEnvCheckDialog({
                     }
                   >
                     <Download className="me-1.5 h-3.5 w-3.5" />
-                    下载 Node.js LTS
+                    {t("oioiAccount.envCheckDownloadNode")}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
                     onClick={() =>
-                      void handleCopyCommand(
-                        hint.command,
-                        `${hint.label} 安装命令`,
-                      )
+                      void handleCopyCommand(hint.command, hint.label)
                     }
                   >
                     <Copy className="me-1.5 h-3.5 w-3.5" />
-                    复制命令 ({hint.label})
+                    {t("oioiAccount.envCheckCopyCommand", {
+                      label: hint.label,
+                    })}
                   </Button>
                 </div>
               </div>
@@ -365,25 +372,35 @@ export function OiOiEnvCheckDialog({
                   <AlertCircle className="h-4 w-4 text-amber-500" />
                 )}
                 <span className="text-sm font-semibold text-fg-1">
-                  2. Codex CLI（@openai/codex）
+                  {t("oioiAccount.envCheckCodexTitle")}
                 </span>
               </div>
               {checking && !envData ? (
-                <Badge variant="outline">检测中...</Badge>
+                <Badge variant="outline">
+                  {t("oioiAccount.envCheckChecking")}
+                </Badge>
               ) : codexBroken ? (
-                <Badge variant="destructive">已安装但无法正常运行</Badge>
+                <Badge variant="destructive">
+                  {t("oioiAccount.envCheckCodexBroken")}
+                </Badge>
               ) : codexVersion ? (
                 <Badge
                   variant="outline"
                   className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                 >
-                  v{codexVersion}
                   {codexHasUpdate && codexTool?.latest_version
-                    ? ` → 最新 v${codexTool.latest_version}`
-                    : "（已是可用版本）"}
+                    ? t("oioiAccount.envCheckCodexUpdateTo", {
+                        version: codexVersion,
+                        latest: codexTool.latest_version,
+                      })
+                    : t("oioiAccount.envCheckCodexReady", {
+                        version: codexVersion,
+                      })}
                 </Badge>
               ) : (
-                <Badge variant="destructive">未安装</Badge>
+                <Badge variant="destructive">
+                  {t("oioiAccount.envCheckCodexMissing")}
+                </Badge>
               )}
             </div>
 
@@ -402,8 +419,10 @@ export function OiOiEnvCheckDialog({
 
             {nodeBlocked ? (
               <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-                新版 Codex 需要 Node {nodeBlocked.required}（当前{" "}
-                {nodeBlocked.current}），请先升级 Node 后再更新。
+                {t("oioiAccount.envCheckNodeBlocked", {
+                  required: nodeBlocked.required,
+                  current: nodeBlocked.current,
+                })}
               </p>
             ) : null}
 
@@ -421,8 +440,8 @@ export function OiOiEnvCheckDialog({
                     <Wrench className="me-1.5 h-3.5 w-3.5" />
                   )}
                   {installingCodex
-                    ? "正在安装 Codex CLI..."
-                    : "一键安装 Codex CLI"}
+                    ? t("oioiAccount.envCheckInstallingCodex")
+                    : t("oioiAccount.envCheckInstallCodex")}
                 </Button>
               ) : codexHasUpdate && !nodeBlocked ? (
                 <Button
@@ -435,7 +454,9 @@ export function OiOiEnvCheckDialog({
                   <RefreshCw
                     className={`me-1.5 h-3.5 w-3.5 ${installingCodex ? "animate-spin" : ""}`}
                   />
-                  {installingCodex ? "正在升级..." : "一键升级至最新版"}
+                  {installingCodex
+                    ? t("oioiAccount.envCheckUpdatingCodex")
+                    : t("oioiAccount.envCheckUpdateCodex")}
                 </Button>
               ) : null}
 
@@ -446,17 +467,17 @@ export function OiOiEnvCheckDialog({
                 onClick={() =>
                   void handleCopyCommand(
                     "npm install -g @openai/codex --registry=https://registry.npmmirror.com",
-                    "国内镜像安装命令",
+                    "npm",
                   )
                 }
               >
                 <Copy className="me-1.5 h-3.5 w-3.5" />
-                复制国内镜像安装命令
+                {t("oioiAccount.envCheckCopyMirrorInstall")}
               </Button>
             </div>
           </div>
 
-          {/* 3. 本机 ~/.codex 托管配置 */}
+          {/* 3. ~/.codex Managed Config */}
           <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -466,7 +487,7 @@ export function OiOiEnvCheckDialog({
                   <AlertCircle className="h-4 w-4 text-amber-500" />
                 )}
                 <span className="text-sm font-semibold text-fg-1">
-                  3. 本机 ~/.codex 托管配置
+                  {t("oioiAccount.envCheckConfigTitle")}
                 </span>
               </div>
               {configOk ? (
@@ -475,33 +496,45 @@ export function OiOiEnvCheckDialog({
                   className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                 >
                   {envData?.codexConfig.isOioiManagedActive
-                    ? "OiOi 托管已激活"
-                    : "文件有效"}
+                    ? t("oioiAccount.envCheckConfigActive")
+                    : t("oioiAccount.envCheckConfigValid")}
                 </Badge>
               ) : (
-                <Badge variant="outline">待同步</Badge>
+                <Badge variant="outline">
+                  {t("oioiAccount.envCheckConfigPending")}
+                </Badge>
               )}
             </div>
 
             {envData ? (
               <div className="mt-2 grid grid-cols-1 gap-1 text-[11px] text-fg-2 sm:grid-cols-2">
                 <div className="truncate">
-                  网关：{envData.codexConfig.baseUrl || "尚未写入"}
+                  {t("oioiAccount.envCheckGatewayLabel", {
+                    value:
+                      envData.codexConfig.baseUrl ||
+                      t("oioiAccount.envCheckNotWritten"),
+                  })}
                 </div>
                 <div className="truncate">
-                  模型：{envData.codexConfig.model || "未指定"}
+                  {t("oioiAccount.envCheckModelLabel", {
+                    value:
+                      envData.codexConfig.model ||
+                      t("oioiAccount.envCheckNotSpecified"),
+                  })}
                 </div>
                 <div className="truncate font-mono">
-                  密钥：
-                  {envData.codexConfig.hasApiKey
-                    ? envData.codexConfig.maskedApiKey
-                    : "未写入 auth.json"}
+                  {t("oioiAccount.envCheckKeyLabel", {
+                    value: envData.codexConfig.hasApiKey
+                      ? envData.codexConfig.maskedApiKey
+                      : t("oioiAccount.envCheckAuthMissing"),
+                  })}
                 </div>
                 <div className="truncate font-mono">
-                  config.toml：
-                  {envData.codexConfig.configTomlValid
-                    ? "语法正常"
-                    : "缺失或格式异常"}
+                  {t("oioiAccount.envCheckTomlLabel", {
+                    value: envData.codexConfig.configTomlValid
+                      ? t("oioiAccount.envCheckTomlValid")
+                      : t("oioiAccount.envCheckTomlInvalid"),
+                  })}
                 </div>
               </div>
             ) : null}
@@ -525,19 +558,18 @@ export function OiOiEnvCheckDialog({
                     <RefreshCw
                       className={`me-1.5 h-3.5 w-3.5 ${syncingCfg ? "animate-spin" : ""}`}
                     />
-                    一键同步托管配置
+                    {t("oioiAccount.envCheckSyncConfigBtn")}
                   </Button>
                 ) : (
                   <span className="text-xs text-fg-2">
-                    请先点击主界面右上角「登录 OiOi 账号」，系统将自动写入
-                    ~/.codex。
+                    {t("oioiAccount.envCheckSignInHint")}
                   </span>
                 )}
               </div>
             ) : null}
           </div>
 
-          {/* 4. 连通性自检 */}
+          {/* 4. Connectivity Self-Check */}
           <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -551,7 +583,7 @@ export function OiOiEnvCheckDialog({
                   <Activity className="h-4 w-4 text-primary" />
                 )}
                 <span className="text-sm font-semibold text-fg-1">
-                  4. 服务端与模型网关连通性自检
+                  {t("oioiAccount.envCheckConnTitle")}
                 </span>
               </div>
               <Button
@@ -564,7 +596,9 @@ export function OiOiEnvCheckDialog({
                 <RefreshCw
                   className={`me-1.5 h-3.5 w-3.5 ${testingConn ? "animate-spin" : ""}`}
                 />
-                {testingConn ? "测试中..." : "立即测试连通性"}
+                {testingConn
+                  ? t("oioiAccount.envCheckConnTesting")
+                  : t("oioiAccount.envCheckConnTestBtn")}
               </Button>
             </div>
 
@@ -577,11 +611,13 @@ export function OiOiEnvCheckDialog({
                 <div className="rounded-lg border border-border bg-surface px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-fg-1">
-                      OiOi 生态服务端
+                      {t("oioiAccount.envCheckOioiService")}
                     </span>
                     <span className="font-mono text-[11px] text-fg-2">
-                      {connResult.oioiService.ok ? "通过" : "异常"} ·{" "}
-                      {connResult.oioiService.latencyMs}ms
+                      {connResult.oioiService.ok
+                        ? t("oioiAccount.envCheckProbePass")
+                        : t("oioiAccount.envCheckProbeFail")}{" "}
+                      · {connResult.oioiService.latencyMs}ms
                     </span>
                   </div>
                   <p className="mt-0.5 text-fg-2">
@@ -592,11 +628,13 @@ export function OiOiEnvCheckDialog({
                 <div className="rounded-lg border border-border bg-surface px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-fg-1">
-                      New API 模型网关 (/models)
+                      {t("oioiAccount.envCheckNewApiGateway")}
                     </span>
                     <span className="font-mono text-[11px] text-fg-2">
-                      {connResult.newapiGateway.ok ? "通过" : "异常"} ·{" "}
-                      {connResult.newapiGateway.latencyMs}ms
+                      {connResult.newapiGateway.ok
+                        ? t("oioiAccount.envCheckProbePass")
+                        : t("oioiAccount.envCheckProbeFail")}{" "}
+                      · {connResult.newapiGateway.latencyMs}ms
                     </span>
                   </div>
                   <p className="mt-0.5 text-fg-2">
@@ -604,14 +642,11 @@ export function OiOiEnvCheckDialog({
                   </p>
                 </div>
 
-                {connResult.remainingUsd !== undefined &&
-                connResult.remainingUsd !== null &&
-                connResult.remainingUsd <= 0 &&
+                {connResult.hasActiveSubscription === false &&
+                (connResult.remainingUsd ?? 0) <= 0 &&
                 onOpenTopUp ? (
-                  <div className="flex items-center justify-between rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300">
-                    <span>
-                      当前可用余额为 $0.00，购买额度包即可开始使用 Codex CLI。
-                    </span>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300">
+                    <span>{t("oioiAccount.envCheckNoSubHint")}</span>
                     <Button
                       type="button"
                       size="sm"
@@ -621,15 +656,14 @@ export function OiOiEnvCheckDialog({
                         onOpenTopUp();
                       }}
                     >
-                      去购买额度
+                      {t("oioiAccount.subscribePlan")}
                     </Button>
                   </div>
                 ) : null}
               </div>
             ) : (
               <p className="mt-2 text-xs text-fg-2">
-                该自检仅调用健康接口与 `/v1/models`
-                模型列表，不消耗任何美元额度。
+                {t("oioiAccount.envCheckConnIdleHint")}
               </p>
             )}
           </div>
@@ -638,8 +672,8 @@ export function OiOiEnvCheckDialog({
         <DialogFooter className="border-t border-border">
           <span className="me-auto text-[11px] text-fg-2">
             {allBasicsReady
-              ? "环境已全部就绪，可以直接启动 Codex CLI"
-              : "按上方提示完成绿色校验后即可直接使用"}
+              ? t("oioiAccount.envCheckFooterReady")
+              : t("oioiAccount.envCheckFooterPending")}
           </span>
           <Button
             type="button"
@@ -647,7 +681,7 @@ export function OiOiEnvCheckDialog({
             size="sm"
             onClick={() => onOpenChange(false)}
           >
-            关闭
+            {t("oioiAccount.envCheckClose")}
           </Button>
           <Button
             type="button"
@@ -656,7 +690,9 @@ export function OiOiEnvCheckDialog({
             onClick={() => void handleLaunchTerminal()}
           >
             <Terminal className="me-1.5 h-3.5 w-3.5" />
-            {launchingTerminal ? "正在打开..." : "在终端中打开 Codex"}
+            {launchingTerminal
+              ? t("oioiAccount.envCheckOpeningTerminal")
+              : t("oioiAccount.envCheckOpenTerminal")}
           </Button>
         </DialogFooter>
       </DialogContent>

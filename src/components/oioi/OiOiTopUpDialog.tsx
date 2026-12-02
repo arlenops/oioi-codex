@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
+  Crown,
   ExternalLink,
   History,
   RefreshCw,
-  ShoppingBag,
-  Sparkles,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,20 +27,40 @@ import {
   type OiOiCodexOrderView,
   type OiOiCodexPlan,
   type OiOiCodexPlansView,
+  type OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
+import {
+  formatQuotaResetPeriod,
+  formatShortQuotaUsd,
+  formatSubscriptionDuration,
+  formatUnixDate,
+  resolveUiLang,
+} from "@/components/oioi/subscriptionFormat";
 
 interface OiOiTopUpDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  subscription?: OiOiSubscriptionSummary | null;
   currentBalanceUsd?: number;
-  onBalanceUpdated: (balance?: OiOiBalanceSummary | null) => void;
+  onSubscriptionUpdated: (
+    subscription?: OiOiSubscriptionSummary | null,
+    balance?: OiOiBalanceSummary | null,
+  ) => void;
 }
 
 interface ActiveCheckoutOrder {
   orderNo: string;
   paymentUrl?: string;
   planName: string;
+  planType: string;
   quotaUsd: number;
+  unlimitedQuota?: boolean;
+  durationUnit?: string;
+  durationValue?: number;
+  customSeconds?: number;
+  quotaResetPeriod?: string;
+  upgradeGroup?: string;
+  subscriptionEndAt?: number;
   amount: string;
   payStatus: string;
   fulfillStatus: string;
@@ -47,7 +68,7 @@ interface ActiveCheckoutOrder {
 }
 
 const POLL_INTERVAL_MS = 2000;
-const MAX_POLL_ATTEMPTS = 150; // 5 分钟上限
+const MAX_POLL_ATTEMPTS = 150;
 
 function errMsg(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim()) return err.message;
@@ -55,11 +76,11 @@ function errMsg(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function formatDate(iso: string | null | undefined): string {
+function formatDate(iso: string | null | undefined, locale: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("zh-CN", {
+  return d.toLocaleString(locale, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -67,32 +88,17 @@ function formatDate(iso: string | null | undefined): string {
   });
 }
 
-function orderBadge(order: { payStatus: string; fulfillStatus: string }) {
-  if (order.fulfillStatus === "fulfilled") {
-    return (
-      <Badge
-        variant="outline"
-        className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-      >
-        已到账
-      </Badge>
-    );
-  }
-  if (order.payStatus === "paid") {
-    if (order.fulfillStatus === "failed") {
-      return <Badge variant="destructive">已付款·同步待重试</Badge>;
-    }
-    return <Badge variant="secondary">已付款·正在入账</Badge>;
-  }
-  return <Badge variant="outline">待支付</Badge>;
-}
-
 export function OiOiTopUpDialog({
   open,
   onOpenChange,
+  subscription,
   currentBalanceUsd,
-  onBalanceUpdated,
+  onSubscriptionUpdated,
 }: OiOiTopUpDialogProps) {
+  const { t, i18n } = useTranslation();
+  const uiLang = resolveUiLang(i18n.language);
+  const dateLocale = uiLang === "en" ? "en-US" : "zh-CN";
+
   const [tab, setTab] = useState<"plans" | "orders">("plans");
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [plansData, setPlansData] = useState<OiOiCodexPlansView | null>(null);
@@ -111,6 +117,47 @@ export function OiOiTopUpDialog({
 
   const notifiedOrdersRef = useRef<Set<string>>(new Set());
 
+  const renderOrderBadge = useCallback(
+    (order: {
+      payStatus: string;
+      fulfillStatus: string;
+      planType?: string;
+    }) => {
+      if (order.fulfillStatus === "fulfilled") {
+        return (
+          <Badge
+            variant="outline"
+            className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          >
+            {order.planType === "subscription"
+              ? t("oioiAccount.subOrderStatusFulfilled")
+              : t("oioiAccount.subOrderStatusLegacyFulfilled")}
+          </Badge>
+        );
+      }
+      if (order.payStatus === "paid") {
+        if (order.fulfillStatus === "failed") {
+          return (
+            <Badge variant="destructive">
+              {t("oioiAccount.subOrderStatusPaidFailed")}
+            </Badge>
+          );
+        }
+        return (
+          <Badge variant="secondary">
+            {t("oioiAccount.subOrderStatusPaidBinding")}
+          </Badge>
+        );
+      }
+      return (
+        <Badge variant="outline">
+          {t("oioiAccount.subOrderStatusPending")}
+        </Badge>
+      );
+    },
+    [t],
+  );
+
   const loadPlans = useCallback(async () => {
     setLoadingPlans(true);
     setPlansError(null);
@@ -118,11 +165,11 @@ export function OiOiTopUpDialog({
       const res = await oioiAccountApi.listPlans();
       setPlansData(res);
     } catch (err) {
-      setPlansError(errMsg(err, "加载额度包列表失败"));
+      setPlansError(errMsg(err, t("oioiAccount.subLoadPlansFailed")));
     } finally {
       setLoadingPlans(false);
     }
-  }, []);
+  }, [t]);
 
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
@@ -130,7 +177,7 @@ export function OiOiTopUpDialog({
       const list = await oioiAccountApi.listOrders();
       setOrders(list);
     } catch {
-      // 列表读取失败时不阻断购买主视图
+      // ignore background order list errors
     } finally {
       setLoadingOrders(false);
     }
@@ -152,7 +199,15 @@ export function OiOiTopUpDialog({
         orderNo: updated.orderNo,
         paymentUrl: sourcePaymentUrl ?? prev?.paymentUrl,
         planName: updated.planName || prev?.planName || "",
-        quotaUsd: updated.quotaUsd || prev?.quotaUsd || 0,
+        planType: updated.planType || prev?.planType || "subscription",
+        quotaUsd: updated.quotaUsd ?? prev?.quotaUsd ?? 0,
+        unlimitedQuota: updated.unlimitedQuota ?? prev?.unlimitedQuota,
+        durationUnit: updated.durationUnit || prev?.durationUnit,
+        durationValue: updated.durationValue ?? prev?.durationValue,
+        customSeconds: updated.customSeconds ?? prev?.customSeconds,
+        quotaResetPeriod: updated.quotaResetPeriod || prev?.quotaResetPeriod,
+        upgradeGroup: updated.upgradeGroup || prev?.upgradeGroup,
+        subscriptionEndAt: updated.subscriptionEndAt ?? prev?.subscriptionEndAt,
         amount: updated.amount || prev?.amount || "0.00",
         payStatus: updated.payStatus,
         fulfillStatus: updated.fulfillStatus,
@@ -171,16 +226,15 @@ export function OiOiTopUpDialog({
         if (!notifiedOrdersRef.current.has(updated.orderNo)) {
           notifiedOrdersRef.current.add(updated.orderNo);
           toast.success(
-            `购买成功！$${updated.quotaUsd.toFixed(2)} 已自动充值到 OiOi Codex 账户`,
+            t("oioiAccount.subActivatedToast", { plan: updated.planName }),
           );
-          onBalanceUpdated(updated.balance);
+          onSubscriptionUpdated(updated.subscription, updated.balance);
         }
       }
     },
-    [onBalanceUpdated],
+    [onSubscriptionUpdated, t],
   );
 
-  // 自动每 2 秒轮询待完成订单，最多 5 分钟
   useEffect(() => {
     if (!open || !activeOrder || activeOrder.fulfillStatus === "fulfilled") {
       setPolling(false);
@@ -212,7 +266,7 @@ export function OiOiTopUpDialog({
           }
         })
         .catch(() => {
-          // 轮询遇到网络闪断继续下一轮
+          // continue polling on transient errors
         });
     }, POLL_INTERVAL_MS);
 
@@ -235,16 +289,23 @@ export function OiOiTopUpDialog({
         orderNo: created.orderNo,
         paymentUrl: created.paymentUrl,
         planName: created.planName || plan.name,
-        quotaUsd: created.quotaUsd || plan.quotaUsd,
+        planType: created.planType || plan.planType || "subscription",
+        quotaUsd: created.quotaUsd ?? plan.quotaUsd,
+        unlimitedQuota: created.unlimitedQuota ?? plan.unlimitedQuota,
+        durationUnit: created.durationUnit || plan.durationUnit,
+        durationValue: created.durationValue ?? plan.durationValue,
+        customSeconds: created.customSeconds ?? plan.customSeconds,
+        quotaResetPeriod: created.quotaResetPeriod || plan.quotaResetPeriod,
+        upgradeGroup: created.upgradeGroup || plan.upgradeGroup,
         amount: created.amount || plan.amount,
         payStatus: created.payStatus,
         fulfillStatus: created.fulfillStatus,
       });
       setPollExpired(false);
-      toast.success("已打开浏览器收银台，完成支付后此处会自动到账");
+      toast.success(t("oioiAccount.subCreatedPayToast"));
       void loadOrders();
     } catch (err) {
-      toast.error(errMsg(err, "发起购买失败"));
+      toast.error(errMsg(err, t("oioiAccount.subCreateOrderFailed")));
     } finally {
       setCreatingPlanId(null);
     }
@@ -260,26 +321,30 @@ export function OiOiTopUpDialog({
         );
         if (res.fulfillStatus === "fulfilled") {
           toast.success(
-            `订单 ${res.orderNo} 已到账 $${res.quotaUsd.toFixed(2)}`,
+            t("oioiAccount.subOrderActivatedToast", { orderNo: res.orderNo }),
           );
-          onBalanceUpdated(res.balance);
+          onSubscriptionUpdated(res.subscription, res.balance);
         } else if (res.payStatus === "paid") {
-          toast.error(res.fulfillError || "已付款，正在等待模型站确认入账");
+          toast.error(
+            res.fulfillError || t("oioiAccount.subOrderStatusPaidBinding"),
+          );
         } else {
-          toast.error("订单尚未完成付款，请先在浏览器完成支付");
+          toast.error(t("oioiAccount.subOrderStatusPending"));
         }
       } else {
         applyOrderUpdate(res);
         if (res.fulfillStatus !== "fulfilled") {
           if (res.payStatus === "paid") {
-            toast.error(res.fulfillError || "付款已确认，正在重试同步额度...");
+            toast.error(
+              res.fulfillError || t("oioiAccount.subActiveOrderTitlePaid"),
+            );
           } else {
-            toast.error("暂未收到支付回调，如已完成付款请稍候 1~2 秒");
+            toast.error(t("oioiAccount.subActiveOrderTitlePending"));
           }
         }
       }
     } catch (err) {
-      toast.error(errMsg(err, "检查订单状态失败"));
+      toast.error(errMsg(err, t("oioiAccount.statusRefreshFailed")));
     } finally {
       setCheckingOrderNo(null);
     }
@@ -290,8 +355,47 @@ export function OiOiTopUpDialog({
     try {
       await oioiAccountApi.openPaymentUrl(activeOrder.paymentUrl);
     } catch (err) {
-      toast.error(errMsg(err, "打开支付页面失败"));
+      toast.error(errMsg(err, t("oioiAccount.subCreateOrderFailed")));
     }
+  };
+
+  const activeDescEnd = formatUnixDate(
+    subscription?.primaryEndTime,
+    uiLang,
+    false,
+  );
+  const headerSubtitle = subscription?.hasActive
+    ? t("oioiAccount.subDialogDescActive", {
+        plan:
+          subscription.primaryPlanTitle ||
+          t("oioiAccount.activeSubscriptionFallback"),
+        endDate: activeDescEnd || "-",
+      })
+    : typeof currentBalanceUsd === "number" && currentBalanceUsd > 0
+      ? `${t("oioiAccount.subDialogDescDefault")} · ${t("oioiAccount.walletBalanceHint", { value: formatShortQuotaUsd(currentBalanceUsd) })}`
+      : t("oioiAccount.subDialogDescDefault");
+
+  const formatSpecText = (item: {
+    planType?: string;
+    durationUnit?: string;
+    durationValue?: number;
+    customSeconds?: number;
+    unlimitedQuota?: boolean;
+    quotaUsd?: number;
+  }) => {
+    const quotaText = item.unlimitedQuota
+      ? t("oioiAccount.unlimitedQuota")
+      : formatShortQuotaUsd(item.quotaUsd);
+    if (item.planType === "subscription") {
+      const durationText = formatSubscriptionDuration(
+        item.durationUnit,
+        item.durationValue,
+        item.customSeconds,
+        uiLang,
+      );
+      return `${durationText} · ${quotaText}`;
+    }
+    return quotaText;
   };
 
   return (
@@ -301,14 +405,11 @@ export function OiOiTopUpDialog({
           <div className="flex items-center justify-between gap-3">
             <div>
               <DialogTitle className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" />
-                <span>购买 OiOi-Codex 美元额度</span>
+                <Crown className="h-4 w-4 text-amber-500" />
+                <span>{t("oioiAccount.subDialogTitle")}</span>
               </DialogTitle>
               <DialogDescription className="mt-1">
-                按量计费 · 永不过期 · 到账后自动同步至本机 Codex CLI
-                {typeof currentBalanceUsd === "number"
-                  ? ` · 当前可用 $${currentBalanceUsd.toFixed(currentBalanceUsd >= 1 ? 2 : 4)}`
-                  : ""}
+                {headerSubtitle}
               </DialogDescription>
             </div>
             <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border bg-subtle/50 p-0.5">
@@ -321,8 +422,8 @@ export function OiOiTopUpDialog({
                 }`}
                 onClick={() => setTab("plans")}
               >
-                <ShoppingBag className="me-1 inline h-3.5 w-3.5" />
-                额度包
+                <Crown className="me-1 inline h-3.5 w-3.5" />
+                {t("oioiAccount.subTabPlans")}
               </button>
               <button
                 type="button"
@@ -337,7 +438,7 @@ export function OiOiTopUpDialog({
                 }}
               >
                 <History className="me-1 inline h-3.5 w-3.5" />
-                充值记录
+                {t("oioiAccount.subTabOrders")}
               </button>
             </div>
           </div>
@@ -361,34 +462,42 @@ export function OiOiTopUpDialog({
                       )}
                       <h3 className="text-base font-semibold text-fg-1">
                         {activeOrder.fulfillStatus === "fulfilled"
-                          ? "支付成功，美元额度已到账"
+                          ? t("oioiAccount.subActiveOrderTitleDone")
                           : activeOrder.payStatus === "paid"
-                            ? "付款已确认，正在同步额度..."
-                            : "请在系统浏览器中完成支付"}
+                            ? t("oioiAccount.subActiveOrderTitlePaid")
+                            : t("oioiAccount.subActiveOrderTitlePending")}
                       </h3>
                     </div>
                     <p className="mt-1 font-mono text-xs text-fg-2">
-                      订单号：{activeOrder.orderNo}
+                      {t("oioiAccount.subOrderNo", {
+                        orderNo: activeOrder.orderNo,
+                      })}
                     </p>
                   </div>
-                  {orderBadge(activeOrder)}
+                  {renderOrderBadge(activeOrder)}
                 </div>
 
                 <div className="mt-4 grid grid-cols-3 gap-3 rounded-lg border border-border bg-surface p-3 text-center">
                   <div>
-                    <div className="text-[11px] text-fg-2">选购套餐</div>
+                    <div className="text-[11px] text-fg-2">
+                      {t("oioiAccount.subFieldPlan")}
+                    </div>
                     <div className="mt-0.5 text-sm font-medium text-fg-1">
                       {activeOrder.planName}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-fg-2">美元额度</div>
+                    <div className="text-[11px] text-fg-2">
+                      {t("oioiAccount.subFieldSpec")}
+                    </div>
                     <div className="mt-0.5 text-sm font-semibold text-primary">
-                      ${activeOrder.quotaUsd.toFixed(2)}
+                      {formatSpecText(activeOrder)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-fg-2">实付金额</div>
+                    <div className="text-[11px] text-fg-2">
+                      {t("oioiAccount.subFieldAmount")}
+                    </div>
                     <div className="mt-0.5 text-sm font-semibold text-fg-1">
                       ¥{activeOrder.amount}
                     </div>
@@ -403,23 +512,26 @@ export function OiOiTopUpDialog({
                       ) : null}
                       <span>
                         {polling
-                          ? "正在每 2 秒自动检查支付与入账结果..."
+                          ? t("oioiAccount.subPollingText")
                           : pollExpired
-                            ? "自动等待已超时，如果您已在浏览器完成支付，请点击下方「我已支付，立即检查」。"
-                            : "点击下方按钮可立即确认最新入账状态。"}
+                            ? t("oioiAccount.subPollTimeoutText")
+                            : t("oioiAccount.subCheckNowText")}
                       </span>
                     </div>
                     {activeOrder.fulfillError ? (
                       <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                        同步提示：{activeOrder.fulfillError}
-                        （系统已保留单次充值凭证，可安全重试，绝不重复扣款）
+                        {activeOrder.fulfillError}（
+                        {t("oioiAccount.subIdempotentTip")}）
                       </div>
                     ) : null}
                   </div>
                 ) : (
                   <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                    额度已实时写入您的托管账户，无需重启终端，Codex CLI
-                    可立即使用。
+                    {t("oioiAccount.subDoneBanner")}
+                    {activeOrder.subscriptionEndAt &&
+                    activeOrder.subscriptionEndAt > 0
+                      ? ` (${t("oioiAccount.expiresAtPrefix")}${formatUnixDate(activeOrder.subscriptionEndAt, uiLang, true)})`
+                      : ""}
                   </div>
                 )}
 
@@ -433,7 +545,7 @@ export function OiOiTopUpDialog({
                       onClick={() => void handleReopenPaymentUrl()}
                     >
                       <ExternalLink className="me-1.5 h-3.5 w-3.5" />
-                      重新打开支付页
+                      {t("oioiAccount.subReopenPay")}
                     </Button>
                   ) : null}
                   {activeOrder.fulfillStatus !== "fulfilled" ? (
@@ -453,8 +565,8 @@ export function OiOiTopUpDialog({
                         }`}
                       />
                       {activeOrder.payStatus === "paid"
-                        ? "立即重试同步"
-                        : "我已支付，立即检查"}
+                        ? t("oioiAccount.subRetryBind")
+                        : t("oioiAccount.subCheckPaid")}
                     </Button>
                   ) : null}
                   <Button
@@ -466,14 +578,14 @@ export function OiOiTopUpDialog({
                       setPolling(false);
                     }}
                   >
-                    返回套餐列表
+                    {t("oioiAccount.subBackToPlans")}
                   </Button>
                 </div>
               </div>
             ) : loadingPlans && !plansData ? (
               <div className="flex items-center justify-center py-12 text-sm text-fg-2">
                 <RefreshCw className="me-2 h-4 w-4 animate-spin" />
-                正在加载可用额度包...
+                {t("oioiAccount.subLoadingPlans")}
               </div>
             ) : plansError ? (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive">
@@ -485,7 +597,7 @@ export function OiOiTopUpDialog({
                   className="ms-3"
                   onClick={() => void loadPlans()}
                 >
-                  重试
+                  {t("oioiAccount.subRetryBtn")}
                 </Button>
               </div>
             ) : (
@@ -493,13 +605,13 @@ export function OiOiTopUpDialog({
                 {plansData && !plansData.paymentAvailable ? (
                   <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
                     {plansData.paymentUnavailableReason ||
-                      "当前站点暂未开通在线购买"}
+                      t("oioiAccount.subPayUnavailable")}
                   </div>
                 ) : null}
 
                 {!plansData || plansData.items.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-fg-2">
-                    管理员尚未上架 Codex 额度包套餐，请稍后再试。
+                    {t("oioiAccount.subEmptyPlans")}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -509,6 +621,21 @@ export function OiOiTopUpDialog({
                         busy ||
                         creatingPlanId !== null ||
                         !plansData.paymentAvailable;
+                      const durationLabel = formatSubscriptionDuration(
+                        plan.durationUnit,
+                        plan.durationValue,
+                        plan.customSeconds,
+                        uiLang,
+                      );
+                      const resetLabel = formatQuotaResetPeriod(
+                        plan.quotaResetPeriod,
+                        plan.quotaResetCustomSeconds,
+                        uiLang,
+                      );
+                      const quotaLabel = plan.unlimitedQuota
+                        ? t("oioiAccount.unlimitedQuota")
+                        : formatShortQuotaUsd(plan.quotaUsd);
+
                       return (
                         <div
                           key={plan.id}
@@ -528,16 +655,60 @@ export function OiOiTopUpDialog({
                                 </Badge>
                               ) : null}
                             </div>
-                            <div className="mt-2 flex items-baseline justify-between">
+
+                            <div className="mt-2 flex items-baseline gap-1.5">
                               <span className="font-mono text-2xl font-bold tracking-tight text-fg-1">
-                                ${plan.quotaUsd.toFixed(2)}
-                              </span>
-                              <span className="font-mono text-sm font-semibold text-fg-1">
                                 ¥{plan.amount}
                               </span>
+                              <span className="text-xs text-fg-2">
+                                / {durationLabel}
+                              </span>
                             </div>
+
+                            <ul className="mt-3 space-y-1.5 text-xs text-fg-2">
+                              <li className="flex items-center gap-1.5">
+                                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                <span>
+                                  {t("oioiAccount.subCycleQuotaLabel", {
+                                    value: quotaLabel,
+                                  })}
+                                  {" · "}
+                                  {resetLabel}
+                                </span>
+                              </li>
+                              {plan.upgradeGroup ? (
+                                <li className="flex items-center gap-1.5">
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                  <span>
+                                    {t("oioiAccount.subGroupUpgradeLabel", {
+                                      group: plan.upgradeGroup,
+                                    })}
+                                  </span>
+                                </li>
+                              ) : null}
+                              <li className="flex items-center gap-1.5">
+                                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                <span>
+                                  {plan.allowWalletOverflow === false
+                                    ? t("oioiAccount.subStrictSubOnlyLabel")
+                                    : t("oioiAccount.subAllowOverflowLabel")}
+                                </span>
+                              </li>
+                              {plan.maxPurchasePerUser &&
+                              plan.maxPurchasePerUser > 0 ? (
+                                <li className="flex items-center gap-1.5">
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                                  <span>
+                                    {t("oioiAccount.subPurchaseLimitLabel", {
+                                      count: plan.maxPurchasePerUser,
+                                    })}
+                                  </span>
+                                </li>
+                              ) : null}
+                            </ul>
+
                             {plan.description ? (
-                              <p className="mt-2 text-xs leading-relaxed text-fg-2">
+                              <p className="mt-2.5 border-t border-black/[0.06] pt-2 text-xs leading-relaxed text-fg-2 dark:border-white/[0.08]">
                                 {plan.description}
                               </p>
                             ) : null}
@@ -553,10 +724,12 @@ export function OiOiTopUpDialog({
                             {busy ? (
                               <>
                                 <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
-                                创建订单中...
+                                {t("oioiAccount.subCreatingOrder")}
                               </>
                             ) : (
-                              `购买 ¥${plan.amount}`
+                              t("oioiAccount.subBuyButton", {
+                                amount: plan.amount,
+                              })
                             )}
                           </Button>
                         </div>
@@ -569,11 +742,11 @@ export function OiOiTopUpDialog({
           ) : loadingOrders && orders.length === 0 ? (
             <div className="flex items-center justify-center py-12 text-sm text-fg-2">
               <RefreshCw className="me-2 h-4 w-4 animate-spin" />
-              正在加载充值记录...
+              {t("oioiAccount.subLoadingOrders")}
             </div>
           ) : orders.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-fg-2">
-              暂无购买记录
+              {t("oioiAccount.subEmptyOrders")}
             </div>
           ) : (
             <div className="space-y-2">
@@ -588,13 +761,16 @@ export function OiOiTopUpDialog({
                         {ord.planName}
                       </span>
                       <span className="text-xs font-semibold text-primary">
-                        +${ord.quotaUsd.toFixed(2)}
+                        {formatSpecText(ord)}
                       </span>
                       <span className="text-xs text-fg-2">¥{ord.amount}</span>
-                      {orderBadge(ord)}
+                      {renderOrderBadge(ord)}
                     </div>
                     <div className="mt-1 truncate font-mono text-[11px] text-fg-2">
-                      {ord.orderNo} · {formatDate(ord.createdAt)}
+                      {ord.orderNo} · {formatDate(ord.createdAt, dateLocale)}
+                      {ord.subscriptionEndAt && ord.subscriptionEndAt > 0
+                        ? ` · ${t("oioiAccount.expiresAtPrefix")}${formatUnixDate(ord.subscriptionEndAt, uiLang, true)}`
+                        : ""}
                     </div>
                   </div>
                   {ord.fulfillStatus !== "fulfilled" ? (
@@ -612,7 +788,7 @@ export function OiOiTopUpDialog({
                           checkingOrderNo === ord.orderNo ? "animate-spin" : ""
                         }`}
                       />
-                      检查状态
+                      {t("oioiAccount.subCheckNowBtn")}
                     </Button>
                   ) : null}
                 </div>
@@ -623,7 +799,7 @@ export function OiOiTopUpDialog({
 
         <DialogFooter className="border-t border-border">
           <span className="me-auto text-[11px] text-fg-2">
-            提示：Codex 美元额度与画布积分相互独立，按实际调用 Token 扣费
+            {t("oioiAccount.subFooterNote")}
           </span>
           <Button
             type="button"
@@ -631,7 +807,7 @@ export function OiOiTopUpDialog({
             size="sm"
             onClick={() => onOpenChange(false)}
           >
-            关闭
+            {t("oioiAccount.subClose")}
           </Button>
         </DialogFooter>
       </DialogContent>

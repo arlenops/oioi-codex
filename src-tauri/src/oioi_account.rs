@@ -99,6 +99,90 @@ pub struct OiOiBalanceSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OiOiActiveSubscriptionItem {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub plan_id: i64,
+    #[serde(default)]
+    pub plan_title: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub unlimited_quota: bool,
+    #[serde(default)]
+    pub amount_total_units: i64,
+    #[serde(default)]
+    pub amount_used_units: i64,
+    #[serde(default)]
+    pub amount_remain_units: i64,
+    #[serde(default)]
+    pub total_usd: f64,
+    #[serde(default)]
+    pub used_usd: f64,
+    #[serde(default)]
+    pub remaining_usd: f64,
+    #[serde(default)]
+    pub start_time: i64,
+    #[serde(default)]
+    pub end_time: i64,
+    #[serde(default)]
+    pub last_reset_time: i64,
+    #[serde(default)]
+    pub next_reset_time: i64,
+    #[serde(default)]
+    pub duration_unit: String,
+    #[serde(default)]
+    pub duration_value: i64,
+    #[serde(default)]
+    pub quota_reset_period: String,
+    #[serde(default)]
+    pub upgrade_group: String,
+    #[serde(default)]
+    pub allow_wallet_overflow: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiSubscriptionSummary {
+    #[serde(default)]
+    pub has_active: bool,
+    #[serde(default)]
+    pub active_count: usize,
+    #[serde(default)]
+    pub unavailable: bool,
+    #[serde(default)]
+    pub error: String,
+    #[serde(default)]
+    pub billing_preference: String,
+    #[serde(default)]
+    pub unlimited_quota: bool,
+    #[serde(default)]
+    pub total_usd: f64,
+    #[serde(default)]
+    pub used_usd: f64,
+    #[serde(default)]
+    pub remaining_usd: f64,
+    #[serde(default)]
+    pub total_quota_units: i64,
+    #[serde(default)]
+    pub used_quota_units: i64,
+    #[serde(default)]
+    pub remain_quota_units: i64,
+    #[serde(default)]
+    pub quota_per_unit: i64,
+    #[serde(default)]
+    pub primary_plan_title: String,
+    #[serde(default)]
+    pub primary_end_time: i64,
+    #[serde(default)]
+    pub next_reset_time: i64,
+    #[serde(default)]
+    pub active_subscriptions: Vec<OiOiActiveSubscriptionItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OiOiGroupOption {
     pub id: String,
     pub label: String,
@@ -124,6 +208,8 @@ struct OiOiBootstrapResponse {
     user: OiOiUserSummary,
     account: OiOiAccountSummary,
     balance: OiOiBalanceSummary,
+    #[serde(default)]
+    subscription: Option<OiOiSubscriptionSummary>,
     groups: Vec<OiOiGroupOption>,
     provider: OiOiBootstrapProviderPayload,
 }
@@ -133,6 +219,8 @@ struct OiOiBootstrapResponse {
 struct OiOiStatusResponse {
     account: OiOiAccountSummary,
     balance: OiOiBalanceSummary,
+    #[serde(default)]
+    subscription: Option<OiOiSubscriptionSummary>,
     groups: Vec<OiOiGroupOption>,
 }
 
@@ -155,7 +243,9 @@ pub struct OiOiCodexPlan {
     pub description: String,
     #[serde(default)]
     pub plan_type: String,
+    #[serde(default)]
     pub quota_cents: i64,
+    #[serde(default)]
     pub quota_usd: f64,
     pub amount_fen: i64,
     pub amount: String,
@@ -165,6 +255,30 @@ pub struct OiOiCodexPlan {
     pub sort_order: i64,
     #[serde(default)]
     pub enabled: bool,
+    #[serde(default)]
+    pub newapi_plan_id: i64,
+    #[serde(default)]
+    pub unlimited_quota: bool,
+    #[serde(default)]
+    pub total_quota_units: i64,
+    #[serde(default)]
+    pub duration_unit: String,
+    #[serde(default)]
+    pub duration_value: i64,
+    #[serde(default)]
+    pub custom_seconds: i64,
+    #[serde(default)]
+    pub quota_reset_period: String,
+    #[serde(default)]
+    pub quota_reset_custom_seconds: i64,
+    #[serde(default)]
+    pub upgrade_group: String,
+    #[serde(default)]
+    pub downgrade_group: String,
+    #[serde(default)]
+    pub allow_wallet_overflow: bool,
+    #[serde(default)]
+    pub max_purchase_per_user: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -199,9 +313,27 @@ pub struct OiOiCodexOrderView {
     #[serde(default)]
     pub quota_units: i64,
     #[serde(default)]
+    pub unlimited_quota: bool,
+    #[serde(default)]
     pub amount_fen: i64,
     #[serde(default)]
     pub amount: String,
+    #[serde(default)]
+    pub newapi_plan_id: i64,
+    #[serde(default)]
+    pub newapi_subscription_id: i64,
+    #[serde(default)]
+    pub duration_unit: String,
+    #[serde(default)]
+    pub duration_value: i64,
+    #[serde(default)]
+    pub custom_seconds: i64,
+    #[serde(default)]
+    pub quota_reset_period: String,
+    #[serde(default)]
+    pub upgrade_group: String,
+    #[serde(default)]
+    pub subscription_end_at: i64,
     #[serde(default)]
     pub provider: String,
     #[serde(default)]
@@ -220,6 +352,8 @@ pub struct OiOiCodexOrderView {
     pub created_at: String,
     #[serde(default)]
     pub balance: Option<OiOiBalanceSummary>,
+    #[serde(default)]
+    pub subscription: Option<OiOiSubscriptionSummary>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -238,9 +372,23 @@ pub struct OiOiCreateOrderView {
     #[serde(default)]
     pub plan_type: String,
     #[serde(default)]
+    pub newapi_plan_id: i64,
+    #[serde(default)]
     pub quota_cents: i64,
     #[serde(default)]
     pub quota_usd: f64,
+    #[serde(default)]
+    pub unlimited_quota: bool,
+    #[serde(default)]
+    pub duration_unit: String,
+    #[serde(default)]
+    pub duration_value: i64,
+    #[serde(default)]
+    pub custom_seconds: i64,
+    #[serde(default)]
+    pub quota_reset_period: String,
+    #[serde(default)]
+    pub upgrade_group: String,
     #[serde(default)]
     pub amount_fen: i64,
     #[serde(default)]
@@ -262,6 +410,8 @@ struct OiOiGetOrderResponse {
     order: OiOiCodexOrderView,
     #[serde(default)]
     balance: Option<OiOiBalanceSummary>,
+    #[serde(default)]
+    subscription: Option<OiOiSubscriptionSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -319,6 +469,10 @@ pub struct OiOiConnectivityCheckView {
     pub newapi_gateway: OiOiConnectivityProbe,
     pub model_count: usize,
     pub remaining_usd: Option<f64>,
+    #[serde(default)]
+    pub has_active_subscription: Option<bool>,
+    #[serde(default)]
+    pub subscription_summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -344,6 +498,7 @@ pub struct OiOiBootstrapView {
     pub user: OiOiUserSummary,
     pub account: OiOiAccountSummary,
     pub balance: OiOiBalanceSummary,
+    pub subscription: Option<OiOiSubscriptionSummary>,
     pub groups: Vec<OiOiGroupOption>,
     pub base_url: String,
     pub site_url: String,
@@ -360,6 +515,7 @@ pub struct OiOiStatusView {
     pub origin: String,
     pub account: OiOiAccountSummary,
     pub balance: OiOiBalanceSummary,
+    pub subscription: Option<OiOiSubscriptionSummary>,
     pub groups: Vec<OiOiGroupOption>,
 }
 
@@ -1306,6 +1462,7 @@ pub async fn bootstrap_and_sync(
         user: payload.user,
         account: payload.account,
         balance: payload.balance,
+        subscription: payload.subscription,
         groups: payload.groups,
         base_url,
         site_url,
@@ -1325,7 +1482,7 @@ pub async fn fetch_status() -> Result<OiOiStatusView, String> {
         .bearer_auth(&session.access_token)
         .send()
         .await
-        .map_err(|e| format!("刷新 OiOi 账户额度失败: {e}"))?;
+        .map_err(|e| format!("刷新 OiOi 订阅与账户状态失败: {e}"))?;
 
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         delete_session_from_disk();
@@ -1336,6 +1493,7 @@ pub async fn fetch_status() -> Result<OiOiStatusView, String> {
         origin: session.origin,
         account: payload.account,
         balance: payload.balance,
+        subscription: payload.subscription,
         groups: payload.groups,
     })
 }
@@ -1533,7 +1691,7 @@ pub async fn list_plans() -> Result<OiOiCodexPlansView, String> {
         .bearer_auth(&session.access_token)
         .send()
         .await
-        .map_err(|e| format!("获取 Codex 额度包列表失败: {e}"))?;
+        .map_err(|e| format!("获取 Codex 订阅套餐列表失败: {e}"))?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         delete_session_from_disk();
         return Err("OiOi 登录已失效，请重新登录".to_string());
@@ -1543,7 +1701,7 @@ pub async fn list_plans() -> Result<OiOiCodexPlansView, String> {
 
 pub async fn create_order(app: &AppHandle, plan_id: u64) -> Result<OiOiCreateOrderView, String> {
     if plan_id == 0 {
-        return Err("请选择有效的额度包".to_string());
+        return Err("请选择有效的订阅套餐".to_string());
     }
     let (client, session) = get_authed_session().await?;
     let url = format!("{}/api/codex/orders", session.origin);
@@ -1553,7 +1711,7 @@ pub async fn create_order(app: &AppHandle, plan_id: u64) -> Result<OiOiCreateOrd
         .json(&json!({ "planId": plan_id }))
         .send()
         .await
-        .map_err(|e| format!("创建充值订单失败: {e}"))?;
+        .map_err(|e| format!("创建订阅订单失败: {e}"))?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         delete_session_from_disk();
         return Err("OiOi 登录已失效，请重新登录".to_string());
@@ -1586,6 +1744,7 @@ pub async fn get_order(order_no: String) -> Result<OiOiCodexOrderView, String> {
     }
     let mut data: OiOiGetOrderResponse = parse_oioi_response(resp).await?;
     data.order.balance = data.balance;
+    data.order.subscription = data.subscription;
     Ok(data.order)
 }
 
@@ -1597,7 +1756,7 @@ pub async fn list_orders() -> Result<Vec<OiOiCodexOrderView>, String> {
         .bearer_auth(&session.access_token)
         .send()
         .await
-        .map_err(|e| format!("读取充值记录失败: {e}"))?;
+        .map_err(|e| format!("读取订阅记录失败: {e}"))?;
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         delete_session_from_disk();
         return Err("OiOi 登录已失效，请重新登录".to_string());
@@ -1793,6 +1952,58 @@ fn read_codex_gateway_target_blocking(state: &AppState) -> (Option<String>, Opti
     (base_url, api_key)
 }
 
+fn build_status_connectivity_detail(
+    status_payload: &OiOiStatusResponse,
+) -> (String, Option<bool>, Option<String>) {
+    if let Some(sub) = status_payload
+        .subscription
+        .as_ref()
+        .filter(|s| s.has_active)
+    {
+        let title = if sub.primary_plan_title.trim().is_empty() {
+            "有效订阅套餐"
+        } else {
+            sub.primary_plan_title.trim()
+        };
+        let sub_summary = if sub.unlimited_quota {
+            format!("订阅「{title}」生效中（不限额度）")
+        } else {
+            format!(
+                "订阅「{title}」生效中（当前周期剩余 ${:.2}）",
+                sub.remaining_usd
+            )
+        };
+        let detail = format!("已连接 OiOi 生态服务，{sub_summary}");
+        return (detail, Some(true), Some(sub_summary));
+    }
+    if status_payload
+        .subscription
+        .as_ref()
+        .is_some_and(|s| s.unavailable)
+    {
+        return (
+            "已连接 OiOi 生态服务，但暂时无法读取订阅状态（请稍后刷新）".to_string(),
+            None,
+            None,
+        );
+    }
+    if status_payload.balance.remaining_usd > 0.0 {
+        return (
+            format!(
+                "已连接 OiOi 生态服务，暂未开通订阅（钱包余量 ${:.2}）",
+                status_payload.balance.remaining_usd
+            ),
+            Some(false),
+            None,
+        );
+    }
+    (
+        "已连接 OiOi 生态服务，托管账号状态正常（当前暂无有效订阅）".to_string(),
+        Some(false),
+        None,
+    )
+}
+
 pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheckView, String> {
     let client = build_http_client_with_timeouts(15, 8)?;
 
@@ -1803,6 +2014,8 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
     };
 
     let mut remaining_usd = None;
+    let mut has_active_subscription = None;
+    let mut subscription_summary = None;
     let oioi_service = if let Some(sess) = session_opt {
         let target = format!("{}/api/codex/status", sess.origin);
         let started = tokio::time::Instant::now();
@@ -1820,15 +2033,16 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                         parse_oioi_response::<OiOiStatusResponse>(resp).await
                     {
                         remaining_usd = Some(status_payload.balance.remaining_usd);
+                        let (detail, has_sub, sub_text) =
+                            build_status_connectivity_detail(&status_payload);
+                        has_active_subscription = has_sub;
+                        subscription_summary = sub_text;
                         OiOiConnectivityProbe {
                             ok: true,
                             status_code: Some(code),
                             latency_ms,
                             target,
-                            detail: format!(
-                                "已连接 OiOi 生态服务，托管账户状态正常（余额 ${:.2}）",
-                                status_payload.balance.remaining_usd
-                            ),
+                            detail,
                         }
                     } else {
                         OiOiConnectivityProbe {
@@ -1988,6 +2202,8 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
         newapi_gateway,
         model_count,
         remaining_usd,
+        has_active_subscription,
+        subscription_summary,
     })
 }
 
@@ -2665,5 +2881,173 @@ mod tests {
             "http://127.0.0.1:3001/v1"
         );
         assert!(validate_managed_endpoint_url("http://127.0.0.1:3001/v1", false).is_err());
+    }
+
+    #[test]
+    fn parses_subscription_status_plans_and_order_dtos_with_legacy_compat() {
+        let legacy_status_json = r#"{
+            "account": {
+                "currentGroup": "default",
+                "activeTokenId": 11,
+                "newapiUsername": "cdx_u7",
+                "status": "active"
+            },
+            "balance": {
+                "remainingUsd": 0.0,
+                "usedUsd": 0.0,
+                "totalUsd": 0.0,
+                "quotaUnits": 0,
+                "usedQuotaUnits": 0,
+                "quotaPerUnit": 500000
+            },
+            "groups": []
+        }"#;
+        let legacy_status: OiOiStatusResponse =
+            serde_json::from_str(legacy_status_json).expect("legacy status without subscription");
+        assert!(legacy_status.subscription.is_none());
+        let (_, has_sub, _) = build_status_connectivity_detail(&legacy_status);
+        assert_eq!(has_sub, Some(false));
+
+        let sub_status_json = r#"{
+            "account": {
+                "currentGroup": "vip",
+                "activeTokenId": 12,
+                "newapiUsername": "cdx_u7",
+                "status": "active"
+            },
+            "balance": {
+                "remainingUsd": 0.0,
+                "usedUsd": 0.0,
+                "totalUsd": 0.0,
+                "quotaUnits": 0,
+                "usedQuotaUnits": 0,
+                "quotaPerUnit": 500000
+            },
+            "subscription": {
+                "hasActive": true,
+                "activeCount": 1,
+                "billingPreference": "subscription_first",
+                "unlimitedQuota": false,
+                "totalUsd": 20.0,
+                "usedUsd": 2.5,
+                "remainingUsd": 17.5,
+                "totalQuotaUnits": 10000000,
+                "usedQuotaUnits": 1250000,
+                "remainQuotaUnits": 8750000,
+                "quotaPerUnit": 500000,
+                "primaryPlanTitle": "Pro 月卡",
+                "primaryEndTime": 1798768198,
+                "nextResetTime": 1796600000,
+                "activeSubscriptions": [{
+                    "id": 501,
+                    "planId": 1,
+                    "planTitle": "Pro 月卡",
+                    "status": "active",
+                    "unlimitedQuota": false,
+                    "amountTotalUnits": 10000000,
+                    "amountUsedUnits": 1250000,
+                    "amountRemainUnits": 8750000,
+                    "totalUsd": 20.0,
+                    "usedUsd": 2.5,
+                    "remainingUsd": 17.5,
+                    "startTime": 1796000000,
+                    "endTime": 1798768198,
+                    "nextResetTime": 1796600000,
+                    "durationUnit": "month",
+                    "durationValue": 1,
+                    "quotaResetPeriod": "weekly",
+                    "upgradeGroup": "vip",
+                    "allowWalletOverflow": true
+                }]
+            },
+            "groups": []
+        }"#;
+        let sub_status: OiOiStatusResponse =
+            serde_json::from_str(sub_status_json).expect("subscription status");
+        assert!(sub_status.subscription.as_ref().unwrap().has_active);
+        let (detail, has_sub2, summary_txt) = build_status_connectivity_detail(&sub_status);
+        assert_eq!(has_sub2, Some(true));
+        assert!(detail.contains("Pro 月卡") && summary_txt.unwrap().contains("$17.50"));
+
+        let plans_json = r#"{
+            "items": [{
+                "id": 3,
+                "code": "pro-monthly",
+                "name": "Pro 订阅月卡",
+                "description": "VIP 专线",
+                "planType": "subscription",
+                "quotaCents": 2000,
+                "quotaUsd": 20.0,
+                "amountFen": 9900,
+                "amount": "99.00",
+                "badge": "推荐",
+                "sortOrder": 10,
+                "enabled": true,
+                "newapiPlanId": 1,
+                "unlimitedQuota": false,
+                "totalQuotaUnits": 10000000,
+                "durationUnit": "month",
+                "durationValue": 1,
+                "quotaResetPeriod": "weekly",
+                "upgradeGroup": "vip",
+                "allowWalletOverflow": true,
+                "maxPurchasePerUser": 0
+            }],
+            "currency": "CNY",
+            "paymentAvailable": true,
+            "paymentUnavailableReason": ""
+        }"#;
+        let plans: OiOiCodexPlansView =
+            serde_json::from_str(plans_json).expect("subscription plans view");
+        assert_eq!(plans.items[0].plan_type, "subscription");
+        assert_eq!(plans.items[0].newapi_plan_id, 1);
+        assert_eq!(plans.items[0].quota_reset_period, "weekly");
+
+        let unavailable_status_json = r#"{
+            "account": {
+                "currentGroup": "default",
+                "activeTokenId": 11,
+                "newapiUsername": "cdx_u7",
+                "status": "active"
+            },
+            "balance": {
+                "remainingUsd": 0.0,
+                "usedUsd": 0.0,
+                "totalUsd": 0.0,
+                "quotaUnits": 0,
+                "usedQuotaUnits": 0,
+                "quotaPerUnit": 500000
+            },
+            "subscription": {
+                "hasActive": false,
+                "activeCount": 0,
+                "unavailable": true,
+                "error": "upstream timeout",
+                "billingPreference": "",
+                "unlimitedQuota": false,
+                "totalUsd": 0.0,
+                "usedUsd": 0.0,
+                "remainingUsd": 0.0,
+                "totalQuotaUnits": 0,
+                "usedQuotaUnits": 0,
+                "remainQuotaUnits": 0,
+                "quotaPerUnit": 500000,
+                "activeSubscriptions": []
+            },
+            "groups": []
+        }"#;
+        let unavailable_status: OiOiStatusResponse =
+            serde_json::from_str(unavailable_status_json).expect("unavailable subscription status");
+        assert!(
+            unavailable_status
+                .subscription
+                .as_ref()
+                .unwrap()
+                .unavailable
+        );
+        let (unavail_detail, unavail_has_sub, _) =
+            build_status_connectivity_detail(&unavailable_status);
+        assert_eq!(unavail_has_sub, None);
+        assert!(unavail_detail.contains("无法读取订阅状态"));
     }
 }

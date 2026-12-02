@@ -33,6 +33,49 @@ export interface OiOiBalanceSummary {
   quotaPerUnit: number;
 }
 
+export interface OiOiActiveSubscriptionItem {
+  id: number;
+  planId: number;
+  planTitle: string;
+  status: string;
+  unlimitedQuota: boolean;
+  amountTotalUnits: number;
+  amountUsedUnits: number;
+  amountRemainUnits: number;
+  totalUsd: number;
+  usedUsd: number;
+  remainingUsd: number;
+  startTime: number;
+  endTime: number;
+  lastResetTime: number;
+  nextResetTime: number;
+  durationUnit?: string;
+  durationValue?: number;
+  quotaResetPeriod?: string;
+  upgradeGroup?: string;
+  allowWalletOverflow: boolean;
+}
+
+export interface OiOiSubscriptionSummary {
+  hasActive: boolean;
+  activeCount: number;
+  unavailable?: boolean;
+  error?: string;
+  billingPreference: string;
+  unlimitedQuota: boolean;
+  totalUsd: number;
+  usedUsd: number;
+  remainingUsd: number;
+  totalQuotaUnits: number;
+  usedQuotaUnits: number;
+  remainQuotaUnits: number;
+  quotaPerUnit: number;
+  primaryPlanTitle?: string;
+  primaryEndTime?: number;
+  nextResetTime?: number;
+  activeSubscriptions: OiOiActiveSubscriptionItem[];
+}
+
 export interface OiOiGroupOption {
   id: string;
   label: string;
@@ -45,6 +88,7 @@ export interface OiOiBootstrapView {
   user: OiOiUserSummary;
   account: OiOiAccountSummary;
   balance: OiOiBalanceSummary;
+  subscription?: OiOiSubscriptionSummary | null;
   groups: OiOiGroupOption[];
   baseUrl: string;
   siteUrl: string;
@@ -59,6 +103,7 @@ export interface OiOiStatusView {
   origin: string;
   account: OiOiAccountSummary;
   balance: OiOiBalanceSummary;
+  subscription?: OiOiSubscriptionSummary | null;
   groups: OiOiGroupOption[];
 }
 
@@ -88,6 +133,18 @@ export interface OiOiCodexPlan {
   badge: string;
   sortOrder: number;
   enabled: boolean;
+  newapiPlanId: number;
+  unlimitedQuota: boolean;
+  totalQuotaUnits: number;
+  durationUnit?: string;
+  durationValue?: number;
+  customSeconds?: number;
+  quotaResetPeriod?: string;
+  quotaResetCustomSeconds?: number;
+  upgradeGroup?: string;
+  downgradeGroup?: string;
+  allowWalletOverflow?: boolean;
+  maxPurchasePerUser?: number;
 }
 
 export interface OiOiCodexPlansView {
@@ -106,8 +163,17 @@ export interface OiOiCodexOrderView {
   quotaCents: number;
   quotaUsd: number;
   quotaUnits: number;
+  unlimitedQuota?: boolean;
   amountFen: number;
   amount: string;
+  newapiPlanId?: number;
+  newapiSubscriptionId?: number;
+  durationUnit?: string;
+  durationValue?: number;
+  customSeconds?: number;
+  quotaResetPeriod?: string;
+  upgradeGroup?: string;
+  subscriptionEndAt?: number;
   provider: string;
   payStatus: string;
   providerTradeNo?: string | null;
@@ -117,6 +183,7 @@ export interface OiOiCodexOrderView {
   fulfilledAt?: string | null;
   createdAt: string;
   balance?: OiOiBalanceSummary | null;
+  subscription?: OiOiSubscriptionSummary | null;
 }
 
 export interface OiOiCreateOrderView {
@@ -128,8 +195,15 @@ export interface OiOiCreateOrderView {
   planCode: string;
   planName: string;
   planType: string;
+  newapiPlanId?: number;
   quotaCents: number;
   quotaUsd: number;
+  unlimitedQuota?: boolean;
+  durationUnit?: string;
+  durationValue?: number;
+  customSeconds?: number;
+  quotaResetPeriod?: string;
+  upgradeGroup?: string;
   amountFen: number;
   amount: string;
   createdAt: string;
@@ -187,6 +261,8 @@ export interface OiOiConnectivityCheckView {
   newapiGateway: OiOiConnectivityProbe;
   modelCount: number;
   remainingUsd?: number | null;
+  hasActiveSubscription?: boolean | null;
+  subscriptionSummary?: string | null;
 }
 
 export interface OiOiPricingVendor {
