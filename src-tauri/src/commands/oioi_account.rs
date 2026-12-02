@@ -2,8 +2,9 @@ use tauri::{AppHandle, State};
 
 use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
-    OiOiCreateOrderView, OiOiEnvironmentCheckView, OiOiModelPricingView, OiOiRotateKeyView,
-    OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
+    OiOiCreateOrderView, OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView,
+    OiOiPortalInboxView, OiOiPortalTicket, OiOiRotateKeyView, OiOiSessionView, OiOiStatusView,
+    OiOiSwitchGroupView,
 };
 use crate::store::AppState;
 
@@ -110,4 +111,22 @@ pub async fn oioi_account_list_model_pricing(
     state: State<'_, AppState>,
 ) -> Result<OiOiModelPricingView, String> {
     oioi_account::list_model_pricing(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_get_portal_inbox() -> Result<OiOiPortalInboxView, String> {
+    oioi_account::get_portal_inbox().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_create_ticket(
+    category: String,
+    content: String,
+) -> Result<OiOiPortalTicket, String> {
+    oioi_account::create_portal_ticket(category, content).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_mark_portal_inbox_read() -> Result<OiOiMarkInboxReadView, String> {
+    oioi_account::mark_portal_inbox_read().await
 }

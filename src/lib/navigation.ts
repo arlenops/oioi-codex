@@ -24,6 +24,7 @@ export type GlobalPage =
   | "plugins"
   | "prompts"
   | "sessions"
+  | "tickets"
   | "apps"
   | "update";
 
@@ -63,6 +64,7 @@ const GLOBAL_PAGES: GlobalPage[] = [
   "plugins",
   "prompts",
   "sessions",
+  "tickets",
   "apps",
   "update",
 ];

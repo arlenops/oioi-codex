@@ -104,6 +104,7 @@ import { RefreshAllQuotaButton } from "@/components/settings/auth/RefreshAllQuot
 import { checkToolUpdatesInBackground } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
+import type { OiOiPortalTicketCategory } from "@/lib/api/oioiAccount";
 import { SwitchModePanel } from "@/components/providers/mode/SwitchModePanel";
 import { proxyApi } from "@/lib/api/proxy";
 import type { AppMode, StartupAttachFailure } from "@/types/proxy";
@@ -162,6 +163,11 @@ const UpdatePage = lazy(() =>
 const ModelsPage = lazy(() =>
   import("@/components/models/ModelsPage").then((m) => ({
     default: m.ModelsPage,
+  })),
+);
+const TicketsPage = lazy(() =>
+  import("@/components/oioi/TicketsPage").then((m) => ({
+    default: m.TicketsPage,
   })),
 );
 const AuthCenterPanel = lazy(() =>
@@ -262,6 +268,10 @@ function App() {
     null,
   );
   const [oioiLoginRequestNonce, setOioiLoginRequestNonce] = useState(0);
+  const [unreadPortalCount, setUnreadPortalCount] = useState(0);
+  const [ticketInitialCategory, setTicketInitialCategory] =
+    useState<OiOiPortalTicketCategory>("agent");
+  const [ticketCategoryNonce, setTicketCategoryNonce] = useState(0);
   const [connectionStatusSlot, setConnectionStatusSlot] =
     useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1044,6 +1054,21 @@ function App() {
     openPage(page);
   };
 
+  const openTicketsPage = (category?: OiOiPortalTicketCategory) => {
+    if (category) {
+      setTicketInitialCategory(category);
+      setTicketCategoryNonce((n) => n + 1);
+    }
+    openPage("tickets");
+  };
+
+  const handleTicketsRequestLogin = () => {
+    selectApp("codex");
+    window.setTimeout(() => {
+      setOioiLoginRequestNonce((n) => n + 1);
+    }, 60);
+  };
+
   const openSettingsRef = useRef(openSettings);
   openSettingsRef.current = openSettings;
   const [usageAppFilter, setUsageAppFilter] = useState<AppTypeFilter>("all");
@@ -1710,6 +1735,8 @@ function App() {
               <OiOiAccountPanel
                 onProvidersMutated={handleOiOiProvidersMutated}
                 onAuthStateChange={setOioiAuthenticated}
+                onUnreadPortalCountChange={setUnreadPortalCount}
+                onOpenTickets={openTicketsPage}
                 loginRequestNonce={oioiLoginRequestNonce}
               />
             ) : undefined
@@ -1747,6 +1774,8 @@ function App() {
             <OiOiAccountPanel
               onProvidersMutated={handleOiOiProvidersMutated}
               onAuthStateChange={setOioiAuthenticated}
+              onUnreadPortalCountChange={setUnreadPortalCount}
+              onOpenTickets={openTicketsPage}
               loginRequestNonce={oioiLoginRequestNonce}
             />
           ) : null}
@@ -1957,6 +1986,17 @@ function App() {
             }}
           />
         );
+      case "tickets":
+        return (
+          <TicketsPage
+            authenticated={oioiAuthenticated === true}
+            initialCategory={ticketInitialCategory}
+            categoryNonce={ticketCategoryNonce}
+            onRequestLogin={handleTicketsRequestLogin}
+            onAuthStateChange={setOioiAuthenticated}
+            onUnreadCountChange={setUnreadPortalCount}
+          />
+        );
       case "apps":
         return <AppsPage />;
       case "update":
@@ -2013,6 +2053,7 @@ function App() {
           }}
           onOpenConfigDir={() => openSettings("appConfig", activeApp)}
           onOpenUpdate={() => openPage("update")}
+          unreadPortalCount={unreadPortalCount}
           windowControls={useAppWindowControls ? <WindowControls /> : null}
         />
         <main

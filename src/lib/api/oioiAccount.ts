@@ -6,6 +6,8 @@ export interface OiOiUserSummary {
   displayName: string;
   avatar?: string | null;
   role: string;
+  email?: string;
+  emailVerified?: boolean;
 }
 
 export interface OiOiSessionView {
@@ -90,6 +92,7 @@ export interface OiOiBootstrapView {
   balance: OiOiBalanceSummary;
   subscription?: OiOiSubscriptionSummary | null;
   groups: OiOiGroupOption[];
+  unreadPortalCount?: number;
   baseUrl: string;
   siteUrl: string;
   currentModel: string;
@@ -105,6 +108,7 @@ export interface OiOiStatusView {
   balance: OiOiBalanceSummary;
   subscription?: OiOiSubscriptionSummary | null;
   groups: OiOiGroupOption[];
+  unreadPortalCount?: number;
 }
 
 export interface OiOiSwitchGroupView {
@@ -313,6 +317,51 @@ export interface OiOiModelPricingView {
   models: OiOiPricingModelItem[];
 }
 
+export type OiOiPortalTicketCategory =
+  | "agent"
+  | "billing"
+  | "api"
+  | "canvas"
+  | "other";
+
+export const EMAIL_VERIFICATION_REQUIRED_PREFIX =
+  "EMAIL_VERIFICATION_REQUIRED:";
+
+export interface OiOiPortalTicket {
+  id: number;
+  ticketNo: string;
+  claimNo?: string;
+  category: string;
+  content: string;
+  status: string;
+  adminReply?: string;
+  repliedAt?: string | null;
+  userUnread: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface OiOiPortalBroadcast {
+  id: number;
+  title: string;
+  content: string;
+  unread: boolean;
+  createdAt: string;
+}
+
+export interface OiOiPortalInboxView {
+  origin: string;
+  unreadCount: number;
+  email: string;
+  emailVerified: boolean;
+  tickets: OiOiPortalTicket[];
+  broadcasts: OiOiPortalBroadcast[];
+}
+
+export interface OiOiMarkInboxReadView {
+  unreadCount: number;
+}
+
 export const OIOI_ORIGIN_PRESETS: readonly { label: string; value: string }[] =
   import.meta.env.DEV
     ? [
@@ -366,4 +415,16 @@ export const oioiAccountApi = {
 
   listModelPricing: (): Promise<OiOiModelPricingView> =>
     invoke("oioi_account_list_model_pricing"),
+
+  getPortalInbox: (): Promise<OiOiPortalInboxView> =>
+    invoke("oioi_account_get_portal_inbox"),
+
+  createTicket: (
+    category: OiOiPortalTicketCategory,
+    content: string,
+  ): Promise<OiOiPortalTicket> =>
+    invoke("oioi_account_create_ticket", { category, content }),
+
+  markPortalInboxRead: (): Promise<OiOiMarkInboxReadView> =>
+    invoke("oioi_account_mark_portal_inbox_read"),
 };

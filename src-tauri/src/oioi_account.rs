@@ -28,6 +28,10 @@ const DEV_OIOI_HOSTS: &[&str] = &["oioiai.net", "www.oioiai.net"];
 pub const OIOI_CLIENT_ID: &str = "oioi-codex";
 pub const OIOI_MANAGED_PROVIDER_ID: &str = "oioi-managed";
 pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi API";
+pub const EMAIL_VERIFICATION_REQUIRED_PREFIX: &str = "EMAIL_VERIFICATION_REQUIRED:";
+const ALLOWED_PORTAL_TICKET_CATEGORIES: &[&str] = &["agent", "billing", "api", "canvas", "other"];
+const PORTAL_TICKET_MIN_CHARS: usize = 5;
+const PORTAL_TICKET_MAX_CHARS: usize = 2000;
 const OIOI_SESSION_FILENAME: &str = "oioi_session.json";
 const LOGIN_CALLBACK_TIMEOUT_SECS: u64 = 180;
 const LOOPBACK_READ_TIMEOUT_SECS: u64 = 5;
@@ -47,6 +51,10 @@ pub struct OiOiUserSummary {
     pub avatar: Option<String>,
     #[serde(default)]
     pub role: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub email_verified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,6 +219,8 @@ struct OiOiBootstrapResponse {
     #[serde(default)]
     subscription: Option<OiOiSubscriptionSummary>,
     groups: Vec<OiOiGroupOption>,
+    #[serde(default)]
+    unread_portal_count: i64,
     provider: OiOiBootstrapProviderPayload,
 }
 
@@ -222,6 +232,8 @@ struct OiOiStatusResponse {
     #[serde(default)]
     subscription: Option<OiOiSubscriptionSummary>,
     groups: Vec<OiOiGroupOption>,
+    #[serde(default)]
+    unread_portal_count: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -500,6 +512,7 @@ pub struct OiOiBootstrapView {
     pub balance: OiOiBalanceSummary,
     pub subscription: Option<OiOiSubscriptionSummary>,
     pub groups: Vec<OiOiGroupOption>,
+    pub unread_portal_count: i64,
     pub base_url: String,
     pub site_url: String,
     pub current_model: String,
@@ -517,6 +530,78 @@ pub struct OiOiStatusView {
     pub balance: OiOiBalanceSummary,
     pub subscription: Option<OiOiSubscriptionSummary>,
     pub groups: Vec<OiOiGroupOption>,
+    pub unread_portal_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPortalTicket {
+    pub id: u64,
+    pub ticket_no: String,
+    #[serde(default)]
+    pub claim_no: String,
+    pub category: String,
+    pub content: String,
+    pub status: String,
+    #[serde(default)]
+    pub admin_reply: String,
+    #[serde(default)]
+    pub replied_at: Option<String>,
+    #[serde(default)]
+    pub user_unread: bool,
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPortalBroadcast {
+    pub id: u64,
+    pub title: String,
+    pub content: String,
+    #[serde(default)]
+    pub unread: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiPortalInboxResponse {
+    #[serde(default)]
+    unread_count: i64,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    email_verified: bool,
+    #[serde(default)]
+    tickets: Vec<OiOiPortalTicket>,
+    #[serde(default)]
+    broadcasts: Vec<OiOiPortalBroadcast>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPortalInboxView {
+    pub origin: String,
+    pub unread_count: i64,
+    pub email: String,
+    pub email_verified: bool,
+    pub tickets: Vec<OiOiPortalTicket>,
+    pub broadcasts: Vec<OiOiPortalBroadcast>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiCreateTicketResponse {
+    ticket: OiOiPortalTicket,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiMarkInboxReadView {
+    #[serde(default)]
+    pub unread_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -700,10 +785,18 @@ struct RawNewApiStatusResponse {
 
 #[derive(Debug, Deserialize)]
 struct OiOiEnvelope<T> {
+    #[serde(default)]
     success: bool,
     #[serde(default)]
     message: String,
+    #[serde(default)]
     data: Option<T>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OiOiApiError {
+    message: String,
+    code: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1031,29 +1124,66 @@ async fn read_response_text_limited(
     String::from_utf8(buf).map_err(|_| format!("{label}响应编码无效 (非 UTF-8)"))
 }
 
-async fn parse_oioi_response<T: for<'de> Deserialize<'de>>(
-    resp: reqwest::Response,
-) -> Result<T, String> {
-    let status = resp.status();
-    let body = read_response_text_limited(resp, MAX_OIOI_RESPONSE_BYTES, " OiOi 服务端").await?;
-    let envelope: OiOiEnvelope<T> = serde_json::from_str(&body).map_err(|e| {
-        if status.is_server_error() || status.is_client_error() {
+fn parse_oioi_envelope_str_with_error<T: for<'de> Deserialize<'de>>(
+    status: reqwest::StatusCode,
+    body: &str,
+) -> Result<T, OiOiApiError> {
+    let envelope: OiOiEnvelope<Value> = serde_json::from_str(body).map_err(|e| {
+        let message = if status.is_server_error() || status.is_client_error() {
             format!("OiOi 服务返回 HTTP {}: {}", status.as_u16(), body.trim())
         } else {
             format!("解析 OiOi 响应失败: {e}")
+        };
+        OiOiApiError {
+            message,
+            code: None,
         }
     })?;
     if !status.is_success() || !envelope.success {
+        let code = envelope
+            .data
+            .as_ref()
+            .and_then(|v| v.get("code"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
         let msg = if envelope.message.trim().is_empty() {
             format!("HTTP {}", status.as_u16())
         } else {
             envelope.message.trim().to_string()
         };
-        return Err(msg);
+        return Err(OiOiApiError { message: msg, code });
     }
-    envelope
-        .data
-        .ok_or_else(|| "OiOi 服务响应缺少数据内容".to_string())
+    let data = envelope.data.ok_or_else(|| OiOiApiError {
+        message: "OiOi 服务响应缺少数据内容".to_string(),
+        code: None,
+    })?;
+    serde_json::from_value::<T>(data).map_err(|e| OiOiApiError {
+        message: format!("解析 OiOi 响应失败: {e}"),
+        code: None,
+    })
+}
+
+async fn parse_oioi_response_with_error<T: for<'de> Deserialize<'de>>(
+    resp: reqwest::Response,
+) -> Result<T, OiOiApiError> {
+    let status = resp.status();
+    let body = read_response_text_limited(resp, MAX_OIOI_RESPONSE_BYTES, " OiOi 服务端")
+        .await
+        .map_err(|message| OiOiApiError {
+            message,
+            code: None,
+        })?;
+    parse_oioi_envelope_str_with_error(status, &body)
+}
+
+async fn parse_oioi_response<T: for<'de> Deserialize<'de>>(
+    resp: reqwest::Response,
+) -> Result<T, String> {
+    parse_oioi_response_with_error(resp)
+        .await
+        .map_err(|err| err.message)
 }
 
 pub async fn get_session_view() -> OiOiSessionView {
@@ -1464,6 +1594,7 @@ pub async fn bootstrap_and_sync(
         balance: payload.balance,
         subscription: payload.subscription,
         groups: payload.groups,
+        unread_portal_count: payload.unread_portal_count,
         base_url,
         site_url,
         current_model: chosen_model,
@@ -1495,6 +1626,7 @@ pub async fn fetch_status() -> Result<OiOiStatusView, String> {
         balance: payload.balance,
         subscription: payload.subscription,
         groups: payload.groups,
+        unread_portal_count: payload.unread_portal_count,
     })
 }
 
@@ -1765,6 +1897,101 @@ pub async fn list_orders() -> Result<Vec<OiOiCodexOrderView>, String> {
     Ok(data.items)
 }
 
+pub fn validate_portal_ticket_input(
+    category: &str,
+    content: &str,
+) -> Result<(String, String), String> {
+    let trimmed_category = category.trim();
+    let normalized_category = if trimmed_category.is_empty() {
+        "other"
+    } else {
+        trimmed_category
+    };
+    if !ALLOWED_PORTAL_TICKET_CATEGORIES.contains(&normalized_category) {
+        return Err("请选择有效的工单分类".to_string());
+    }
+    let trimmed_content = content.trim();
+    let len = trimmed_content.chars().count();
+    if !(PORTAL_TICKET_MIN_CHARS..=PORTAL_TICKET_MAX_CHARS).contains(&len) {
+        return Err(format!(
+            "工单描述长度需在 {PORTAL_TICKET_MIN_CHARS} 至 {PORTAL_TICKET_MAX_CHARS} 字之间"
+        ));
+    }
+    Ok((normalized_category.to_string(), trimmed_content.to_string()))
+}
+
+pub async fn get_portal_inbox() -> Result<OiOiPortalInboxView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/portal/inbox", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("读取工单与站内信失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let data: OiOiPortalInboxResponse = parse_oioi_response(resp).await?;
+    Ok(OiOiPortalInboxView {
+        origin: session.origin,
+        unread_count: data.unread_count,
+        email: data.email,
+        email_verified: data.email_verified,
+        tickets: data.tickets,
+        broadcasts: data.broadcasts,
+    })
+}
+
+pub async fn create_portal_ticket(
+    category: String,
+    content: String,
+) -> Result<OiOiPortalTicket, String> {
+    let (normalized_category, trimmed_content) = validate_portal_ticket_input(&category, &content)?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/portal/tickets", session.origin);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({
+            "category": normalized_category,
+            "content": trimmed_content,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("提交工单失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    match parse_oioi_response_with_error::<OiOiCreateTicketResponse>(resp).await {
+        Ok(res) => Ok(res.ticket),
+        Err(err) if err.code.as_deref() == Some("email_verification_required") => Err(format!(
+            "{EMAIL_VERIFICATION_REQUIRED_PREFIX}{}",
+            err.message
+        )),
+        Err(err) => Err(err.message),
+    }
+}
+
+pub async fn mark_portal_inbox_read() -> Result<OiOiMarkInboxReadView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/portal/inbox/read", session.origin);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({}))
+        .send()
+        .await
+        .map_err(|e| format!("标记工单与站内信已读失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    parse_oioi_response(resp).await
+}
+
 pub fn parse_node_major(version: &str) -> Option<u64> {
     let trimmed = version.trim().trim_start_matches(['v', 'V']);
     let head = trimmed.split('.').next()?.trim();
@@ -1984,16 +2211,6 @@ fn build_status_connectivity_detail(
         return (
             "已连接 OiOi 生态服务，但暂时无法读取订阅状态（请稍后刷新）".to_string(),
             None,
-            None,
-        );
-    }
-    if status_payload.balance.remaining_usd > 0.0 {
-        return (
-            format!(
-                "已连接 OiOi 生态服务，暂未开通订阅（钱包余量 ${:.2}）",
-                status_payload.balance.remaining_usd
-            ),
-            Some(false),
             None,
         );
     }
@@ -3049,5 +3266,73 @@ mod tests {
             build_status_connectivity_detail(&unavailable_status);
         assert_eq!(unavail_has_sub, None);
         assert!(unavail_detail.contains("无法读取订阅状态"));
+    }
+
+    #[test]
+    fn portal_ticket_validation_and_envelope_error_parsing() {
+        assert_eq!(
+            validate_portal_ticket_input(" agent ", "  需要确认订阅重置时间  ").unwrap(),
+            ("agent".to_string(), "需要确认订阅重置时间".to_string())
+        );
+        assert_eq!(
+            validate_portal_ticket_input("", "需要咨询开票流程").unwrap(),
+            ("other".to_string(), "需要咨询开票流程".to_string())
+        );
+        assert!(validate_portal_ticket_input("rebate", "非法分类必须被拒绝").is_err());
+        assert!(validate_portal_ticket_input("billing", "短").is_err());
+        assert!(validate_portal_ticket_input("agent", &"x".repeat(2001)).is_err());
+
+        // 403 envelope with data.code must extract code without serde failure on target type T.
+        let unverified_body = r#"{
+            "success": false,
+            "message": "提交问题反馈前请先认证当前账号邮箱",
+            "data": {"code": "email_verification_required"}
+        }"#;
+        let parsed_err = parse_oioi_envelope_str_with_error::<OiOiCreateTicketResponse>(
+            reqwest::StatusCode::FORBIDDEN,
+            unverified_body,
+        )
+        .expect_err("403 envelope error");
+        assert_eq!(
+            parsed_err.code.as_deref(),
+            Some("email_verification_required")
+        );
+        assert!(parsed_err.message.contains("认证当前账号邮箱"));
+
+        let inbox_json = r#"{
+            "success": true,
+            "data": {
+                "unreadCount": 2,
+                "email": "alice@example.test",
+                "emailVerified": true,
+                "tickets": [{
+                    "id": 9,
+                    "ticketNo": "TK-20261202-AAAAAA",
+                    "category": "billing",
+                    "content": "对公转账开票申请",
+                    "status": "replied",
+                    "adminReply": "已收到您的开票申请，请查收邮件。",
+                    "repliedAt": "2026-12-02T10:00:00Z",
+                    "userUnread": true,
+                    "createdAt": "2026-12-02T09:00:00Z",
+                    "updatedAt": "2026-12-02T10:00:00Z"
+                }],
+                "broadcasts": [{
+                    "id": 3,
+                    "title": "系统维护通知",
+                    "content": "欢迎使用桌面端工单",
+                    "unread": true,
+                    "createdAt": "2026-12-02T08:00:00Z"
+                }]
+            }
+        }"#;
+        let inbox: OiOiPortalInboxResponse =
+            parse_oioi_envelope_str_with_error(reqwest::StatusCode::OK, inbox_json)
+                .expect("portal inbox envelope");
+        assert_eq!(inbox.unread_count, 2);
+        assert!(inbox.email_verified);
+        assert_eq!(inbox.tickets[0].category, "billing");
+        assert!(inbox.tickets[0].user_unread);
+        assert!(inbox.broadcasts[0].unread);
     }
 }

@@ -41,11 +41,11 @@ interface OiOiTopUpDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   subscription?: OiOiSubscriptionSummary | null;
-  currentBalanceUsd?: number;
   onSubscriptionUpdated: (
     subscription?: OiOiSubscriptionSummary | null,
     balance?: OiOiBalanceSummary | null,
   ) => void;
+  onOpenInvoiceTicket?: () => void;
 }
 
 interface ActiveCheckoutOrder {
@@ -92,8 +92,8 @@ export function OiOiTopUpDialog({
   open,
   onOpenChange,
   subscription,
-  currentBalanceUsd,
   onSubscriptionUpdated,
+  onOpenInvoiceTicket,
 }: OiOiTopUpDialogProps) {
   const { t, i18n } = useTranslation();
   const uiLang = resolveUiLang(i18n.language);
@@ -359,21 +359,10 @@ export function OiOiTopUpDialog({
     }
   };
 
-  const activeDescEnd = formatUnixDate(
-    subscription?.primaryEndTime,
-    uiLang,
-    false,
-  );
-  const headerSubtitle = subscription?.hasActive
-    ? t("oioiAccount.subDialogDescActive", {
-        plan:
-          subscription.primaryPlanTitle ||
-          t("oioiAccount.activeSubscriptionFallback"),
-        endDate: activeDescEnd || "-",
-      })
-    : typeof currentBalanceUsd === "number" && currentBalanceUsd > 0
-      ? `${t("oioiAccount.subDialogDescDefault")} · ${t("oioiAccount.walletBalanceHint", { value: formatShortQuotaUsd(currentBalanceUsd) })}`
-      : t("oioiAccount.subDialogDescDefault");
+  const activePlanBadge = subscription?.hasActive
+    ? subscription.primaryPlanTitle ||
+      t("oioiAccount.activeSubscriptionFallback")
+    : "";
 
   const formatSpecText = (item: {
     planType?: string;
@@ -400,16 +389,33 @@ export function OiOiTopUpDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-[1040px]">
         <DialogHeader>
           <div className="flex items-center justify-between gap-3">
             <div>
-              <DialogTitle className="flex items-center gap-2">
+              <DialogTitle className="flex flex-wrap items-center gap-2">
                 <Crown className="h-4 w-4 text-amber-500" />
                 <span>{t("oioiAccount.subDialogTitle")}</span>
+                {activePlanBadge ? (
+                  <Badge
+                    variant="secondary"
+                    className="rounded-full text-[11px] font-normal"
+                  >
+                    {activePlanBadge}
+                  </Badge>
+                ) : null}
               </DialogTitle>
-              <DialogDescription className="mt-1">
-                {headerSubtitle}
+              <DialogDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>{t("oioiAccount.subPaymentNotice")}</span>
+                {onOpenInvoiceTicket ? (
+                  <button
+                    type="button"
+                    onClick={onOpenInvoiceTicket}
+                    className="inline-flex items-center font-medium text-[#0d0d0d] underline underline-offset-2 hover:opacity-80 dark:text-white"
+                  >
+                    {t("oioiAccount.subOpenInvoiceTicket")}
+                  </button>
+                ) : null}
               </DialogDescription>
             </div>
             <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border bg-subtle/50 p-0.5">
@@ -614,7 +620,7 @@ export function OiOiTopUpDialog({
                     {t("oioiAccount.subEmptyPlans")}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[860px]:grid-cols-4">
                     {plansData.items.map((plan) => {
                       const busy = creatingPlanId === plan.id;
                       const disabled =
@@ -641,23 +647,23 @@ export function OiOiTopUpDialog({
                           key={plan.id}
                           className="flex flex-col justify-between rounded-2xl border border-black/[0.07] bg-[#f9f9f8] p-4 transition hover:border-black/25 dark:border-white/[0.1] dark:bg-[#1c1c1c] dark:hover:border-white/25"
                         >
-                          <div>
+                          <div className="min-w-0">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-fg-1">
+                              <span className="truncate text-sm font-semibold text-fg-1">
                                 {plan.name}
                               </span>
                               {plan.badge ? (
                                 <Badge
                                   variant="secondary"
-                                  className="rounded-full text-[11px]"
+                                  className="shrink-0 rounded-full text-[11px]"
                                 >
                                   {plan.badge}
                                 </Badge>
                               ) : null}
                             </div>
 
-                            <div className="mt-2 flex items-baseline gap-1.5">
-                              <span className="font-mono text-2xl font-bold tracking-tight text-fg-1">
+                            <div className="mt-2 flex items-baseline gap-1 whitespace-nowrap">
+                              <span className="font-mono text-xl font-bold tracking-tight text-fg-1">
                                 ¥{plan.amount}
                               </span>
                               <span className="text-xs text-fg-2">
@@ -669,12 +675,16 @@ export function OiOiTopUpDialog({
                               <li className="flex items-center gap-1.5">
                                 <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                                 <span>
-                                  {t("oioiAccount.subCycleQuotaLabel", {
-                                    value: quotaLabel,
-                                  })}
-                                  {" · "}
-                                  {resetLabel}
+                                  {plan.unlimitedQuota
+                                    ? quotaLabel
+                                    : t("oioiAccount.subCycleQuotaLabel", {
+                                        value: quotaLabel,
+                                      })}
                                 </span>
+                              </li>
+                              <li className="flex items-center gap-1.5">
+                                <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                <span>{resetLabel}</span>
                               </li>
                               {plan.upgradeGroup ? (
                                 <li className="flex items-center gap-1.5">
@@ -686,14 +696,6 @@ export function OiOiTopUpDialog({
                                   </span>
                                 </li>
                               ) : null}
-                              <li className="flex items-center gap-1.5">
-                                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                                <span>
-                                  {plan.allowWalletOverflow === false
-                                    ? t("oioiAccount.subStrictSubOnlyLabel")
-                                    : t("oioiAccount.subAllowOverflowLabel")}
-                                </span>
-                              </li>
                               {plan.maxPurchasePerUser &&
                               plan.maxPurchasePerUser > 0 ? (
                                 <li className="flex items-center gap-1.5">
@@ -716,7 +718,7 @@ export function OiOiTopUpDialog({
 
                           <Button
                             type="button"
-                            className="mt-4 w-full rounded-full"
+                            className="mt-4 w-full whitespace-nowrap rounded-full"
                             size="sm"
                             disabled={disabled}
                             onClick={() => void handleBuyPlan(plan)}
@@ -797,10 +799,7 @@ export function OiOiTopUpDialog({
           )}
         </div>
 
-        <DialogFooter className="border-t border-border">
-          <span className="me-auto text-[11px] text-fg-2">
-            {t("oioiAccount.subFooterNote")}
-          </span>
+        <DialogFooter className="justify-end border-t border-border">
           <Button
             type="button"
             variant="ghost"

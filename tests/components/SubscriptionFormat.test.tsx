@@ -18,13 +18,19 @@ describe("subscriptionFormat", () => {
   });
 
   it("formats quota reset periods cleanly", () => {
-    expect(formatQuotaResetPeriod("daily", 0, "zh")).toBe("每日重置额度");
-    expect(formatQuotaResetPeriod("weekly", 0, "en")).toBe("Weekly reset");
+    expect(formatQuotaResetPeriod("daily", 0, "zh")).toBe("每日 00:00 重置");
+    expect(formatQuotaResetPeriod("weekly", 0, "en")).toBe("Resets Mon 00:00");
     expect(formatQuotaResetPeriod("monthly", 0, "zh")).toBe(
-      "每月 1 日重置额度",
+      "每月 1 日 00:00 重置",
     );
     expect(formatQuotaResetPeriod("never", 0, "zh")).toBe("周期内总计额度");
+    expect(formatQuotaResetPeriod("custom", 86400 * 2, "zh")).toBe(
+      "每 2 天重置",
+    );
     expect(formatQuotaResetPeriod("custom", 3600, "zh")).toBe("每 1 小时重置");
+    expect(formatQuotaResetPeriod("custom", 1800, "en")).toBe(
+      "Resets every 30m",
+    );
   });
 
   it("formats remaining days, dates and short USD amounts", () => {

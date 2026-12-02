@@ -7,6 +7,7 @@ import {
   Cpu,
   Download,
   Layers,
+  MessageSquareText,
   Moon,
   MoreHorizontal,
   Search,
@@ -59,6 +60,7 @@ export interface TopNavHeaderProps {
   onToggleAdvancedModes: () => void;
   onOpenConfigDir: () => void;
   onOpenUpdate: () => void;
+  unreadPortalCount?: number;
   windowControls?: ReactNode;
 }
 
@@ -89,6 +91,7 @@ export function TopNavHeader({
   onToggleAdvancedModes,
   onOpenConfigDir,
   onOpenUpdate,
+  unreadPortalCount = 0,
   windowControls,
 }: TopNavHeaderProps) {
   const { t, i18n } = useTranslation();
@@ -208,6 +211,16 @@ export function TopNavHeader({
       icon: <ChartColumn className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />,
       badge: todayBadge,
       onClick: () => onSelectPage("usage"),
+    },
+    {
+      key: "tickets",
+      label: t("nav.tickets"),
+      selected: view === "tickets",
+      icon: (
+        <MessageSquareText className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />
+      ),
+      dot: unreadPortalCount > 0,
+      onClick: () => onSelectPage("tickets"),
     },
     {
       key: "settings",

@@ -75,17 +75,23 @@ export function formatQuotaResetPeriod(
   if (lang === "en") {
     switch (clean) {
       case "daily":
-        return "Daily reset";
+        return "Resets daily 00:00";
       case "weekly":
-        return "Weekly reset";
+        return "Resets Mon 00:00";
       case "monthly":
-        return "Monthly reset";
+        return "Resets 1st 00:00";
       case "custom": {
         const secs = Math.max(0, customSeconds || 0);
-        if (secs > 0 && secs % 3600 === 0) {
-          return `Every ${secs / 3600}h reset`;
+        if (secs > 0 && secs % 86400 === 0) {
+          return `Resets every ${secs / 86400}d`;
         }
-        return secs > 0 ? `Every ${secs}s reset` : "Custom reset";
+        if (secs > 0 && secs % 3600 === 0) {
+          return `Resets every ${secs / 3600}h`;
+        }
+        if (secs > 0 && secs % 60 === 0) {
+          return `Resets every ${secs / 60}m`;
+        }
+        return secs > 0 ? `Resets every ${secs}s` : "Custom reset";
       }
       default:
         return "Cycle total quota";
@@ -94,14 +100,16 @@ export function formatQuotaResetPeriod(
 
   switch (clean) {
     case "daily":
-      return "每日重置额度";
+      return "每日 00:00 重置";
     case "weekly":
-      return "每周一重置额度";
+      return "每周一 00:00 重置";
     case "monthly":
-      return "每月 1 日重置额度";
+      return "每月 1 日 00:00 重置";
     case "custom": {
       const secs = Math.max(0, customSeconds || 0);
+      if (secs > 0 && secs % 86400 === 0) return `每 ${secs / 86400} 天重置`;
       if (secs > 0 && secs % 3600 === 0) return `每 ${secs / 3600} 小时重置`;
+      if (secs > 0 && secs % 60 === 0) return `每 ${secs / 60} 分钟重置`;
       return secs > 0 ? `每 ${secs} 秒重置` : "自定义重置";
     }
     default:

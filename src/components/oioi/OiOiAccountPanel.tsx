@@ -32,6 +32,7 @@ import {
   oioiAccountApi,
   type OiOiBalanceSummary,
   type OiOiBootstrapView,
+  type OiOiPortalTicketCategory,
   type OiOiSessionView,
   type OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
@@ -48,6 +49,8 @@ import { cn } from "@/lib/utils";
 interface OiOiAccountPanelProps {
   onProvidersMutated?: () => void;
   onAuthStateChange?: (authenticated: boolean) => void;
+  onUnreadPortalCountChange?: (count: number) => void;
+  onOpenTickets?: (category?: OiOiPortalTicketCategory) => void;
   loginRequestNonce?: number;
 }
 
@@ -63,6 +66,8 @@ const ACTION_PILL_CLASS =
 export function OiOiAccountPanel({
   onProvidersMutated,
   onAuthStateChange,
+  onUnreadPortalCountChange,
+  onOpenTickets,
   loginRequestNonce = 0,
 }: OiOiAccountPanelProps) {
   const { t, i18n } = useTranslation();
@@ -102,6 +107,7 @@ export function OiOiAccountPanel({
           user: data.user,
         });
         onAuthStateChange?.(true);
+        onUnreadPortalCountChange?.(data.unreadPortalCount ?? 0);
         onProvidersMutated?.();
         if (!silent) {
           toast.success("已同步 OiOi 托管配置到 Codex");
@@ -119,12 +125,13 @@ export function OiOiAccountPanel({
           setSession(latestSession);
           setBootstrap(null);
           onAuthStateChange?.(false);
+          onUnreadPortalCountChange?.(0);
         }
       } finally {
         setSyncing(false);
       }
     },
-    [onAuthStateChange, onProvidersMutated],
+    [onAuthStateChange, onProvidersMutated, onUnreadPortalCountChange],
   );
 
   useEffect(() => {
@@ -170,6 +177,7 @@ export function OiOiAccountPanel({
         user: data.user,
       });
       onAuthStateChange?.(true);
+      onUnreadPortalCountChange?.(data.unreadPortalCount ?? 0);
       onProvidersMutated?.();
       toast.success("登录成功，已自动配置 Codex 与 ~/.codex/");
     } catch (err) {
@@ -179,7 +187,12 @@ export function OiOiAccountPanel({
     } finally {
       setLoggingIn(false);
     }
-  }, [onAuthStateChange, onProvidersMutated, originInput]);
+  }, [
+    onAuthStateChange,
+    onProvidersMutated,
+    onUnreadPortalCountChange,
+    originInput,
+  ]);
 
   const handledLoginNonceRef = useRef(loginRequestNonce);
   useEffect(() => {
@@ -208,9 +221,14 @@ export function OiOiAccountPanel({
               balance: next.balance,
               subscription: next.subscription ?? prev.subscription,
               groups: next.groups,
+              unreadPortalCount:
+                next.unreadPortalCount ?? prev.unreadPortalCount,
             }
           : prev,
       );
+      if (typeof next.unreadPortalCount === "number") {
+        onUnreadPortalCountChange?.(next.unreadPortalCount);
+      }
       toast.success(t("oioiAccount.statusRefreshed"));
     } catch (err) {
       const msg = errorMessage(err, t("oioiAccount.statusRefreshFailed"));
@@ -315,13 +333,18 @@ export function OiOiAccountPanel({
                   balance: next.balance,
                   subscription: next.subscription ?? prev.subscription,
                   groups: next.groups,
+                  unreadPortalCount:
+                    next.unreadPortalCount ?? prev.unreadPortalCount,
                 }
               : prev,
           );
+          if (typeof next.unreadPortalCount === "number") {
+            onUnreadPortalCountChange?.(next.unreadPortalCount);
+          }
         })
         .catch(() => undefined);
     },
-    [],
+    [onUnreadPortalCountChange],
   );
 
   const handleOpenTerminal = async () => {
@@ -344,6 +367,7 @@ export function OiOiAccountPanel({
       setBootstrap(null);
       setSyncError(null);
       onAuthStateChange?.(false);
+      onUnreadPortalCountChange?.(0);
       toast.success("已退出 OiOi 生态账号");
     } catch (err) {
       toast.error(errorMessage(err, "退出登录失败"));
@@ -614,7 +638,6 @@ export function OiOiAccountPanel({
             const sub = bootstrap.subscription;
             const hasSub = Boolean(sub?.hasActive);
             const subUnavailable = Boolean(!hasSub && sub?.unavailable);
-            const walletRemain = bootstrap.balance.remainingUsd;
             const quotaPct =
               hasSub && sub && !sub.unlimitedQuota && sub.totalUsd > 0
                 ? Math.min(
@@ -641,13 +664,6 @@ export function OiOiAccountPanel({
             if (hasSub && resetDateText) {
               tipParts.push(
                 `${t("oioiAccount.nextResetPrefix")}${resetDateText}`,
-              );
-            }
-            if (walletRemain > 0) {
-              tipParts.push(
-                t("oioiAccount.walletBalanceHint", {
-                  value: formatShortQuotaUsd(walletRemain),
-                }),
               );
             }
             tipParts.push(t("oioiAccount.refreshStatusTip"));
@@ -699,11 +715,7 @@ export function OiOiAccountPanel({
                               undefined,
                               uiLang,
                             )
-                          : walletRemain > 0
-                            ? t("oioiAccount.walletBalanceHint", {
-                                value: formatShortQuotaUsd(walletRemain),
-                              })
-                            : t("oioiAccount.refreshStatusTip")}
+                          : t("oioiAccount.refreshStatusTip")}
                       </span>
                     </button>
                   </HoverTip>
@@ -728,17 +740,28 @@ export function OiOiAccountPanel({
                           </div>
                         )}
                         {!sub.unlimitedQuota && sub.totalUsd > 0 ? (
-                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
-                            <div
-                              className="h-full rounded-full bg-[#0d0d0d] transition-all dark:bg-white"
-                              style={{ width: `${quotaPct}%` }}
-                            />
-                          </div>
+                          <>
+                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
+                              <div
+                                className="h-full rounded-full bg-[#0d0d0d] transition-all dark:bg-white"
+                                style={{ width: `${quotaPct}%` }}
+                              />
+                            </div>
+                            {resetDateText ? (
+                              <div className="mt-1 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                                {t("oioiAccount.nextResetPrefix")}
+                                {resetDateText}
+                              </div>
+                            ) : null}
+                          </>
                         ) : (
                           <div className="mt-1 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
                             {t("oioiAccount.usedQuota", {
                               value: formatShortQuotaUsd(sub.usedUsd),
                             })}
+                            {resetDateText
+                              ? ` · ${t("oioiAccount.nextResetPrefix")}${resetDateText}`
+                              : ""}
                           </div>
                         )}
                       </>
@@ -759,11 +782,7 @@ export function OiOiAccountPanel({
                         <div className="mt-0.5 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
                           {subUnavailable
                             ? t("oioiAccount.subscriptionUnavailableHint")
-                            : walletRemain > 0
-                              ? t("oioiAccount.walletFallbackHint", {
-                                  value: formatShortQuotaUsd(walletRemain),
-                                })
-                              : t("oioiAccount.noSubStartHint")}
+                            : t("oioiAccount.noSubStartHint")}
                         </div>
                       </>
                     )}
@@ -867,8 +886,15 @@ export function OiOiAccountPanel({
         open={topUpOpen}
         onOpenChange={setTopUpOpen}
         subscription={bootstrap?.subscription}
-        currentBalanceUsd={bootstrap?.balance.remainingUsd}
         onSubscriptionUpdated={handleSubscriptionUpdated}
+        onOpenInvoiceTicket={
+          onOpenTickets
+            ? () => {
+                setTopUpOpen(false);
+                onOpenTickets("billing");
+              }
+            : undefined
+        }
       />
 
       <OiOiEnvCheckDialog
