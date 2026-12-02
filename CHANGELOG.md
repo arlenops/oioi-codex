@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.0] - 2026-12-02
+
+Migrated OiOi-Codex account orchestration and in-app checkout from legacy USD quota packs to **native New API Subscription Plans**.
+
+### Added
+
+- **Native Subscription Status & Account Card**: Replaced the legacy quota balance card in [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx) with an active subscription overview displaying plan title, cycle quota progress or `不限额度`, expiration remaining days, next quota reset time, wallet overflow fallback hints, and degraded status feedback (`subscriptionUnavailable`) when upstream queries fail.
+- **Subscription Checkout & Snapshot Polling**: Rewrote [OiOiTopUpDialog](src/components/oioi/OiOiTopUpDialog.tsx) and [subscriptionFormat](src/components/oioi/subscriptionFormat.ts) for native subscription plan selection, per-user purchase limits, `upgrade_group` auto-resync after Dulupay completion, and backwards-compatible display for historical `quota_pack` orders.
+
+### Changed
+
+- **Rust DTOs & Subscription-Aware Diagnostics**: Extended [oioi_account.rs](src-tauri/src/oioi_account.rs) and [oioiAccount.ts](src/lib/api/oioiAccount.ts) with `OiOiSubscriptionSummary` / `OiOiActiveSubscriptionItem`, plus updated connectivity checks in [OiOiEnvCheckDialog](src/components/oioi/OiOiEnvCheckDialog.tsx) to avoid false missing-plan alerts when upstream status is temporarily unavailable.
+- **Bilingual Locale Parity & Doc Sync**: Added matching Chinese/English localization keys in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json), extracted remaining JSX literals in [OiOiEnvCheckDialog](src/components/oioi/OiOiEnvCheckDialog.tsx), and updated [oioi-ecosystem-integration-zh.md](docs/oioi-ecosystem-integration-zh.md).
+
 ## [0.3.2] - 2026-12-01
 
 Security hardening release covering OAuth loopback callbacks, origin allowlists, HTTP client bounds, input validation, and production npm dependencies.

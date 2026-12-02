@@ -1,0 +1,20 @@
+{
+  "version": "0.4.0",
+  "items": [
+    {
+      "type": "new",
+      "zh": "全面切换至 New API 原生订阅套餐，支持周期额度与不限额套餐",
+      "en": "Switched to native New API subscription plans with scheduled quota resets and unlimited tiers"
+    },
+    {
+      "type": "improve",
+      "zh": "账号主卡升级为订阅状态卡，实时显示周期进度、剩余天数与兜底余额",
+      "en": "Upgraded account card to show active plan progress, remaining days, and wallet fallback"
+    },
+    {
+      "type": "improve",
+      "zh": "优化订阅购买弹窗与环境体检，支持异常降级提示与历史订单兼容展示",
+      "en": "Improved subscription checkout and env check with degraded-state alerts and legacy history"
+    }
+  ]
+}
