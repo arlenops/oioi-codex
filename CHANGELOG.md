@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.2] - 2026-12-03
+
+Streamlined the OiOi-Codex compute mode switcher to display only the fixed Mirror and Official modes and removed redundant edit/mutation actions from mode cards.
+
+### Changed
+
+- **Fixed Dual-Mode Display (`Codex镜像版` & `Codex官方版`)**: Filtered and pinned the mode list in [codexModeDisplay](src/components/providers/codexModeDisplay.tsx) and [ProviderList](src/components/providers/ProviderList.tsx) so legacy/copied entries (such as `OiOi API copy` and `default`) no longer appear while keeping local SQLite configs intact.
+- **Locked Mode Card Actions**: Removed the edit button, drag handle, duplicate action, delete menu item, and header custom-node entry point across [ProviderCardActions](src/components/providers/ProviderCardActions.tsx), [ProviderCard](src/components/providers/ProviderCard.tsx), [TopNavHeader](src/components/shell/TopNavHeader.tsx), and [App](src/App.tsx).
+
 ## [0.4.1] - 2026-12-02
 
 Added native in-app **Tickets & Inbox** (`工单`) synced with the OiOi web portal and support backend, and refined the subscription account card and checkout dialog UI.

@@ -1,0 +1,15 @@
+{
+  "version": "0.4.2",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "算力模式列表精简为固定显示「Codex镜像版」与「Codex官方版」两项",
+      "en": "Simplified compute modes to display only the fixed Codex Mirror and Official cards"
+    },
+    {
+      "type": "improve",
+      "zh": "移除模式卡片编辑按钮、复制与删除项及新增节点入口，减少误操作",
+      "en": "Removed edit, duplicate, delete, and custom-node actions from fixed Codex mode cards"
+    }
+  ]
+}
