@@ -188,3 +188,48 @@ describe("ProviderCardActions — open terminal", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("ProviderCardActions — OiOi-Codex fixed mode UI", () => {
+  it("hides edit button, delete menu item, and empty more menu in oioiVisual mode", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ProviderCardActions
+        providerName="Codex镜像版"
+        oioiVisual={true}
+        presentation={{ buttons: [], chips: [] }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onConfigureUsage={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "providerCard.action.edit" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "providerCard.action.more" }),
+    );
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu).queryByRole("menuitem", { name: "common.delete" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "provider.configureUsage" }),
+    ).toBeInTheDocument();
+
+    // When no secondary or mode items exist in oioiVisual mode, the more trigger itself is omitted.
+    rerender(
+      <ProviderCardActions
+        providerName="Codex官方版"
+        oioiVisual={true}
+        presentation={{ buttons: [], chips: [] }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "providerCard.action.more" }),
+    ).not.toBeInTheDocument();
+  });
+});

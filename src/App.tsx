@@ -2042,10 +2042,6 @@ function App() {
           }}
           searchTerm={providerSearchTerm}
           onSearchTermChange={setProviderSearchTerm}
-          onAddProvider={() => {
-            if (currentView !== "providers") selectApp("codex");
-            openAddProvider(currentModeView);
-          }}
           showAdvancedModes={showAdvancedModes}
           onToggleAdvancedModes={() => {
             setShowAdvancedModes((prev) => !prev);

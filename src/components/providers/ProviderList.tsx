@@ -71,7 +71,10 @@ import {
   type ProviderSection,
   type SwitchModeInput,
 } from "@/components/providers/presentation";
-import { resolveCodexModeDisplay } from "@/components/providers/codexModeDisplay";
+import {
+  filterAndOrderFixedCodexModes,
+  resolveCodexModeDisplay,
+} from "@/components/providers/codexModeDisplay";
 import { appHas } from "@/config/appSpecs";
 
 /** 切换式应用（Claude Code / Codex / Gemini CLI / Grok Build）的模式状态和动作，由供应商页传入。 */
@@ -359,10 +362,19 @@ export function ProviderList({
     }
   }, [isSearchOpen, focusSearch]);
 
+  const isFixedOiOiCodexList = Boolean(oioiVisual && appId === "codex");
+  const visibleProviders = useMemo(
+    () =>
+      isFixedOiOiCodexList
+        ? filterAndOrderFixedCodexModes(sortedProviders)
+        : sortedProviders,
+    [isFixedOiOiCodexList, sortedProviders],
+  );
+
   // 每家可被搜到的文字：名称、备注、官网、请求地址（请求地址要解析配置，只随列表变化重算）
   const searchIndex = useMemo(
     () =>
-      sortedProviders.map((provider) => {
+      visibleProviders.map((provider) => {
         const modeDisplay =
           oioiVisual && appId === "codex"
             ? resolveCodexModeDisplay(provider, t)
@@ -382,7 +394,7 @@ export function ProviderList({
             .toLowerCase(),
         };
       }),
-    [appId, oioiVisual, sortedProviders, t],
+    [appId, oioiVisual, visibleProviders, t],
   );
 
   const searchKeyword =
@@ -406,17 +418,17 @@ export function ProviderList({
   // 关掉面板就不再过滤：搜索词留着，下次打开还在，但列表不会悄悄少几家
   const filteredProviders = useMemo(() => {
     const keyword = searchKeyword;
-    if (!keyword) return sortedProviders;
+    if (!keyword) return visibleProviders;
     return searchIndex
       .filter((entry) => entry.text.includes(keyword))
       .map((entry) => entry.provider);
-  }, [searchKeyword, searchIndex, sortedProviders]);
+  }, [searchKeyword, searchIndex, visibleProviders]);
 
   const sections = useMemo<ProviderSection[]>(() => {
     if (switchMode) {
       // 队列按没过滤的全部供应商剔掉已不存在的 id：序号和上下移要按完整队列算，
       // 搜索只决定画哪些卡
-      const known = new Set(sortedProviders.map((p) => p.id));
+      const known = new Set(visibleProviders.map((p) => p.id));
       return buildSwitchSections({
         ...switchMode,
         app: appId,
@@ -503,7 +515,7 @@ export function ProviderList({
     switchMode,
     appId,
     t,
-    sortedProviders,
+    visibleProviders,
     filteredProviders,
     onSwitch,
     onOpenTerminal,
@@ -588,7 +600,7 @@ export function ProviderList({
     />
   );
 
-  if (isLoading || (isLiveMembershipPending && sortedProviders.length > 0)) {
+  if (isLoading || (isLiveMembershipPending && visibleProviders.length > 0)) {
     return (
       <div className="space-y-2">
         {[0, 1, 2].map((index) => (
@@ -611,7 +623,7 @@ export function ProviderList({
   );
 
   if (
-    sortedProviders.length === 0 &&
+    visibleProviders.length === 0 &&
     !dshAccountCard &&
     !mirrorPlaceholderCard
   ) {

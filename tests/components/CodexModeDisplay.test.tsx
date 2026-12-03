@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { TFunction } from "i18next";
 import {
   OIOI_MANAGED_PROVIDER_ID,
+  filterAndOrderFixedCodexModes,
+  isFixedCodexModeProvider,
   resolveCodexModeDisplay,
 } from "@/components/providers/codexModeDisplay";
+import type { Provider } from "@/types";
 import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
 
 const t = ((key: string) => {
@@ -59,5 +62,37 @@ describe("resolveCodexModeDisplay", () => {
     expect(custom.kind).toBe("custom");
     expect(custom.displayName).toBe("Custom Node");
     expect(custom.defaultDescription).toBeUndefined();
+  });
+
+  it("filters out custom/copy/default providers and pins mirror before official", () => {
+    const mk = (id: string, name: string): Provider => ({
+      id,
+      name,
+      settingsConfig: {},
+    });
+    expect(
+      isFixedCodexModeProvider(mk(OIOI_MANAGED_PROVIDER_ID, "OiOi API")),
+    ).toBe(true);
+    expect(
+      isFixedCodexModeProvider(
+        mk(CODEX_OFFICIAL_PROVIDER_ID, "OpenAI Official"),
+      ),
+    ).toBe(true);
+    expect(isFixedCodexModeProvider(mk("default", "default"))).toBe(false);
+    expect(isFixedCodexModeProvider(mk("oioi-copy-1", "OiOi API copy"))).toBe(
+      false,
+    );
+
+    const ordered = filterAndOrderFixedCodexModes([
+      mk("default", "default"),
+      mk(CODEX_OFFICIAL_PROVIDER_ID, "OpenAI Official"),
+      mk("oioi-copy-1", "OiOi API copy"),
+      mk(OIOI_MANAGED_PROVIDER_ID, "OiOi API"),
+      mk("oioi-copy-2", "OiOi API copy"),
+    ]);
+    expect(ordered.map((p) => p.id)).toEqual([
+      OIOI_MANAGED_PROVIDER_ID,
+      CODEX_OFFICIAL_PROVIDER_ID,
+    ]);
   });
 });

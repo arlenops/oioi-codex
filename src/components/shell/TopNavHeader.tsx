@@ -55,7 +55,7 @@ export interface TopNavHeaderProps {
   onSearchOpenChange: (open: boolean) => void;
   searchTerm: string;
   onSearchTermChange: (value: string) => void;
-  onAddProvider: () => void;
+  onAddProvider?: () => void;
   showAdvancedModes: boolean;
   onToggleAdvancedModes: () => void;
   onOpenConfigDir: () => void;
@@ -380,9 +380,11 @@ export function TopNavHeader({
               </DropdownMenuTrigger>
             </HoverTip>
             <DropdownMenuContent align="end" className="min-w-[190px]">
-              <DropdownMenuItem onSelect={onAddProvider}>
-                {t("oioiShell.addProvider")}
-              </DropdownMenuItem>
+              {onAddProvider && (
+                <DropdownMenuItem onSelect={onAddProvider}>
+                  {t("oioiShell.addProvider")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={onToggleAdvancedModes}>
                 {showAdvancedModes
                   ? t("oioiShell.hideAdvancedModes")

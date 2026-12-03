@@ -569,22 +569,7 @@ export function ProviderCard({
             : "flex min-h-card items-center gap-3 py-card-y pe-3 ps-2",
         )}
       >
-        {isOiOiCodexCard ? (
-          dragHandleProps && (
-            <button
-              type="button"
-              className={cn(
-                "absolute start-1 top-1/2 hidden h-6 w-4 -translate-y-1/2 cursor-grab items-center justify-center text-fg-3 opacity-0 transition-opacity sm:flex sm:group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing",
-                dragHandleProps.isDragging && "cursor-grabbing opacity-100",
-              )}
-              aria-label={t("provider.dragHandle")}
-              {...dragHandleProps.attributes}
-              {...dragHandleProps.listeners}
-            >
-              <GripVertical className="h-3.5 w-3.5" />
-            </button>
-          )
-        ) : dragHandleProps ? (
+        {isOiOiCodexCard ? null : dragHandleProps ? (
           <button
             type="button"
             className={cn(
@@ -883,7 +868,9 @@ export function ProviderCard({
             onDelete={() => onDelete(provider)}
             onDuplicate={
               // CodeBuddy 的卡片 ID 就是 models.json 里的模型 id（发给上游的模型名），副本只能换一个
-              // 不存在的 id 且编辑时改不了；官方登录卡另建即可，所以 CodeBuddy 不提供复制
+              // 不存在的 id 且编辑时改不了；官方登录卡另建即可，所以 CodeBuddy 不提供复制；
+              // OiOi-Codex 只保留固定双模式，不产生副卡片
+              !isOiOiCodexCard &&
               onDuplicate &&
               !(appId === "kimi" && isOfficial) &&
               appId !== "codebuddy"

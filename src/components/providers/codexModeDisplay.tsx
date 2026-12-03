@@ -58,6 +58,29 @@ export function resolveCodexModeDisplay(
   };
 }
 
+export function isFixedCodexModeProvider(
+  provider: Pick<Provider, "id">,
+): boolean {
+  return (
+    provider.id === OIOI_MANAGED_PROVIDER_ID ||
+    provider.id === CODEX_OFFICIAL_PROVIDER_ID
+  );
+}
+
+export function filterAndOrderFixedCodexModes(
+  providers: Provider[],
+): Provider[] {
+  const rank = (id: string) =>
+    id === OIOI_MANAGED_PROVIDER_ID
+      ? 0
+      : id === CODEX_OFFICIAL_PROVIDER_ID
+        ? 1
+        : 2;
+  return providers
+    .filter((provider) => isFixedCodexModeProvider(provider))
+    .sort((a, b) => rank(a.id) - rank(b.id));
+}
+
 export function CodexModeIcon({ kind }: { kind: "mirror" | "official" }) {
   if (kind === "mirror") {
     return (
