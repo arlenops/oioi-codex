@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.3] - 2026-12-03
+
+Added ChatGPT / Codex desktop app detection and one-click client launch to Environment Check and the account panel, downgraded Node.js and Codex CLI to optional, and simplified the fixed dual-mode card actions.
+
+### Added
+
+- **ChatGPT Desktop App Detection & One-Click Launch**: Added `OiOiDesktopAppStatus`, `probe_desktop_app_blocking`, `open_desktop_app_blocking`, and the `oioi_account_open_desktop_app` Tauri command (`openDesktopApp()` in [oioiAccount](src/lib/api/oioiAccount.ts)), verifying installed ChatGPT / Codex desktop apps and bundled Codex components in [OiOiEnvCheckDialog](src/components/oioi/OiOiEnvCheckDialog.tsx) and adding the Card 3 `Launch Now` (`立即开始`) launch button in [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx).
+
+### Changed
+
+- **Optional Node.js & Codex CLI Environment Checks**: Downgraded Node.js/npm & Codex CLI checks to optional in [OiOiEnvCheckDialog](src/components/oioi/OiOiEnvCheckDialog.tsx) so missing or older Node.js no longer blocks readiness, and switched the macOS/Windows footer primary button to `Open ChatGPT` while preserving Codex CLI fallback on Linux.
+- **Streamlined Fixed Mode Card Actions**: Simplified the fixed `Codex镜像版` & `Codex官方版` cards in [ProviderCard](src/components/providers/ProviderCard.tsx) and [ProviderCardActions](src/components/providers/ProviderCardActions.tsx) to show `Current Mode` (`当前模式`) status and the `Switch Mode` (`切换模式`) pill button while hiding terminal, duplicate, test, and usage configuration actions.
+
 ## [0.4.2] - 2026-12-03
 
 Streamlined the OiOi-Codex compute mode switcher to display only the fixed Mirror and Official modes and removed redundant edit/mutation actions from mode cards.

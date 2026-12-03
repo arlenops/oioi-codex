@@ -243,6 +243,18 @@ export interface OiOiCodexConfigCheck {
   error?: string | null;
 }
 
+export interface OiOiDesktopAppStatus {
+  installed: boolean;
+  supported: boolean;
+  appName?: string | null;
+  version?: string | null;
+  bundleId?: string | null;
+  path?: string | null;
+  hasBundledCodex: boolean;
+  launchTarget?: string | null;
+  error?: string | null;
+}
+
 export interface OiOiEnvironmentCheckView {
   platform: string;
   arch: string;
@@ -250,6 +262,7 @@ export interface OiOiEnvironmentCheckView {
   npm: OiOiNpmStatus;
   codexCliVersion?: string | null;
   codexConfig: OiOiCodexConfigCheck;
+  desktopApp?: OiOiDesktopAppStatus;
 }
 
 export interface OiOiConnectivityProbe {
@@ -409,6 +422,9 @@ export const oioiAccountApi = {
 
   checkEnvironment: (): Promise<OiOiEnvironmentCheckView> =>
     invoke("oioi_account_check_environment"),
+
+  openDesktopApp: (): Promise<string> =>
+    invoke("oioi_account_open_desktop_app"),
 
   testConnectivity: (): Promise<OiOiConnectivityCheckView> =>
     invoke("oioi_account_test_connectivity"),

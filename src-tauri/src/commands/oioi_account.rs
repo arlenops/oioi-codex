@@ -100,6 +100,11 @@ pub async fn oioi_account_check_environment(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_open_desktop_app() -> Result<String, String> {
+    oioi_account::open_desktop_app().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_test_connectivity(
     state: State<'_, AppState>,
 ) -> Result<OiOiConnectivityCheckView, String> {

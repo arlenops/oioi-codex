@@ -232,4 +232,49 @@ describe("ProviderCardActions — OiOi-Codex fixed mode UI", () => {
       screen.queryByRole("button", { name: "providerCard.action.more" }),
     ).not.toBeInTheDocument();
   });
+
+  it("renders currentMode status badge and switchMode pill button in oioiVisual mode", async () => {
+    const user = userEvent.setup();
+    const onSwitch = vi.fn();
+    const { rerender } = render(
+      <ProviderCardActions
+        providerName="Codex镜像版"
+        oioiVisual={true}
+        presentation={{
+          status: { label: "providerCard.status.inUse", dot: "direct" },
+          buttons: [],
+          chips: [],
+        }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("codexMode.currentMode")).toBeInTheDocument();
+
+    rerender(
+      <ProviderCardActions
+        providerName="Codex官方版"
+        oioiVisual={true}
+        presentation={{
+          buttons: [
+            {
+              key: "switch",
+              label: "providerCard.action.switch",
+              onClick: onSwitch,
+            },
+          ],
+          chips: [],
+        }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    const switchBtn = screen.getByRole("button", {
+      name: "codexMode.switchMode",
+    });
+    await user.click(switchBtn);
+    expect(onSwitch).toHaveBeenCalledTimes(1);
+  });
 });

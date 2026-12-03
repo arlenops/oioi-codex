@@ -9,6 +9,7 @@ import {
   KeyRound,
   LogIn,
   LogOut,
+  Play,
   RefreshCw,
   Sparkles,
   Terminal,
@@ -92,6 +93,7 @@ export function OiOiAccountPanel({
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [envCheckOpen, setEnvCheckOpen] = useState(false);
   const [openingTerminal, setOpeningTerminal] = useState(false);
+  const [launchingApp, setLaunchingApp] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const loadBootstrap = useCallback(
@@ -356,6 +358,19 @@ export function OiOiAccountPanel({
       toast.error(errorMessage(err, "打开 Codex 终端失败"));
     } finally {
       setOpeningTerminal(false);
+    }
+  };
+
+  const handleOpenDesktopApp = async () => {
+    if (launchingApp) return;
+    setLaunchingApp(true);
+    try {
+      const appName = await oioiAccountApi.openDesktopApp();
+      toast.success(t("oioiAccount.launchAppSuccess", { app: appName }));
+    } catch (err) {
+      toast.error(errorMessage(err, t("oioiAccount.launchAppFailed")));
+    } finally {
+      setLaunchingApp(false);
     }
   };
 
@@ -835,33 +850,55 @@ export function OiOiAccountPanel({
             </Select>
           </div>
 
-          {/* Card 3: Default Codex Model */}
+          {/* Card 3: Default Codex Model & Launch Client */}
           <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
-              {t("oioiAccount.defaultModelLabel")}
-            </span>
-            <Select
-              value={bootstrap.currentModel}
-              onValueChange={(value) => void handleSetModel(value)}
-              disabled={settingModel || modelList.length === 0}
-            >
-              <SelectTrigger className="h-[42px] rounded-xl border-black/[0.09] bg-white px-3.5 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
-                <SelectValue
-                  placeholder={t("oioiAccount.defaultModelPlaceholder")}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {modelList.map((model) => (
-                  <SelectItem
-                    key={model}
-                    value={model}
-                    className="font-mono text-xs"
-                  >
-                    {model}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center justify-between gap-2 text-xs text-[#6e6e6e] dark:text-[#999]">
+              <span>{t("oioiAccount.defaultModelLabel")}</span>
+              <span className="truncate text-[11px] opacity-80">
+                {t("oioiAccount.launchCodexClientTip")}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <Select
+                  value={bootstrap.currentModel}
+                  onValueChange={(value) => void handleSetModel(value)}
+                  disabled={settingModel || modelList.length === 0}
+                >
+                  <SelectTrigger className="h-[42px] w-full rounded-xl border-black/[0.09] bg-white px-3.5 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
+                    <SelectValue
+                      placeholder={t("oioiAccount.defaultModelPlaceholder")}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelList.map((model) => (
+                      <SelectItem
+                        key={model}
+                        value={model}
+                        className="font-mono text-xs"
+                      >
+                        {model}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <HoverTip content={t("oioiAccount.launchCodexClientTip")}>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenDesktopApp()}
+                  disabled={launchingApp || syncing}
+                  className="inline-flex h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0d0d0d] px-3.5 text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-[#0d0d0d]"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>
+                    {launchingApp
+                      ? t("oioiAccount.launchingApp")
+                      : t("oioiAccount.launchNow")}
+                  </span>
+                </button>
+              </HoverTip>
+            </div>
           </div>
         </div>
       ) : (

@@ -1,0 +1,20 @@
+{
+  "version": "0.4.3",
+  "items": [
+    {
+      "type": "new",
+      "zh": "环境体检新增 ChatGPT 桌面端检测与一键打开，Node.js 降为可选",
+      "en": "Detect and open the ChatGPT desktop app in Environment Check; Node.js and CLI are now optional"
+    },
+    {
+      "type": "new",
+      "zh": "主面板新增「立即开始」按钮，一键启动 ChatGPT 客户端",
+      "en": "Added a Launch Now button in the account panel to open the ChatGPT / Codex desktop client"
+    },
+    {
+      "type": "improve",
+      "zh": "固定双算力模式卡片精简为「当前模式」标识与「切换模式」主按钮",
+      "en": "Streamlined fixed Mirror and Official mode cards to Current Mode status and Switch Mode button"
+    }
+  ]
+}

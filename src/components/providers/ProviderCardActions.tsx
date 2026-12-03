@@ -2,6 +2,7 @@ import type * as React from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   ChevronRight,
   CircleDot,
@@ -134,7 +135,9 @@ export function ProviderCardActions({
                   status.dot === "direct" ? "bg-emerald-400" : DOT[status.dot],
                 )}
               />
-              {status.label}
+              {status.dot === "direct"
+                ? t("codexMode.currentMode")
+                : status.label}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-body font-medium text-fg-1">
@@ -371,6 +374,25 @@ function PrimaryButton({
   button: CardButton;
   oioiVisual?: boolean;
 }) {
+  const { t } = useTranslation();
+  if (oioiVisual && (button.key === "switch" || button.key === "exitAndUse")) {
+    const labelText =
+      button.key === "switch" ? t("codexMode.switchMode") : button.label;
+    return (
+      <IconAction tip={button.label} disabledReason={button.disabledReason}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 rounded-full border-black/[0.12] bg-white px-3.5 text-xs font-medium text-[#0d0d0d] hover:bg-black/[0.05] dark:border-white/[0.16] dark:bg-[#1e1e1e] dark:text-white dark:hover:bg-white/10"
+          aria-label={labelText}
+          onClick={button.onClick}
+        >
+          <ArrowLeftRight className="me-1.5 h-3.5 w-3.5" strokeWidth={1.8} />
+          <span>{labelText}</span>
+        </Button>
+      </IconAction>
+    );
+  }
   const Icon = BUTTON_ICON[button.key] ?? CircleDot;
   const icon = <Icon className="h-4 w-4" strokeWidth={1.5} />;
   return (

@@ -7,6 +7,9 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
+  Info,
+  Play,
   RefreshCw,
   Terminal,
   Wrench,
@@ -51,6 +54,9 @@ function errMsg(err: unknown, fallback: string): string {
   if (typeof err === "string" && err.trim()) return err;
   return fallback;
 }
+
+const CHATGPT_DOWNLOAD_URL = "https://chatgpt.com/download";
+const CHATGPT_WINGET_COMMAND = "winget install --id 9PLM9XGG6VKS -s msstore";
 
 function nodeInstallHint(platform: string): { label: string; command: string } {
   switch (platform) {
@@ -97,6 +103,7 @@ export function OiOiEnvCheckDialog({
     useState<OiOiConnectivityCheckView | null>(null);
   const [connError, setConnError] = useState<string | null>(null);
   const [launchingTerminal, setLaunchingTerminal] = useState(false);
+  const [launchingDesktopApp, setLaunchingDesktopApp] = useState(false);
 
   const runEnvCheck = useCallback(async () => {
     setChecking(true);
@@ -214,11 +221,23 @@ export function OiOiEnvCheckDialog({
     setLaunchingTerminal(true);
     try {
       await providersApi.openTerminal("oioi-managed", "codex");
-      toast.success("已打开 Codex 终端");
+      toast.success(t("oioiAccount.envCheckTerminalOpened"));
     } catch (err) {
-      toast.error(errMsg(err, "打开终端失败，请确认本机终端权限"));
+      toast.error(errMsg(err, t("oioiAccount.envCheckTerminalOpenFailed")));
     } finally {
       setLaunchingTerminal(false);
+    }
+  };
+
+  const handleOpenDesktopApp = async () => {
+    setLaunchingDesktopApp(true);
+    try {
+      const appName = await oioiAccountApi.openDesktopApp();
+      toast.success(t("oioiAccount.launchAppSuccess", { app: appName }));
+    } catch (err) {
+      toast.error(errMsg(err, t("oioiAccount.launchAppFailed")));
+    } finally {
+      setLaunchingDesktopApp(false);
     }
   };
 
@@ -230,6 +249,15 @@ export function OiOiEnvCheckDialog({
     isUpdateAvailable(codexVersion, codexTool?.latest_version ?? null);
   const nodeBlocked = codexTool?.update_blocked_by_node ?? null;
 
+  const desktopApp = envData?.desktopApp;
+  const desktopSupported = desktopApp
+    ? desktopApp.supported
+    : envData?.platform !== "linux";
+  const desktopAppInstalled = Boolean(desktopApp?.installed);
+  const desktopAppHasCodex = Boolean(
+    desktopApp?.installed && desktopApp?.hasBundledCodex,
+  );
+
   const configOk = Boolean(
     envData?.codexConfig.configTomlValid &&
       envData?.codexConfig.authJsonExists &&
@@ -237,7 +265,7 @@ export function OiOiEnvCheckDialog({
   );
   const codexCliOk = Boolean(codexVersion) && !codexBroken;
   const allBasicsReady = Boolean(
-    envData?.node.meetsMinimum && codexCliOk && configOk,
+    (desktopSupported ? desktopAppHasCodex : codexCliOk) && configOk,
   );
   const hint = nodeInstallHint(envData?.platform || "macos");
 
@@ -279,18 +307,24 @@ export function OiOiEnvCheckDialog({
             </div>
           ) : null}
 
-          {/* 1. Node.js & npm */}
+          {/* 1. Node.js & npm (optional for desktop app users) */}
           <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {envData?.node.meetsMinimum ? (
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                 ) : (
-                  <AlertCircle className="h-4 w-4 text-amber-500" />
+                  <Info className="h-4 w-4 text-fg-3" />
                 )}
                 <span className="text-sm font-semibold text-fg-1">
                   {t("oioiAccount.envCheckNodeTitle")}
                 </span>
+                <Badge
+                  variant="secondary"
+                  className="rounded-full text-[10px] font-normal"
+                >
+                  {t("oioiAccount.envCheckOptionalBadge")}
+                </Badge>
               </div>
               {checking && !envData ? (
                 <Badge variant="outline">
@@ -305,14 +339,14 @@ export function OiOiEnvCheckDialog({
                   {envData.npm.version ? ` · npm ${envData.npm.version}` : ""}
                 </Badge>
               ) : envData?.node.installed ? (
-                <Badge variant="destructive">
+                <Badge variant="secondary">
                   {t("oioiAccount.envCheckNodeLowVersion", {
                     version: envData.node.version || "?",
                   })}
                 </Badge>
               ) : (
-                <Badge variant="destructive">
-                  {t("oioiAccount.envCheckNodeMissing")}
+                <Badge variant="secondary">
+                  {t("oioiAccount.envCheckNodeMissingOptional")}
                 </Badge>
               )}
             </div>
@@ -326,9 +360,9 @@ export function OiOiEnvCheckDialog({
             ) : null}
 
             {envData && !envData.node.meetsMinimum ? (
-              <div className="mt-2.5 space-y-2">
+              <div className="mt-2 space-y-2">
                 <p className="text-xs text-fg-2">
-                  {t("oioiAccount.envCheckNodeHint")}
+                  {t("oioiAccount.envCheckNodeOptionalHint")}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -362,120 +396,258 @@ export function OiOiEnvCheckDialog({
             ) : null}
           </div>
 
-          {/* 2. Codex CLI */}
-          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {codexCliOk ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                ) : (
-                  <AlertCircle className="h-4 w-4 text-amber-500" />
-                )}
-                <span className="text-sm font-semibold text-fg-1">
-                  {t("oioiAccount.envCheckCodexTitle")}
-                </span>
-              </div>
-              {checking && !envData ? (
-                <Badge variant="outline">
-                  {t("oioiAccount.envCheckChecking")}
-                </Badge>
-              ) : codexBroken ? (
-                <Badge variant="destructive">
-                  {t("oioiAccount.envCheckCodexBroken")}
-                </Badge>
-              ) : codexVersion ? (
-                <Badge
-                  variant="outline"
-                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                >
-                  {codexHasUpdate && codexTool?.latest_version
-                    ? t("oioiAccount.envCheckCodexUpdateTo", {
-                        version: codexVersion,
-                        latest: codexTool.latest_version,
-                      })
-                    : t("oioiAccount.envCheckCodexReady", {
-                        version: codexVersion,
-                      })}
-                </Badge>
-              ) : (
-                <Badge variant="destructive">
-                  {t("oioiAccount.envCheckCodexMissing")}
-                </Badge>
-              )}
-            </div>
-
-            {codexTool?.error ? (
-              <p className="mt-1.5 text-xs text-destructive">
-                {codexTool.error}
-              </p>
-            ) : null}
-
-            {installProgressLine ? (
-              <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-[11px] text-fg-2">
-                <RefreshCw className="h-3 w-3 shrink-0 animate-spin text-primary" />
-                <span className="truncate">{installProgressLine}</span>
-              </div>
-            ) : null}
-
-            {nodeBlocked ? (
-              <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-                {t("oioiAccount.envCheckNodeBlocked", {
-                  required: nodeBlocked.required,
-                  current: nodeBlocked.current,
-                })}
-              </p>
-            ) : null}
-
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              {!codexCliOk ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={installingCodex}
-                  onClick={() => void handleInstallOrUpdateCodex("install")}
-                >
-                  {installingCodex ? (
-                    <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+          {/* 2. ChatGPT Desktop App (macOS / Windows) or Codex CLI fallback (Linux) */}
+          {desktopSupported ? (
+            <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {desktopAppHasCodex ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                   ) : (
-                    <Wrench className="me-1.5 h-3.5 w-3.5" />
+                    <AlertCircle className="h-4 w-4 text-amber-500" />
                   )}
-                  {installingCodex
-                    ? t("oioiAccount.envCheckInstallingCodex")
-                    : t("oioiAccount.envCheckInstallCodex")}
-                </Button>
-              ) : codexHasUpdate && !nodeBlocked ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={installingCodex}
-                  onClick={() => void handleInstallOrUpdateCodex("update")}
-                >
-                  <RefreshCw
-                    className={`me-1.5 h-3.5 w-3.5 ${installingCodex ? "animate-spin" : ""}`}
-                  />
-                  {installingCodex
-                    ? t("oioiAccount.envCheckUpdatingCodex")
-                    : t("oioiAccount.envCheckUpdateCodex")}
-                </Button>
+                  <span className="text-sm font-semibold text-fg-1">
+                    {t("oioiAccount.envCheckDesktopAppTitle")}
+                  </span>
+                </div>
+                {checking && !envData ? (
+                  <Badge variant="outline">
+                    {t("oioiAccount.envCheckChecking")}
+                  </Badge>
+                ) : desktopAppHasCodex ? (
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  >
+                    {desktopApp?.version
+                      ? t("oioiAccount.envCheckDesktopAppInstalled", {
+                          version: desktopApp.version,
+                        })
+                      : t("oioiAccount.envCheckDesktopAppInstalledNoVer")}
+                  </Badge>
+                ) : desktopAppInstalled ? (
+                  <Badge
+                    variant="outline"
+                    className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  >
+                    {desktopApp?.version
+                      ? t("oioiAccount.envCheckDesktopAppLegacy", {
+                          version: desktopApp.version,
+                        })
+                      : t("oioiAccount.envCheckDesktopAppLegacyNoVer")}
+                  </Badge>
+                ) : (
+                  <Badge variant="destructive">
+                    {t("oioiAccount.envCheckDesktopAppMissing")}
+                  </Badge>
+                )}
+              </div>
+
+              {desktopApp?.path ? (
+                <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
+                  {t("oioiAccount.envCheckPathPrefix", {
+                    path: desktopApp.path,
+                  })}
+                </p>
               ) : null}
 
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void handleCopyCommand(
-                    "npm install -g @openai/codex --registry=https://registry.npmmirror.com",
-                    "npm",
-                  )
-                }
-              >
-                <Copy className="me-1.5 h-3.5 w-3.5" />
-                {t("oioiAccount.envCheckCopyMirrorInstall")}
-              </Button>
+              {desktopAppInstalled && !desktopAppHasCodex ? (
+                <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+                  {t("oioiAccount.envCheckDesktopAppLegacyHint")}
+                </p>
+              ) : null}
+
+              {envData && !desktopAppInstalled ? (
+                <p className="mt-1.5 text-xs text-fg-2">
+                  {t("oioiAccount.envCheckDesktopAppMissingHint")}
+                </p>
+              ) : null}
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                {desktopAppInstalled ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={desktopAppHasCodex ? "outline" : "neutral"}
+                    disabled={launchingDesktopApp}
+                    onClick={() => void handleOpenDesktopApp()}
+                  >
+                    <Play className="me-1.5 h-3.5 w-3.5" />
+                    {launchingDesktopApp
+                      ? t("oioiAccount.envCheckOpeningChatGPT")
+                      : t("oioiAccount.envCheckOpenChatGPT")}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() =>
+                      void settingsApi.openExternal(CHATGPT_DOWNLOAD_URL)
+                    }
+                  >
+                    <Download className="me-1.5 h-3.5 w-3.5" />
+                    {t("oioiAccount.envCheckDownloadChatGPT")}
+                  </Button>
+                )}
+
+                {desktopAppInstalled && !desktopAppHasCodex ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void settingsApi.openExternal(CHATGPT_DOWNLOAD_URL)
+                    }
+                  >
+                    <ExternalLink className="me-1.5 h-3.5 w-3.5" />
+                    {t("oioiAccount.envCheckUpdateChatGPT")}
+                  </Button>
+                ) : null}
+
+                {!desktopAppInstalled && envData?.platform === "windows" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      void handleCopyCommand(CHATGPT_WINGET_COMMAND, "winget")
+                    }
+                  >
+                    <Copy className="me-1.5 h-3.5 w-3.5" />
+                    {t("oioiAccount.envCheckCopyWinget")}
+                  </Button>
+                ) : null}
+              </div>
+
+              {/* 可选 Codex CLI 兼容提示 */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-2 text-[11px] text-fg-2 dark:border-white/[0.08]">
+                <span>{t("oioiAccount.envCheckCliOptionalLabel")}</span>
+                <span className="font-mono">
+                  {codexCliOk && codexVersion
+                    ? t("oioiAccount.envCheckCodexReady", {
+                        version: codexVersion,
+                      })
+                    : codexBroken
+                      ? t("oioiAccount.envCheckCodexBroken")
+                      : t("oioiAccount.envCheckCliOptionalMissing")}
+                </span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {codexCliOk ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  ) : (
+                    <AlertCircle className="h-4 w-4 text-amber-500" />
+                  )}
+                  <span className="text-sm font-semibold text-fg-1">
+                    {t("oioiAccount.envCheckCodexTitle")}
+                  </span>
+                </div>
+                {checking && !envData ? (
+                  <Badge variant="outline">
+                    {t("oioiAccount.envCheckChecking")}
+                  </Badge>
+                ) : codexBroken ? (
+                  <Badge variant="destructive">
+                    {t("oioiAccount.envCheckCodexBroken")}
+                  </Badge>
+                ) : codexVersion ? (
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  >
+                    {codexHasUpdate && codexTool?.latest_version
+                      ? t("oioiAccount.envCheckCodexUpdateTo", {
+                          version: codexVersion,
+                          latest: codexTool.latest_version,
+                        })
+                      : t("oioiAccount.envCheckCodexReady", {
+                          version: codexVersion,
+                        })}
+                  </Badge>
+                ) : (
+                  <Badge variant="destructive">
+                    {t("oioiAccount.envCheckCodexMissing")}
+                  </Badge>
+                )}
+              </div>
+
+              {codexTool?.error ? (
+                <p className="mt-1.5 text-xs text-destructive">
+                  {codexTool.error}
+                </p>
+              ) : null}
+
+              {installProgressLine ? (
+                <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-[11px] text-fg-2">
+                  <RefreshCw className="h-3 w-3 shrink-0 animate-spin text-primary" />
+                  <span className="truncate">{installProgressLine}</span>
+                </div>
+              ) : null}
+
+              {nodeBlocked ? (
+                <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                  {t("oioiAccount.envCheckNodeBlocked", {
+                    required: nodeBlocked.required,
+                    current: nodeBlocked.current,
+                  })}
+                </p>
+              ) : null}
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                {!codexCliOk ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={installingCodex}
+                    onClick={() => void handleInstallOrUpdateCodex("install")}
+                  >
+                    {installingCodex ? (
+                      <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wrench className="me-1.5 h-3.5 w-3.5" />
+                    )}
+                    {installingCodex
+                      ? t("oioiAccount.envCheckInstallingCodex")
+                      : t("oioiAccount.envCheckInstallCodex")}
+                  </Button>
+                ) : codexHasUpdate && !nodeBlocked ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={installingCodex}
+                    onClick={() => void handleInstallOrUpdateCodex("update")}
+                  >
+                    <RefreshCw
+                      className={`me-1.5 h-3.5 w-3.5 ${installingCodex ? "animate-spin" : ""}`}
+                    />
+                    {installingCodex
+                      ? t("oioiAccount.envCheckUpdatingCodex")
+                      : t("oioiAccount.envCheckUpdateCodex")}
+                  </Button>
+                ) : null}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void handleCopyCommand(
+                      "npm install -g @openai/codex --registry=https://registry.npmmirror.com",
+                      "npm",
+                    )
+                  }
+                >
+                  <Copy className="me-1.5 h-3.5 w-3.5" />
+                  {t("oioiAccount.envCheckCopyMirrorInstall")}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* 3. ~/.codex Managed Config */}
           <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
@@ -670,7 +842,9 @@ export function OiOiEnvCheckDialog({
         <DialogFooter className="border-t border-border">
           <span className="me-auto text-[11px] text-fg-2">
             {allBasicsReady
-              ? t("oioiAccount.envCheckFooterReady")
+              ? desktopSupported
+                ? t("oioiAccount.envCheckFooterReadyDesktop")
+                : t("oioiAccount.envCheckFooterReady")
               : t("oioiAccount.envCheckFooterPending")}
           </span>
           <Button
@@ -681,17 +855,31 @@ export function OiOiEnvCheckDialog({
           >
             {t("oioiAccount.envCheckClose")}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!configOk || launchingTerminal}
-            onClick={() => void handleLaunchTerminal()}
-          >
-            <Terminal className="me-1.5 h-3.5 w-3.5" />
-            {launchingTerminal
-              ? t("oioiAccount.envCheckOpeningTerminal")
-              : t("oioiAccount.envCheckOpenTerminal")}
-          </Button>
+          {desktopSupported ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={checking || !desktopAppInstalled || launchingDesktopApp}
+              onClick={() => void handleOpenDesktopApp()}
+            >
+              <Play className="me-1.5 h-3.5 w-3.5" />
+              {launchingDesktopApp
+                ? t("oioiAccount.envCheckOpeningChatGPT")
+                : t("oioiAccount.envCheckOpenChatGPT")}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              disabled={!configOk || launchingTerminal}
+              onClick={() => void handleLaunchTerminal()}
+            >
+              <Terminal className="me-1.5 h-3.5 w-3.5" />
+              {launchingTerminal
+                ? t("oioiAccount.envCheckOpeningTerminal")
+                : t("oioiAccount.envCheckOpenTerminal")}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

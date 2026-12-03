@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -453,6 +453,27 @@ pub struct OiOiCodexConfigCheck {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiDesktopAppStatus {
+    pub installed: bool,
+    pub supported: bool,
+    #[serde(default)]
+    pub app_name: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub bundle_id: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub has_bundled_codex: bool,
+    #[serde(default)]
+    pub launch_target: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OiOiEnvironmentCheckView {
@@ -462,6 +483,8 @@ pub struct OiOiEnvironmentCheckView {
     pub npm: crate::commands::RuntimeBinaryProbe,
     pub codex_cli_version: Option<String>,
     pub codex_config: OiOiCodexConfigCheck,
+    #[serde(default)]
+    pub desktop_app: OiOiDesktopAppStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2078,6 +2101,474 @@ fn check_codex_live_config_blocking(state: &AppState) -> OiOiCodexConfigCheck {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn run_probe_command_with_timeout(
+    cmd: &mut std::process::Command,
+    timeout: Duration,
+) -> Result<std::process::Output, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd.spawn().map_err(|e| format!("启动探测进程失败: {e}"))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+
+    let stdout_handle = stdout_pipe.map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    });
+    let stderr_handle = stderr_pipe.map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    });
+
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("探测命令执行超时".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("等待探测进程失败: {err}"));
+            }
+        }
+    };
+
+    let stdout = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    Ok(std::process::Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_macos_info_plist_json(
+    raw: &str,
+    app_path: &Path,
+    has_bundled_codex_binary: bool,
+) -> Option<OiOiDesktopAppStatus> {
+    let parsed: Value = serde_json::from_str(raw).ok()?;
+    let bundle_id = parsed
+        .get("CFBundleIdentifier")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let version = parsed
+        .get("CFBundleShortVersionString")
+        .or_else(|| parsed.get("CFBundleVersion"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let app_name = parsed
+        .get("CFBundleDisplayName")
+        .or_else(|| parsed.get("CFBundleName"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            app_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(str::to_string)
+        });
+    let has_bundled_codex =
+        has_bundled_codex_binary || matches!(bundle_id.as_deref(), Some("com.openai.codex"));
+    let path_str = app_path.to_string_lossy().into_owned();
+    Some(OiOiDesktopAppStatus {
+        installed: true,
+        supported: true,
+        app_name,
+        version,
+        bundle_id,
+        path: Some(path_str.clone()),
+        has_bundled_codex,
+        launch_target: Some(path_str),
+        error: None,
+    })
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+struct WindowsAppxCandidate {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    install_location: String,
+    #[serde(default)]
+    package_family_name: String,
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_windows_appx_json(raw: &str) -> Vec<WindowsAppxCandidate> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Vec::new();
+    }
+    if let Ok(list) = serde_json::from_str::<Vec<WindowsAppxCandidate>>(trimmed) {
+        return list
+            .into_iter()
+            .filter(|item| !item.name.trim().is_empty())
+            .collect();
+    }
+    if let Ok(single) = serde_json::from_str::<WindowsAppxCandidate>(trimmed) {
+        if !single.name.trim().is_empty() {
+            return vec![single];
+        }
+    }
+    Vec::new()
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_safe_windows_apps_folder_target(target: &str) -> bool {
+    let Some(rest) = target.strip_prefix("shell:AppsFolder\\") else {
+        return false;
+    };
+    !rest.is_empty()
+        && rest.len() <= 256
+        && rest
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | '!'))
+}
+
+#[cfg(target_os = "macos")]
+fn inspect_macos_app_bundle(app_path: &Path) -> Option<OiOiDesktopAppStatus> {
+    if !app_path.is_dir() {
+        return None;
+    }
+    let plist_path = app_path.join("Contents/Info.plist");
+    if !plist_path.is_file() {
+        return None;
+    }
+    let mut cmd = std::process::Command::new("/usr/bin/plutil");
+    cmd.args(["-convert", "json", "-o", "-"]).arg(&plist_path);
+    let output = run_probe_command_with_timeout(&mut cmd, Duration::from_secs(3)).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let has_bundled_codex = app_path.join("Contents/Resources/codex").exists()
+        || app_path.join("Contents/Resources/codex-cli").exists();
+    let status = parse_macos_info_plist_json(&raw, app_path, has_bundled_codex)?;
+    let matches_openai_app = matches!(
+        status.bundle_id.as_deref(),
+        Some("com.openai.codex" | "com.openai.chat")
+    ) || matches!(
+        app_path.file_name().and_then(|s| s.to_str()),
+        Some("ChatGPT.app" | "Codex.app")
+    );
+    if matches_openai_app {
+        Some(status)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
+    let mut candidates: Vec<PathBuf> = vec![
+        PathBuf::from("/Applications/ChatGPT.app"),
+        PathBuf::from("/Applications/Codex.app"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        let user_apps = home.join("Applications");
+        candidates.push(user_apps.join("ChatGPT.app"));
+        candidates.push(user_apps.join("Codex.app"));
+    }
+
+    let mut fallback: Option<OiOiDesktopAppStatus> = None;
+    let mut seen = std::collections::HashSet::new();
+
+    for path in &candidates {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        if let Some(found) = inspect_macos_app_bundle(path) {
+            if found.has_bundled_codex {
+                return found;
+            }
+            if fallback.is_none() {
+                fallback = Some(found);
+            }
+        }
+    }
+
+    let mut md_cmd = std::process::Command::new("/usr/bin/mdfind");
+    md_cmd.arg("kMDItemCFBundleIdentifier == 'com.openai.codex' || kMDItemCFBundleIdentifier == 'com.openai.chat'");
+    if let Ok(output) = run_probe_command_with_timeout(&mut md_cmd, Duration::from_secs(3)) {
+        if output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for line in stdout.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                let p = PathBuf::from(line);
+                if !seen.insert(p.clone()) {
+                    continue;
+                }
+                if let Some(found) = inspect_macos_app_bundle(&p) {
+                    if found.has_bundled_codex {
+                        return found;
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(found);
+                    }
+                }
+            }
+        }
+    }
+
+    fallback.unwrap_or(OiOiDesktopAppStatus {
+        installed: false,
+        supported: true,
+        ..Default::default()
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-AppxPackage | Where-Object { $_.Name -like 'OpenAI.Codex*' -or $_.Name -like 'OpenAI.ChatGPT*' } | Select-Object Name,Version,InstallLocation,PackageFamilyName | ConvertTo-Json -Compress",
+    ])
+    .creation_flags(CREATE_NO_WINDOW);
+
+    let mut fallback: Option<OiOiDesktopAppStatus> = None;
+
+    if let Ok(output) = run_probe_command_with_timeout(&mut cmd, Duration::from_secs(5)) {
+        if output.status.success() {
+            let raw = String::from_utf8_lossy(&output.stdout);
+            for item in parse_windows_appx_json(&raw) {
+                let install_dir = PathBuf::from(item.install_location.trim());
+                let has_codex = [
+                    "app\\resources\\codex.exe",
+                    "resources\\codex.exe",
+                    "codex.exe",
+                ]
+                .iter()
+                .any(|rel| install_dir.join(rel).is_file())
+                    || item.name.trim().starts_with("OpenAI.Codex");
+                let exe_path = [
+                    "app\\ChatGPT.exe",
+                    "ChatGPT.exe",
+                    "app\\Codex.exe",
+                    "Codex.exe",
+                ]
+                .iter()
+                .map(|rel| install_dir.join(rel))
+                .find(|p| p.is_file());
+                let family = item.package_family_name.trim();
+                let launch_target = if !family.is_empty() {
+                    let target = format!("shell:AppsFolder\\{family}!App");
+                    if is_safe_windows_apps_folder_target(&target) {
+                        Some(target)
+                    } else {
+                        exe_path.as_ref().map(|p| p.to_string_lossy().into_owned())
+                    }
+                } else {
+                    exe_path.as_ref().map(|p| p.to_string_lossy().into_owned())
+                };
+                if launch_target.is_none() && !install_dir.exists() {
+                    continue;
+                }
+                let app_name = if item.name.trim().starts_with("OpenAI.Codex") {
+                    "Codex".to_string()
+                } else {
+                    "ChatGPT".to_string()
+                };
+                let status = OiOiDesktopAppStatus {
+                    installed: true,
+                    supported: true,
+                    app_name: Some(app_name),
+                    version: Some(item.version.trim().to_string()).filter(|s| !s.is_empty()),
+                    bundle_id: Some(item.name.trim().to_string()).filter(|s| !s.is_empty()),
+                    path: (!item.install_location.trim().is_empty())
+                        .then(|| item.install_location.trim().to_string()),
+                    has_bundled_codex: has_codex,
+                    launch_target,
+                    error: None,
+                };
+                if status.has_bundled_codex {
+                    return status;
+                }
+                if fallback.is_none() {
+                    fallback = Some(status);
+                }
+            }
+        }
+    }
+
+    if let Some(found) = fallback {
+        return found;
+    }
+
+    let mut standalone_exes: Vec<PathBuf> = Vec::new();
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(local_app_data).join("Programs");
+        standalone_exes.push(base.join("ChatGPT").join("ChatGPT.exe"));
+        standalone_exes.push(base.join("Codex").join("Codex.exe"));
+    }
+    if let Ok(prog_files) = std::env::var("ProgramFiles") {
+        let base = PathBuf::from(prog_files).join("OpenAI");
+        standalone_exes.push(base.join("ChatGPT").join("ChatGPT.exe"));
+        standalone_exes.push(base.join("Codex").join("Codex.exe"));
+    }
+
+    for exe in standalone_exes {
+        if exe.is_file() {
+            let parent = exe.parent();
+            let has_codex = parent
+                .map(|dir| {
+                    ["resources\\codex.exe", "codex.exe"]
+                        .iter()
+                        .any(|rel| dir.join(rel).is_file())
+                })
+                .unwrap_or(false)
+                || exe
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("Codex"));
+            let app_name = exe
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("ChatGPT")
+                .to_string();
+            let exe_str = exe.to_string_lossy().into_owned();
+            return OiOiDesktopAppStatus {
+                installed: true,
+                supported: true,
+                app_name: Some(app_name),
+                version: None,
+                bundle_id: None,
+                path: Some(exe_str.clone()),
+                has_bundled_codex: has_codex,
+                launch_target: Some(exe_str),
+                error: None,
+            };
+        }
+    }
+
+    OiOiDesktopAppStatus {
+        installed: false,
+        supported: true,
+        ..Default::default()
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
+    OiOiDesktopAppStatus {
+        installed: false,
+        supported: false,
+        ..Default::default()
+    }
+}
+
+fn open_desktop_app_blocking() -> Result<String, String> {
+    let status = probe_desktop_app_blocking();
+    if !status.supported {
+        return Err("当前操作系统暂不支持启动 ChatGPT 桌面软件".to_string());
+    }
+    let Some(target) = status
+        .launch_target
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Err("未检测到已安装的 ChatGPT 客户端，请先前往「环境体检」安装".to_string());
+    };
+    let label = status.app_name.unwrap_or_else(|| "ChatGPT".to_string());
+
+    #[cfg(target_os = "macos")]
+    {
+        let bundle = Path::new(target);
+        if !bundle.is_dir() {
+            return Err(format!("未找到客户端路径: {target}"));
+        }
+        let status_code = std::process::Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(bundle)
+            .status()
+            .map_err(|e| format!("启动 {label} 失败: {e}"))?;
+        if !status_code.success() {
+            return Err(format!(
+                "启动 {label} 失败 (退出码 {:?})",
+                status_code.code()
+            ));
+        }
+        Ok(label)
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if target.starts_with("shell:AppsFolder\\") {
+            if !is_safe_windows_apps_folder_target(target) {
+                return Err("客户端启动目标无效".to_string());
+            }
+            std::process::Command::new("explorer.exe")
+                .arg(target)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("启动 {label} 失败: {e}"))?;
+            return Ok(label);
+        }
+        let exe_path = Path::new(target);
+        if !exe_path.is_file() {
+            return Err(format!("未找到可执行客户端: {target}"));
+        }
+        std::process::Command::new(exe_path)
+            .spawn()
+            .map_err(|e| format!("启动 {label} 失败: {e}"))?;
+        Ok(label)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (target, label);
+        Err("当前操作系统暂不支持启动 ChatGPT 桌面软件".to_string())
+    }
+}
+
+pub async fn open_desktop_app() -> Result<String, String> {
+    tokio::task::spawn_blocking(open_desktop_app_blocking)
+        .await
+        .map_err(|e| format!("启动客户端任务失败: {e}"))?
+}
+
 pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckView, String> {
     let app_state = state.clone();
     tokio::task::spawn_blocking(move || {
@@ -2085,6 +2576,7 @@ pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckV
             let node_handle = scope.spawn(|| crate::commands::probe_runtime_binary("node"));
             let npm_handle = scope.spawn(|| crate::commands::probe_runtime_binary("npm"));
             let codex_handle = scope.spawn(|| crate::commands::local_tool_version("codex"));
+            let desktop_handle = scope.spawn(probe_desktop_app_blocking);
             let cfg_handle = scope.spawn(|| check_codex_live_config_blocking(&app_state));
 
             let node_probe =
@@ -2106,6 +2598,7 @@ pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckV
                         error: Some("npm 探测线程异常".to_string()),
                     });
             let codex_cli_version = codex_handle.join().ok().flatten();
+            let desktop_app = desktop_handle.join().unwrap_or_default();
             let codex_config = cfg_handle
                 .join()
                 .unwrap_or_else(|_| check_codex_live_config_blocking(&app_state));
@@ -2127,6 +2620,7 @@ pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckV
                 npm: npm_probe,
                 codex_cli_version,
                 codex_config,
+                desktop_app,
             }
         })
     })
@@ -2821,11 +3315,24 @@ mod tests {
                 auth_path: "/tmp/.codex/auth.json".to_string(),
                 error: None,
             },
+            desktop_app: OiOiDesktopAppStatus {
+                installed: true,
+                supported: true,
+                app_name: Some("ChatGPT".to_string()),
+                version: Some("26.1120.50957".to_string()),
+                bundle_id: Some("com.openai.codex".to_string()),
+                path: Some("/Applications/ChatGPT.app".to_string()),
+                has_bundled_codex: true,
+                launch_target: Some("/Applications/ChatGPT.app".to_string()),
+                error: None,
+            },
         };
         let encoded = serde_json::to_value(&view).expect("serialize env check");
         assert_eq!(encoded["node"]["meetsMinimum"], true);
         assert_eq!(encoded["codexConfig"]["isOioiManagedActive"], true);
         assert_eq!(encoded["codexCliVersion"], "0.42.0");
+        assert_eq!(encoded["desktopApp"]["installed"], true);
+        assert_eq!(encoded["desktopApp"]["hasBundledCodex"], true);
     }
 
     #[test]
@@ -3334,5 +3841,60 @@ mod tests {
         assert_eq!(inbox.tickets[0].category, "billing");
         assert!(inbox.tickets[0].user_unread);
         assert!(inbox.broadcasts[0].unread);
+    }
+
+    #[test]
+    fn parses_desktop_app_plist_and_windows_appx_safely() {
+        let plist_codex = r#"{
+            "CFBundleDisplayName": "ChatGPT",
+            "CFBundleIdentifier": "com.openai.codex",
+            "CFBundleShortVersionString": "26.1120.50957"
+        }"#;
+        let parsed =
+            parse_macos_info_plist_json(plist_codex, Path::new("/Applications/ChatGPT.app"), false)
+                .expect("macos plist parsed");
+        assert!(parsed.installed);
+        assert!(parsed.supported);
+        assert!(parsed.has_bundled_codex);
+        assert_eq!(parsed.app_name.as_deref(), Some("ChatGPT"));
+        assert_eq!(parsed.version.as_deref(), Some("26.1120.50957"));
+        assert_eq!(
+            parsed.launch_target.as_deref(),
+            Some("/Applications/ChatGPT.app")
+        );
+
+        let plist_legacy_chat = r#"{
+            "CFBundleName": "ChatGPT",
+            "CFBundleIdentifier": "com.openai.chat",
+            "CFBundleShortVersionString": "1.2024.300"
+        }"#;
+        let legacy = parse_macos_info_plist_json(
+            plist_legacy_chat,
+            Path::new("/Applications/ChatGPT.app"),
+            false,
+        )
+        .expect("legacy chat plist parsed");
+        assert!(legacy.installed);
+        assert!(!legacy.has_bundled_codex);
+
+        let single_appx = r#"{"Name":"OpenAI.Codex","Version":"26.1120.0.0","InstallLocation":"C:\\Program Files\\WindowsApps\\OpenAI.Codex","PackageFamilyName":"OpenAI.Codex_2p2nqsd0c76g0"}"#;
+        let parsed_single = parse_windows_appx_json(single_appx);
+        assert_eq!(parsed_single.len(), 1);
+        assert_eq!(parsed_single[0].name, "OpenAI.Codex");
+
+        let array_appx = r#"[
+            {"Name":"OpenAI.ChatGPT-Desktop","Version":"1.2025.0.0","InstallLocation":"C:\\Apps\\ChatGPT","PackageFamilyName":"OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"},
+            {"Name":"OpenAI.Codex","Version":"26.1120.0.0","InstallLocation":"C:\\Apps\\Codex","PackageFamilyName":"OpenAI.Codex_2p2nqsd0c76g0"}
+        ]"#;
+        assert_eq!(parse_windows_appx_json(array_appx).len(), 2);
+        assert!(parse_windows_appx_json("").is_empty());
+
+        assert!(is_safe_windows_apps_folder_target(
+            "shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App"
+        ));
+        assert!(!is_safe_windows_apps_folder_target(
+            "shell:AppsFolder\\OpenAI.Codex!App & calc.exe"
+        ));
+        assert!(!is_safe_windows_apps_folder_target("C:\\Windows\\calc.exe"));
     }
 }

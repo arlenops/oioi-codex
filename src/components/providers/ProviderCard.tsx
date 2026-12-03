@@ -878,12 +878,15 @@ export function ProviderCard({
                 : undefined
             }
             onTest={
-              onTest && supportsConnectivityCheck(appId, provider)
+              !isOiOiCodexCard &&
+              onTest &&
+              supportsConnectivityCheck(appId, provider)
                 ? () => onTest(provider)
                 : undefined
             }
             isTesting={isTesting}
             onConfigureUsage={
+              isOiOiCodexCard ||
               (isOfficial &&
                 !supportsOfficialSubscription &&
                 !isCopilotCliOfficial) ||
@@ -894,7 +897,9 @@ export function ProviderCard({
                 : () => onConfigureUsage(provider)
             }
             onOpenTerminal={
-              onOpenTerminal && terminalAvailable(provider, appId, isCurrent)
+              !isOiOiCodexCard &&
+              onOpenTerminal &&
+              terminalAvailable(provider, appId, isCurrent)
                 ? () => onOpenTerminal(provider)
                 : undefined
             }

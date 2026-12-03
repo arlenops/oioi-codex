@@ -62,19 +62,19 @@ flowchart LR
   - OAuth2 PKCE + RFC 8252 本地回环服务、令牌自动刷新（`OIOI_SESSION_LOCK` 防并发双刷重放失效）、HTTP 客户端与错误提取。
   - 将受控配置（`base_url`、`model`、`sk-...` API Key）通过既有 `ProviderService` + `SyncProviderParams` 写入 `oioi-codex.db` 并同步 `~/.codex/config.toml` 与 `~/.codex/auth.json`，默认兜底模型 `gpt-6-sol`。
   - 额度包查询、下单、系统浏览器打开 `paymentUrl`（强校验 `https://`）、订单查重与历史订单读取。
-  - 新手环境体检（探测 Node.js ≥ 18、npm、`codex` CLI 版本、`~/.codex/config.toml` & `auth.json` 状态）与真实连通性测速（探活 OiOi `/api/health` 及 New API `/v1/models`）。
-- [src-tauri/src/commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs)：导出全部 19 个 `#[tauri::command]`（账号编排、订阅订单、环境与模型定价、工单与站内信）。
+  - 新手环境体检（macOS/Windows 探测 ChatGPT / Codex 桌面端安装、版本与内置 Codex 组件，以及 `~/.codex/config.toml` & `auth.json` 状态；Node.js ≥ 18 与 `codex` CLI 作为可选项展示）、一键启动桌面客户端，以及真实连通性测速（探活 OiOi `/api/health` 及 New API `/v1/models`）。
+- [src-tauri/src/commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs)：导出全部 20 个 `#[tauri::command]`（账号编排、订阅订单、环境与客户端启动、模型定价、工单与站内信）。
 - [src-tauri/src/commands/misc.rs](src-tauri/src/commands/misc.rs)：新增 `RuntimeBinaryProbe` 与跨平台 `probe_runtime_binary`（Unix 登录 shell PATH + Homebrew/Volta/fnm/nvm 回退，Windows 走 `effective_path_string` + `run_probe_version_command` 超时保护）。
 - [src-tauri/src/commands/mod.rs](src-tauri/src/commands/mod.rs)、[src-tauri/src/lib.rs](src-tauri/src/lib.rs)：模块导出与 `.invoke_handler(...)` 命令注册。
 - [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json#L64-L70)：Tauri Updater 配置为 **R2 `latest.json` 优先，GitHub Releases 回退**。
 
 ### 前端 React (`src/`)
 - [src/lib/api/oioiAccount.ts](src/lib/api/oioiAccount.ts)：全部 TypeScript DTO 类型、`OIOI_ORIGIN_PRESETS`（正式站 `oioiart.com` / 测试站 `www.oioiai.net`）及 `oioiAccountApi` invoke 封装。
-- [src/components/oioi/OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx)：Codex 主界面顶部的 OiOi 生态账号控制卡（登录/登出、同步状态、当前订阅套餐/周期进度与到期剩余天数/不限额展示、线路分组切换、模型切换、一键重置 Key、打开订阅购买与环境体检弹窗）。
+- [src/components/oioi/OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx)：Codex 主界面顶部的 OiOi 生态账号控制卡（登录/登出、同步状态、当前订阅套餐/周期进度与到期剩余天数展示、线路分组切换、模型切换与「立即开始」一键启动 Codex 桌面端按钮、一键重置 Key、打开订阅购买与环境体检弹窗）。
 - [src/components/oioi/OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx)：订阅套餐选购（周期/重置规则/升级分组/限购提示/一键跳转开票工单）、Dulupay 下单、每 2 秒自动轮询支付/绑定状态与历史订阅记录弹窗。
 - [src/components/oioi/TicketsPage.tsx](src/components/oioi/TicketsPage.tsx)：原生工单与站内信页面（复用主站 `/api/codex/portal/*` 接口，与官网 `oioibot.com` 及 `/app/portal` 后台实时互通，支持未读红点同步、邮箱认证跳转提醒与对公/开票申请预设分类）。
 - [src/components/oioi/subscriptionFormat.ts](src/components/oioi/subscriptionFormat.ts)：订阅周期、重置频率、到期剩余天数与短 USD 额度格式化纯函数模块。
-- [src/components/oioi/OiOiEnvCheckDialog.tsx](src/components/oioi/OiOiEnvCheckDialog.tsx)：新手环境体检弹窗（检测 Node.js / npm / Codex CLI / 本地配置文件并支持一键复制安装或重配置命令、一键测试网关连通性与订阅状态检查）。
+- [src/components/oioi/OiOiEnvCheckDialog.tsx](src/components/oioi/OiOiEnvCheckDialog.tsx)：新手环境体检弹窗（macOS/Windows 检测 ChatGPT / Codex 桌面端及内置 Codex 组件，Node.js 与 Codex CLI 降级为可选项，检测 `~/.codex/` 托管配置并支持一键打开 ChatGPT 桌面端或测试网关连通性）。
 - [src/components/providers/mode/SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) 与 [src/App.tsx](src/App.tsx#L1627-L1668)：`modeAppId === "codex"` 时在路由/供应商面板顶部挂载 `OiOiAccountPanel` 并联动刷新 `["providers", "codex"]`。
 
 ### 发版与 R2 分发
@@ -86,7 +86,7 @@ flowchart LR
 
 ## 四、Tauri Command 与主站 HTTP 接口对照
 
-### 1. 桌面端 Tauri Commands（19 个）
+### 1. 桌面端 Tauri Commands（20 个）
 
 | Command 名 | 前端封装 (`oioiAccountApi`) | 对应后端路径 | 主要职责 |
 | --- | --- | --- | --- |
@@ -103,7 +103,8 @@ flowchart LR
 | `oioi_account_open_payment_url` | `openPaymentUrl(url)` | 本地调用系统浏览器 | 校验 `https://` 后拉起系统浏览器付款 |
 | `oioi_account_get_order` | `getOrder(orderNo)` | `GET /api/codex/orders/:orderNo` | 轮询订单支付状态、订阅绑定结果、最新 `subscription` 与余额 |
 | `oioi_account_list_orders` | `listOrders()` | `GET /api/codex/orders` | 查询近期 Codex 订阅订单记录（兼容历史按量包订单） |
-| `oioi_account_check_environment` | `checkEnvironment()` | 本地探测 | 体检 Node.js、npm、Codex CLI 与 `~/.codex/` 配置完整性 |
+| `oioi_account_check_environment` | `checkEnvironment()` | 本地探测 | 体检 ChatGPT / Codex 桌面端（及内置组件）、可选 Node.js/CLI 与 `~/.codex/` 配置完整性 |
+| `oioi_account_open_desktop_app` | `openDesktopApp()` | 本地启动客户端 | 在 macOS/Windows 白名单探测后直接拉起已安装的 ChatGPT / Codex 桌面端 |
 | `oioi_account_test_connectivity` | `testConnectivity()` | OiOi `/api/health` + New API `/v1/models` | 分别测量当前站健康与本地所配托管网关鉴权/模型数量/延迟 |
 | `oioi_account_list_model_pricing` | `listModelPricing()` | `https://api.oioibot.com/api/pricing` | 拉取当前网关可见模型计费表、供应商标签与分组倍率并标注默认模型 |
 | `oioi_account_get_portal_inbox` | `getPortalInbox()` | `GET /api/codex/portal/inbox` | 读取当前账号近 50 条历史工单、有效站内信、未读计数及邮箱认证状态 |
