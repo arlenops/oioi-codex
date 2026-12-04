@@ -79,6 +79,7 @@ flowchart LR
 
 ### 发版与 R2 分发
 - [scripts/sync-release-r2.mjs](scripts/sync-release-r2.mjs)：基于构建产物生成带 SHA-256 的 `downloads.json` 与指向 R2 资产的 `r2-latest.json`，并上传至 `s3://<bucket>/releases/oioi-codex/`（已配置 `AWS_REQUEST_CHECKSUM_CALCULATION=when_required`、`AWS_RESPONSE_CHECKSUM_VALIDATION=when_required`，以及 `R2_ENDPOINT` 尾部斜杠与可选 `/<bucket>` 后缀清理）。
+- [scripts/sync-chatgpt-r2.mjs](scripts/sync-chatgpt-r2.mjs) 与 [.github/workflows/sync-chatgpt-r2.yml](.github/workflows/sync-chatgpt-r2.yml)：每日定时及手动触发同步 OpenAI 官方 ChatGPT 桌面端安装包（`macos-arm64` `.dmg`、`windows-x64` / `windows-arm64` `.msix`），校验包头魔数、`AppxManifest.xml` 与 `SHA-256` 后上传至 `s3://<bucket>/releases/chatgpt-desktop/` 并更新 `manifest.json`。
 - [.github/workflows/release.yml](.github/workflows/release.yml#L843-L1046)：`publish-release` 绑定 `environment: release`、检出源码与 Node.js 20，在上传 GitHub Releases 后执行 `node scripts/sync-release-r2.mjs --upload`。
 - [src/whats-new/0.2.0.json](src/whats-new/0.2.0.json) 与 [CHANGELOG.md](CHANGELOG.md)：`0.2.0` 更新摘要与变更记录。
 
@@ -86,7 +87,7 @@ flowchart LR
 
 ## 四、Tauri Command 与主站 HTTP 接口对照
 
-### 1. 桌面端 Tauri Commands（20 个）
+### 1. 桌面端 Tauri Commands（22 个）
 
 | Command 名 | 前端封装 (`oioiAccountApi`) | 对应后端路径 | 主要职责 |
 | --- | --- | --- | --- |
@@ -105,6 +106,8 @@ flowchart LR
 | `oioi_account_list_orders` | `listOrders()` | `GET /api/codex/orders` | 查询近期 Codex 订阅订单记录（兼容历史按量包订单） |
 | `oioi_account_check_environment` | `checkEnvironment()` | 本地探测 | 体检 ChatGPT / Codex 桌面端（及内置组件）、可选 Node.js/CLI 与 `~/.codex/` 配置完整性 |
 | `oioi_account_open_desktop_app` | `openDesktopApp()` | 本地启动客户端 | 在 macOS/Windows 白名单探测后直接拉起已安装的 ChatGPT / Codex 桌面端 |
+| `oioi_account_get_desktop_installer_info` | `getDesktopInstallerInfo()` | R2 `releases/chatgpt-desktop/manifest.json` | 查询当前 OS/架构在 R2 上的 ChatGPT 桌面端高速镜像信息（含版本、大小、SHA-256），失败时回退官方下载页 |
+| `oioi_account_download_desktop_installer` | `downloadDesktopInstaller()` | 流式下载 R2 镜像 | 流式下载安装包至系统下载目录并实时推送进度事件，校验大小与 `SHA-256` 后自动打开安装包 |
 | `oioi_account_test_connectivity` | `testConnectivity()` | OiOi `/api/health` + New API `/v1/models` | 分别测量当前站健康与本地所配托管网关鉴权/模型数量/延迟 |
 | `oioi_account_list_model_pricing` | `listModelPricing()` | `https://api.oioibot.com/api/pricing` | 拉取当前网关可见模型计费表、供应商标签与分组倍率并标注默认模型 |
 | `oioi_account_get_portal_inbox` | `getPortalInbox()` | `GET /api/codex/portal/inbox` | 读取当前账号近 50 条历史工单、有效站内信、未读计数及邮箱认证状态 |

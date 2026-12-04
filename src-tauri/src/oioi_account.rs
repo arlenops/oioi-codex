@@ -29,6 +29,12 @@ pub const OIOI_CLIENT_ID: &str = "oioi-codex";
 pub const OIOI_MANAGED_PROVIDER_ID: &str = "oioi-managed";
 pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi API";
 pub const EMAIL_VERIFICATION_REQUIRED_PREFIX: &str = "EMAIL_VERIFICATION_REQUIRED:";
+pub const DESKTOP_APP_NOT_INSTALLED_PREFIX: &str = "DESKTOP_APP_NOT_INSTALLED:";
+pub const DESKTOP_INSTALLER_PROGRESS_EVENT: &str = "oioi-desktop-installer-progress";
+const DEFAULT_R2_PUBLIC_BASE: &str = "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev";
+const CHATGPT_OFFICIAL_DOWNLOAD_URL: &str = "https://chatgpt.com/download";
+const MIN_DESKTOP_INSTALLER_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_DESKTOP_INSTALLER_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const ALLOWED_PORTAL_TICKET_CATEGORIES: &[&str] = &["agent", "billing", "api", "canvas", "other"];
 const PORTAL_TICKET_MIN_CHARS: usize = 5;
 const PORTAL_TICKET_MAX_CHARS: usize = 2000;
@@ -39,6 +45,8 @@ const MAX_OIOI_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 static OIOI_SESSION_LOCK: std::sync::LazyLock<Mutex<()>> =
     std::sync::LazyLock::new(|| Mutex::new(()));
+static DESKTOP_INSTALLER_DOWNLOADING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -472,6 +480,55 @@ pub struct OiOiDesktopAppStatus {
     pub launch_target: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiDesktopInstallerInfo {
+    pub available: bool,
+    #[serde(default)]
+    pub platform_key: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    pub fallback_url: String,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiDesktopInstallerProgressEvent {
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f64,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiDesktopInstallerDownloadResult {
+    pub file_path: String,
+    pub version: String,
+    pub filename: String,
+    pub sha256: String,
+    pub size: u64,
+    pub reused_existing: bool,
+    pub opened: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2507,7 +2564,9 @@ fn open_desktop_app_blocking() -> Result<String, String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     else {
-        return Err("未检测到已安装的 ChatGPT 客户端，请先前往「环境体检」安装".to_string());
+        return Err(format!(
+            "{DESKTOP_APP_NOT_INSTALLED_PREFIX}未检测到已安装的 ChatGPT 客户端，请先前往「环境体检」安装"
+        ));
     };
     let label = status.app_name.unwrap_or_else(|| "ChatGPT".to_string());
 
@@ -2567,6 +2626,646 @@ pub async fn open_desktop_app() -> Result<String, String> {
     tokio::task::spawn_blocking(open_desktop_app_blocking)
         .await
         .map_err(|e| format!("启动客户端任务失败: {e}"))?
+}
+
+struct DownloadSlotGuard;
+
+impl Drop for DownloadSlotGuard {
+    fn drop(&mut self) {
+        DESKTOP_INSTALLER_DOWNLOADING.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopInstallerManifestEntry {
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    filename: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    sha256: String,
+    #[serde(default)]
+    updated_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopInstallerManifest {
+    #[serde(default)]
+    platforms: HashMap<String, DesktopInstallerManifestEntry>,
+    #[serde(default)]
+    official_download_url: Option<String>,
+}
+
+fn desktop_installer_r2_base() -> &'static str {
+    option_env!("OIOI_R2_PUBLIC_BASE")
+        .map(str::trim)
+        .filter(|s| s.starts_with("https://"))
+        .unwrap_or(DEFAULT_R2_PUBLIC_BASE)
+        .trim_end_matches('/')
+}
+
+fn desktop_installer_platform_key(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("macos", "aarch64") => Some("macos-arm64"),
+        ("windows", "x86_64") => Some("windows-x64"),
+        ("windows", "aarch64") => Some("windows-arm64"),
+        _ => None,
+    }
+}
+
+fn is_valid_sha256_hex(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn sanitize_installer_filename(name: &str, platform_key: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err("安装包文件名包含非法字符".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let ext_ok = if platform_key.starts_with("macos-") {
+        lower.ends_with(".dmg")
+    } else if platform_key.starts_with("windows-") {
+        lower.ends_with(".msix") || lower.ends_with(".msi") || lower.ends_with(".exe")
+    } else {
+        false
+    };
+    if !ext_ok {
+        return Err("安装包文件扩展名与当前系统不匹配".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn is_trusted_installer_url(raw_url: &str, r2_base: &str) -> bool {
+    let Ok(url) = Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    let Ok(base) = Url::parse(r2_base.trim()) else {
+        return false;
+    };
+    if url.scheme() != "https" || base.scheme() != "https" {
+        return false;
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let Some(host) = url
+        .host_str()
+        .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+    else {
+        return false;
+    };
+    let Some(r2_host) = base
+        .host_str()
+        .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+    else {
+        return false;
+    };
+    host == r2_host
+        || host == "oioibot.com"
+        || host.ends_with(".oioibot.com")
+        || host == "oioiart.com"
+        || host.ends_with(".oioiart.com")
+}
+
+fn select_desktop_installer_info(
+    manifest_json: &str,
+    os: &str,
+    arch: &str,
+    r2_base: &str,
+) -> Result<OiOiDesktopInstallerInfo, String> {
+    let manifest: DesktopInstallerManifest =
+        serde_json::from_str(manifest_json).map_err(|e| format!("解析镜像清单失败: {e}"))?;
+    let fallback_url = manifest
+        .official_download_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| s.starts_with("https://"))
+        .unwrap_or(CHATGPT_OFFICIAL_DOWNLOAD_URL)
+        .to_string();
+
+    let Some(platform_key) = desktop_installer_platform_key(os, arch) else {
+        return Ok(OiOiDesktopInstallerInfo {
+            available: false,
+            platform_key: None,
+            version: None,
+            filename: None,
+            download_url: None,
+            size: None,
+            sha256: None,
+            updated_at: None,
+            fallback_url,
+            source: "official".to_string(),
+        });
+    };
+
+    let Some(entry) = manifest.platforms.get(platform_key) else {
+        return Ok(OiOiDesktopInstallerInfo {
+            available: false,
+            platform_key: Some(platform_key.to_string()),
+            version: None,
+            filename: None,
+            download_url: None,
+            size: None,
+            sha256: None,
+            updated_at: None,
+            fallback_url,
+            source: "official".to_string(),
+        });
+    };
+
+    let version = entry.version.trim().to_string();
+    if version.is_empty() {
+        return Err("镜像清单缺少版本号".to_string());
+    }
+    let filename = sanitize_installer_filename(&entry.filename, platform_key)?;
+    if !is_trusted_installer_url(&entry.url, r2_base) {
+        return Err("镜像下载地址不在受信域名白名单内".to_string());
+    }
+    if !(MIN_DESKTOP_INSTALLER_BYTES..=MAX_DESKTOP_INSTALLER_BYTES).contains(&entry.size) {
+        return Err(format!("镜像文件大小异常: {} bytes", entry.size));
+    }
+    if !is_valid_sha256_hex(&entry.sha256) {
+        return Err("镜像 SHA-256 校验值无效".to_string());
+    }
+
+    Ok(OiOiDesktopInstallerInfo {
+        available: true,
+        platform_key: Some(platform_key.to_string()),
+        version: Some(version),
+        filename: Some(filename),
+        download_url: Some(entry.url.trim().to_string()),
+        size: Some(entry.size),
+        sha256: Some(entry.sha256.trim().to_ascii_lowercase()),
+        updated_at: entry
+            .updated_at
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        fallback_url,
+        source: "r2".to_string(),
+    })
+}
+
+fn official_fallback_installer_info() -> OiOiDesktopInstallerInfo {
+    OiOiDesktopInstallerInfo {
+        available: false,
+        platform_key: desktop_installer_platform_key(std::env::consts::OS, std::env::consts::ARCH)
+            .map(str::to_string),
+        version: None,
+        filename: None,
+        download_url: None,
+        size: None,
+        sha256: None,
+        updated_at: None,
+        fallback_url: CHATGPT_OFFICIAL_DOWNLOAD_URL.to_string(),
+        source: "official".to_string(),
+    }
+}
+
+async fn fetch_desktop_installer_info_strict() -> Result<OiOiDesktopInstallerInfo, String> {
+    let r2_base = desktop_installer_r2_base();
+    if desktop_installer_platform_key(std::env::consts::OS, std::env::consts::ARCH).is_none() {
+        return Ok(official_fallback_installer_info());
+    }
+    let manifest_url = format!("{r2_base}/releases/chatgpt-desktop/manifest.json");
+    let client = build_http_client_with_timeouts(10, 8)?;
+    let resp = client
+        .get(&manifest_url)
+        .send()
+        .await
+        .map_err(|e| format!("获取 R2 安装包清单失败: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("R2 安装包清单返回状态码 {}", resp.status()));
+    }
+    let body = read_response_text_limited(resp, 512 * 1024, "ChatGPT 镜像清单").await?;
+    select_desktop_installer_info(&body, std::env::consts::OS, std::env::consts::ARCH, r2_base)
+}
+
+pub async fn get_desktop_installer_info() -> OiOiDesktopInstallerInfo {
+    fetch_desktop_installer_info_strict()
+        .await
+        .unwrap_or_else(|_| official_fallback_installer_info())
+}
+
+fn build_download_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {e}"))
+}
+
+fn format_sha256_hex(digest: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn compute_file_sha256_if_size_matches(
+    path: &Path,
+    expected_size: u64,
+) -> Result<Option<String>, String> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Ok(None);
+    };
+    if !meta.is_file() || meta.len() != expected_size {
+        return Ok(None);
+    }
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|e| format!("读取已下载安装包失败: {e}"))?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("校验已下载安装包失败: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(Some(format_sha256_hex(&hasher.finalize())))
+}
+
+fn open_downloaded_installer_blocking(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(format!("未找到已下载的安装包: {}", path.display()));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let status_code = std::process::Command::new("/usr/bin/open")
+            .arg(path)
+            .status()
+            .map_err(|e| format!("打开安装包失败: {e}"))?;
+        if !status_code.success() {
+            return Err(format!("打开安装包失败 (退出码 {:?})", status_code.code()));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("explorer.exe")
+            .arg(path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("打开安装包失败: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        Err("当前操作系统暂不支持直接打开该安装包".to_string())
+    }
+}
+
+fn emit_installer_progress(
+    app: &AppHandle,
+    stage: &str,
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    version: Option<&str>,
+    file_path: Option<&Path>,
+    message: Option<&str>,
+) {
+    let percent = if total_bytes > 0 {
+        ((downloaded_bytes as f64 / total_bytes as f64) * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let _ = app.emit(
+        DESKTOP_INSTALLER_PROGRESS_EVENT,
+        OiOiDesktopInstallerProgressEvent {
+            stage: stage.to_string(),
+            downloaded_bytes,
+            total_bytes,
+            percent,
+            version: version.map(str::to_string),
+            file_path: file_path.map(|p| p.display().to_string()),
+            message: message.map(str::to_string),
+        },
+    );
+}
+
+async fn download_desktop_installer_inner(
+    app: &AppHandle,
+) -> Result<OiOiDesktopInstallerDownloadResult, String> {
+    emit_installer_progress(app, "fetching_manifest", 0, 0, None, None, None);
+
+    let info = fetch_desktop_installer_info_strict().await?;
+    if !info.available {
+        return Err("当前平台暂未提供镜像安装包，请点击「官网下载」前往官方页面获取".to_string());
+    }
+    let version = info
+        .version
+        .clone()
+        .ok_or_else(|| "镜像清单缺少版本号".to_string())?;
+    let filename = info
+        .filename
+        .clone()
+        .ok_or_else(|| "镜像清单缺少文件名".to_string())?;
+    let download_url = info
+        .download_url
+        .clone()
+        .ok_or_else(|| "镜像清单缺少下载地址".to_string())?;
+    let expected_size = info
+        .size
+        .ok_or_else(|| "镜像清单缺少文件大小".to_string())?;
+    let expected_sha256 = info
+        .sha256
+        .clone()
+        .ok_or_else(|| "镜像清单缺少 SHA-256".to_string())?;
+
+    let download_dir =
+        dirs::download_dir().unwrap_or_else(|| std::env::temp_dir().join("oioi-codex-downloads"));
+    let dir_for_create = download_dir.clone();
+    tokio::task::spawn_blocking(move || std::fs::create_dir_all(&dir_for_create))
+        .await
+        .map_err(|e| format!("创建下载目录任务失败: {e}"))?
+        .map_err(|e| format!("创建下载目录失败: {e}"))?;
+
+    let dest_path = download_dir.join(&filename);
+    let dest_for_reuse = dest_path.clone();
+    let reused_hash = tokio::task::spawn_blocking(move || {
+        compute_file_sha256_if_size_matches(&dest_for_reuse, expected_size)
+    })
+    .await
+    .map_err(|e| format!("校验缓存安装包任务失败: {e}"))??;
+
+    if let Some(local_sha256) = reused_hash {
+        if local_sha256.eq_ignore_ascii_case(&expected_sha256) {
+            emit_installer_progress(
+                app,
+                "opening",
+                expected_size,
+                expected_size,
+                Some(&version),
+                Some(&dest_path),
+                None,
+            );
+            let open_target = dest_path.clone();
+            tokio::task::spawn_blocking(move || open_downloaded_installer_blocking(&open_target))
+                .await
+                .map_err(|e| format!("打开安装包任务失败: {e}"))??;
+            emit_installer_progress(
+                app,
+                "ready",
+                expected_size,
+                expected_size,
+                Some(&version),
+                Some(&dest_path),
+                None,
+            );
+            return Ok(OiOiDesktopInstallerDownloadResult {
+                file_path: dest_path.display().to_string(),
+                version,
+                filename,
+                sha256: local_sha256,
+                size: expected_size,
+                reused_existing: true,
+                opened: true,
+            });
+        }
+    }
+
+    let part_path = download_dir.join(format!("{filename}.{}.part", Uuid::new_v4().simple()));
+    let client = build_download_http_client()?;
+    let resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|e| format!("连接下载镜像失败: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("下载镜像返回状态码 {}", resp.status()));
+    }
+    if let Some(len) = resp.content_length() {
+        if len != expected_size {
+            return Err(format!(
+                "镜像响应体大小 ({len} bytes) 与清单声明 ({expected_size} bytes) 不一致"
+            ));
+        }
+    }
+
+    emit_installer_progress(
+        app,
+        "downloading",
+        0,
+        expected_size,
+        Some(&version),
+        Some(&dest_path),
+        None,
+    );
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<bytes::Bytes>(16);
+    let part_for_writer = part_path.clone();
+    let writer_handle = tokio::task::spawn_blocking(move || -> Result<(u64, String), String> {
+        use std::io::Write;
+        let file = std::fs::File::create(&part_for_writer)
+            .map_err(|e| format!("创建临时安装包失败: {e}"))?;
+        let mut writer = std::io::BufWriter::with_capacity(256 * 1024, file);
+        let mut hasher = Sha256::new();
+        let mut written: u64 = 0;
+        while let Some(chunk) = rx.blocking_recv() {
+            written = written
+                .checked_add(chunk.len() as u64)
+                .ok_or_else(|| "下载体积计数溢出".to_string())?;
+            if written > expected_size || written > MAX_DESKTOP_INSTALLER_BYTES {
+                return Err("下载体积超出清单限制，已中止下载".to_string());
+            }
+            hasher.update(&chunk);
+            writer
+                .write_all(&chunk)
+                .map_err(|e| format!("写入安装包失败: {e}"))?;
+        }
+        writer
+            .flush()
+            .map_err(|e| format!("刷新安装包磁盘缓存失败: {e}"))?;
+        writer
+            .get_ref()
+            .sync_all()
+            .map_err(|e| format!("同步安装包至磁盘失败: {e}"))?;
+        Ok((written, format_sha256_hex(&hasher.finalize())))
+    });
+
+    use futures::StreamExt;
+    let mut stream = resp.bytes_stream();
+    let mut downloaded: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+
+    let stream_res: Result<(), String> = async {
+        while let Some(item) = stream.next().await {
+            let chunk = item.map_err(|e| format!("接收安装包数据流失败: {e}"))?;
+            if chunk.is_empty() {
+                continue;
+            }
+            downloaded = downloaded
+                .checked_add(chunk.len() as u64)
+                .ok_or_else(|| "下载字节计数溢出".to_string())?;
+            if downloaded > expected_size || downloaded > MAX_DESKTOP_INSTALLER_BYTES {
+                return Err("下载文件体积超出清单声明，已中止下载".to_string());
+            }
+            tx.send(chunk)
+                .await
+                .map_err(|_| "写入临时安装包线程已提前终止".to_string())?;
+            if last_emit.elapsed() >= Duration::from_millis(150) {
+                emit_installer_progress(
+                    app,
+                    "downloading",
+                    downloaded,
+                    expected_size,
+                    Some(&version),
+                    Some(&dest_path),
+                    None,
+                );
+                last_emit = std::time::Instant::now();
+            }
+        }
+        Ok(())
+    }
+    .await;
+
+    drop(tx);
+    let writer_join = writer_handle
+        .await
+        .map_err(|e| format!("写盘线程异常结束: {e}"));
+
+    if let Err(err) = stream_res {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(err);
+    }
+
+    let (actual_written, computed_sha256) = match writer_join {
+        Ok(Ok(res)) => res,
+        Ok(Err(err)) => {
+            let _ = std::fs::remove_file(&part_path);
+            return Err(err);
+        }
+        Err(err) => {
+            let _ = std::fs::remove_file(&part_path);
+            return Err(err);
+        }
+    };
+
+    emit_installer_progress(
+        app,
+        "verifying",
+        actual_written,
+        expected_size,
+        Some(&version),
+        Some(&dest_path),
+        None,
+    );
+
+    if actual_written != expected_size {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(format!(
+            "下载文件不完整 ({actual_written} / {expected_size} bytes)"
+        ));
+    }
+    if !computed_sha256.eq_ignore_ascii_case(&expected_sha256) {
+        let _ = std::fs::remove_file(&part_path);
+        return Err("安装包 SHA-256 校验失败，已清理损坏文件，请重试".to_string());
+    }
+
+    let part_for_rename = part_path.clone();
+    let dest_for_rename = dest_path.clone();
+    let rename_res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+        if dest_for_rename.exists() {
+            let _ = std::fs::remove_file(&dest_for_rename);
+        }
+        std::fs::rename(&part_for_rename, &dest_for_rename)
+            .map_err(|e| format!("保存安装包至下载目录失败: {e}"))
+    })
+    .await
+    .map_err(|e| format!("保存安装包任务失败: {e}"))?;
+
+    if let Err(err) = rename_res {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(err);
+    }
+
+    emit_installer_progress(
+        app,
+        "opening",
+        expected_size,
+        expected_size,
+        Some(&version),
+        Some(&dest_path),
+        None,
+    );
+
+    let open_target = dest_path.clone();
+    tokio::task::spawn_blocking(move || open_downloaded_installer_blocking(&open_target))
+        .await
+        .map_err(|e| format!("打开安装包任务失败: {e}"))??;
+
+    emit_installer_progress(
+        app,
+        "ready",
+        expected_size,
+        expected_size,
+        Some(&version),
+        Some(&dest_path),
+        None,
+    );
+
+    Ok(OiOiDesktopInstallerDownloadResult {
+        file_path: dest_path.display().to_string(),
+        version,
+        filename,
+        sha256: computed_sha256,
+        size: expected_size,
+        reused_existing: false,
+        opened: true,
+    })
+}
+
+pub async fn download_desktop_installer(
+    app: AppHandle,
+) -> Result<OiOiDesktopInstallerDownloadResult, String> {
+    if DESKTOP_INSTALLER_DOWNLOADING
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+        )
+        .is_err()
+    {
+        return Err("已有下载任务正在进行中，请等待完成".to_string());
+    }
+    let _guard = DownloadSlotGuard;
+    match download_desktop_installer_inner(&app).await {
+        Ok(res) => Ok(res),
+        Err(err) => {
+            emit_installer_progress(&app, "error", 0, 0, None, None, Some(&err));
+            Err(err)
+        }
+    }
 }
 
 pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckView, String> {
@@ -3896,5 +4595,140 @@ mod tests {
             "shell:AppsFolder\\OpenAI.Codex!App & calc.exe"
         ));
         assert!(!is_safe_windows_apps_folder_target("C:\\Windows\\calc.exe"));
+    }
+
+    #[test]
+    fn validates_desktop_installer_manifest_urls_filenames_and_bounds() {
+        let r2_base = "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev";
+        let sample_sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+        assert_eq!(
+            desktop_installer_platform_key("macos", "aarch64"),
+            Some("macos-arm64")
+        );
+        assert_eq!(
+            desktop_installer_platform_key("windows", "x86_64"),
+            Some("windows-x64")
+        );
+        assert_eq!(
+            desktop_installer_platform_key("windows", "aarch64"),
+            Some("windows-arm64")
+        );
+        assert_eq!(desktop_installer_platform_key("macos", "x86_64"), None);
+        assert_eq!(desktop_installer_platform_key("linux", "x86_64"), None);
+
+        assert!(is_trusted_installer_url(
+            "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/chatgpt-desktop/1/ChatGPT-macos-arm64.dmg",
+            r2_base
+        ));
+        assert!(is_trusted_installer_url(
+            "https://dl.oioibot.com/releases/chatgpt-desktop/1/ChatGPT-macos-arm64.dmg",
+            r2_base
+        ));
+        assert!(is_trusted_installer_url(
+            "https://oioiart.com/a.dmg",
+            r2_base
+        ));
+        assert!(!is_trusted_installer_url(
+            "http://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/a.dmg",
+            r2_base
+        ));
+        assert!(!is_trusted_installer_url(
+            "https://pub-evil.r2.dev/a.dmg",
+            r2_base
+        ));
+        assert!(!is_trusted_installer_url("https://evil.com/a.dmg", r2_base));
+        assert!(!is_trusted_installer_url(
+            "https://user:pass@dl.oioibot.com/a.dmg",
+            r2_base
+        ));
+
+        assert_eq!(
+            sanitize_installer_filename("ChatGPT-macos-arm64.dmg", "macos-arm64").unwrap(),
+            "ChatGPT-macos-arm64.dmg"
+        );
+        assert_eq!(
+            sanitize_installer_filename("ChatGPT-windows-x64.msix", "windows-x64").unwrap(),
+            "ChatGPT-windows-x64.msix"
+        );
+        assert!(sanitize_installer_filename("../evil.dmg", "macos-arm64").is_err());
+        assert!(sanitize_installer_filename("sub/ChatGPT.dmg", "macos-arm64").is_err());
+        assert!(sanitize_installer_filename("ChatGPT.exe", "macos-arm64").is_err());
+        assert!(sanitize_installer_filename("ChatGPT.dmg", "windows-x64").is_err());
+
+        let valid_manifest = serde_json::json!({
+            "schemaVersion": 1,
+            "officialDownloadUrl": "https://chatgpt.com/download",
+            "platforms": {
+                "macos-arm64": {
+                    "version": "26.1123.101703",
+                    "filename": "ChatGPT-macos-arm64.dmg",
+                    "url": "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/chatgpt-desktop/26.1123.101703/ChatGPT-macos-arm64.dmg",
+                    "size": 524750111u64,
+                    "sha256": sample_sha,
+                    "updatedAt": "2026-12-04T05:00:00Z"
+                },
+                "windows-x64": {
+                    "version": "26.1123.101703",
+                    "filename": "ChatGPT-windows-x64.msix",
+                    "url": "https://dl.oioibot.com/releases/chatgpt-desktop/26.1123.101703/ChatGPT-windows-x64.msix",
+                    "size": 735827743u64,
+                    "sha256": sample_sha
+                }
+            }
+        })
+        .to_string();
+
+        let mac =
+            select_desktop_installer_info(&valid_manifest, "macos", "aarch64", r2_base).unwrap();
+        assert!(mac.available);
+        assert_eq!(mac.source, "r2");
+        assert_eq!(mac.platform_key.as_deref(), Some("macos-arm64"));
+        assert_eq!(mac.version.as_deref(), Some("26.1123.101703"));
+        assert_eq!(mac.size, Some(524750111));
+
+        let win_arm =
+            select_desktop_installer_info(&valid_manifest, "windows", "aarch64", r2_base).unwrap();
+        assert!(!win_arm.available);
+        assert_eq!(win_arm.source, "official");
+        assert_eq!(win_arm.fallback_url, "https://chatgpt.com/download");
+
+        let intel_mac =
+            select_desktop_installer_info(&valid_manifest, "macos", "x86_64", r2_base).unwrap();
+        assert!(!intel_mac.available);
+        assert_eq!(intel_mac.source, "official");
+
+        let bad_sha_manifest = serde_json::json!({
+            "platforms": {
+                "macos-arm64": {
+                    "version": "26.1123.101703",
+                    "filename": "ChatGPT-macos-arm64.dmg",
+                    "url": "https://dl.oioibot.com/ChatGPT.dmg",
+                    "size": 524750111u64,
+                    "sha256": "invalid"
+                }
+            }
+        })
+        .to_string();
+        assert!(
+            select_desktop_installer_info(&bad_sha_manifest, "macos", "aarch64", r2_base).is_err()
+        );
+
+        let too_small_manifest = serde_json::json!({
+            "platforms": {
+                "macos-arm64": {
+                    "version": "26.1123.101703",
+                    "filename": "ChatGPT-macos-arm64.dmg",
+                    "url": "https://dl.oioibot.com/ChatGPT.dmg",
+                    "size": 1024u64,
+                    "sha256": sample_sha
+                }
+            }
+        })
+        .to_string();
+        assert!(
+            select_desktop_installer_info(&too_small_manifest, "macos", "aarch64", r2_base)
+                .is_err()
+        );
     }
 }

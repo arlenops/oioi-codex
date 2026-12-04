@@ -255,6 +255,50 @@ export interface OiOiDesktopAppStatus {
   error?: string | null;
 }
 
+export const DESKTOP_APP_NOT_INSTALLED_PREFIX = "DESKTOP_APP_NOT_INSTALLED:";
+export const DESKTOP_INSTALLER_PROGRESS_EVENT =
+  "oioi-desktop-installer-progress";
+
+export interface OiOiDesktopInstallerInfo {
+  available: boolean;
+  platformKey?: string | null;
+  version?: string | null;
+  filename?: string | null;
+  downloadUrl?: string | null;
+  size?: number | null;
+  sha256?: string | null;
+  updatedAt?: string | null;
+  fallbackUrl: string;
+  source: string;
+}
+
+export interface OiOiDesktopInstallerProgressEvent {
+  stage:
+    | "fetching_manifest"
+    | "downloading"
+    | "verifying"
+    | "opening"
+    | "ready"
+    | "error"
+    | string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  version?: string | null;
+  filePath?: string | null;
+  message?: string | null;
+}
+
+export interface OiOiDesktopInstallerDownloadResult {
+  filePath: string;
+  version: string;
+  filename: string;
+  sha256: string;
+  size: number;
+  reusedExisting: boolean;
+  opened: boolean;
+}
+
 export interface OiOiEnvironmentCheckView {
   platform: string;
   arch: string;
@@ -425,6 +469,12 @@ export const oioiAccountApi = {
 
   openDesktopApp: (): Promise<string> =>
     invoke("oioi_account_open_desktop_app"),
+
+  getDesktopInstallerInfo: (): Promise<OiOiDesktopInstallerInfo> =>
+    invoke("oioi_account_get_desktop_installer_info"),
+
+  downloadDesktopInstaller: (): Promise<OiOiDesktopInstallerDownloadResult> =>
+    invoke("oioi_account_download_desktop_installer"),
 
   testConnectivity: (): Promise<OiOiConnectivityCheckView> =>
     invoke("oioi_account_test_connectivity"),

@@ -1667,6 +1667,8 @@ pub fn run() {
             commands::oioi_account_list_orders,
             commands::oioi_account_check_environment,
             commands::oioi_account_open_desktop_app,
+            commands::oioi_account_get_desktop_installer_info,
+            commands::oioi_account_download_desktop_installer,
             commands::oioi_account_test_connectivity,
             commands::oioi_account_list_model_pricing,
             commands::oioi_account_get_portal_inbox,

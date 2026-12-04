@@ -29,6 +29,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { providersApi } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import {
+  DESKTOP_APP_NOT_INSTALLED_PREFIX,
   OIOI_ORIGIN_PRESETS,
   oioiAccountApi,
   type OiOiBalanceSummary,
@@ -368,7 +369,16 @@ export function OiOiAccountPanel({
       const appName = await oioiAccountApi.openDesktopApp();
       toast.success(t("oioiAccount.launchAppSuccess", { app: appName }));
     } catch (err) {
-      toast.error(errorMessage(err, t("oioiAccount.launchAppFailed")));
+      const raw = errorMessage(err, t("oioiAccount.launchAppFailed"));
+      if (raw.startsWith(DESKTOP_APP_NOT_INSTALLED_PREFIX)) {
+        const clean =
+          raw.slice(DESKTOP_APP_NOT_INSTALLED_PREFIX.length).trim() ||
+          t("oioiAccount.launchAppFailed");
+        toast.info(clean);
+        setEnvCheckOpen(true);
+      } else {
+        toast.error(raw);
+      }
     } finally {
       setLaunchingApp(false);
     }

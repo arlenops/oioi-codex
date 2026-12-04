@@ -27,8 +27,13 @@ import {
 import { providersApi, settingsApi } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import {
+  DESKTOP_APP_NOT_INSTALLED_PREFIX,
+  DESKTOP_INSTALLER_PROGRESS_EVENT,
   oioiAccountApi,
   type OiOiConnectivityCheckView,
+  type OiOiDesktopInstallerDownloadResult,
+  type OiOiDesktopInstallerInfo,
+  type OiOiDesktopInstallerProgressEvent,
   type OiOiEnvironmentCheckView,
 } from "@/lib/api/oioiAccount";
 import { toast } from "@/lib/toast";
@@ -50,9 +55,24 @@ interface ToolLifecycleProgressEvent {
 }
 
 function errMsg(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message.trim()) return err.message;
-  if (typeof err === "string" && err.trim()) return err;
-  return fallback;
+  const raw =
+    err instanceof Error && err.message.trim()
+      ? err.message
+      : typeof err === "string" && err.trim()
+        ? err
+        : fallback;
+  return raw.startsWith(DESKTOP_APP_NOT_INSTALLED_PREFIX)
+    ? raw.slice(DESKTOP_APP_NOT_INSTALLED_PREFIX.length).trim() || fallback
+    : raw;
+}
+
+function formatMegabytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function powershellQuotedPath(filePath: string): string {
+  return filePath.replace(/'/g, "''");
 }
 
 const CHATGPT_DOWNLOAD_URL = "https://chatgpt.com/download";
@@ -104,17 +124,27 @@ export function OiOiEnvCheckDialog({
   const [connError, setConnError] = useState<string | null>(null);
   const [launchingTerminal, setLaunchingTerminal] = useState(false);
   const [launchingDesktopApp, setLaunchingDesktopApp] = useState(false);
+  const [installerInfo, setInstallerInfo] =
+    useState<OiOiDesktopInstallerInfo | null>(null);
+  const [downloadingInstaller, setDownloadingInstaller] = useState(false);
+  const [installerProgress, setInstallerProgress] =
+    useState<OiOiDesktopInstallerProgressEvent | null>(null);
+  const [downloadedInstaller, setDownloadedInstaller] =
+    useState<OiOiDesktopInstallerDownloadResult | null>(null);
+  const [installerError, setInstallerError] = useState<string | null>(null);
 
   const runEnvCheck = useCallback(async () => {
     setChecking(true);
     setEnvError(null);
     try {
-      const [envRes, toolRes] = await Promise.all([
+      const [envRes, toolRes, installerRes] = await Promise.all([
         oioiAccountApi.checkEnvironment(),
         settingsApi.getToolVersions(["codex"]).catch(() => [] as ToolVersion[]),
+        oioiAccountApi.getDesktopInstallerInfo().catch(() => null),
       ]);
       setEnvData(envRes);
       setCodexTool(toolRes[0] ?? null);
+      setInstallerInfo(installerRes);
     } catch (err) {
       setEnvError(errMsg(err, "执行本机环境体检失败"));
     } finally {
@@ -145,9 +175,17 @@ export function OiOiEnvCheckDialog({
         }
       },
     );
+    const unlistenInstallerPromise = listen<OiOiDesktopInstallerProgressEvent>(
+      DESKTOP_INSTALLER_PROGRESS_EVENT,
+      (event) => {
+        if (!active || !event.payload) return;
+        setInstallerProgress(event.payload);
+      },
+    );
     return () => {
       active = false;
       void unlistenPromise.then((unlisten) => unlisten());
+      void unlistenInstallerPromise.then((unlisten) => unlisten());
     };
   }, [open]);
 
@@ -241,6 +279,35 @@ export function OiOiEnvCheckDialog({
     }
   };
 
+  const handleDownloadInstaller = async () => {
+    if (downloadingInstaller) return;
+    setDownloadingInstaller(true);
+    setInstallerError(null);
+    setDownloadedInstaller(null);
+    setInstallerProgress({
+      stage: "fetching_manifest",
+      downloadedBytes: 0,
+      totalBytes: installerInfo?.size ?? 0,
+      percent: 0,
+      version: installerInfo?.version ?? null,
+    });
+    try {
+      const res = await oioiAccountApi.downloadDesktopInstaller();
+      setDownloadedInstaller(res);
+      toast.success(
+        res.reusedExisting
+          ? t("oioiAccount.envCheckDownloadReusedHint")
+          : t("oioiAccount.envCheckDownloadSuccess"),
+      );
+    } catch (err) {
+      const msg = errMsg(err, t("oioiAccount.envCheckDownloadFailed"));
+      setInstallerError(msg);
+      toast.error(msg);
+    } finally {
+      setDownloadingInstaller(false);
+    }
+  };
+
   const codexVersion = codexTool?.version ?? envData?.codexCliVersion ?? null;
   const codexBroken = Boolean(codexTool?.installed_but_broken);
   const codexHasUpdate =
@@ -268,6 +335,31 @@ export function OiOiEnvCheckDialog({
     (desktopSupported ? desktopAppHasCodex : codexCliOk) && configOk,
   );
   const hint = nodeInstallHint(envData?.platform || "macos");
+  const installerFallbackUrl =
+    installerInfo?.fallbackUrl || CHATGPT_DOWNLOAD_URL;
+  const mirrorDownloadReady = Boolean(installerInfo?.available);
+  const downloadPercent = installerProgress
+    ? Math.max(0, Math.min(100, Math.round(installerProgress.percent)))
+    : 0;
+  const downloadStageText = (() => {
+    if (!installerProgress) return "";
+    switch (installerProgress.stage) {
+      case "fetching_manifest":
+        return t("oioiAccount.envCheckDownloadStageFetching");
+      case "downloading":
+        return t("oioiAccount.envCheckDownloadStageDownloading", {
+          downloaded: formatMegabytes(installerProgress.downloadedBytes),
+          total: formatMegabytes(installerProgress.totalBytes),
+          percent: downloadPercent,
+        });
+      case "verifying":
+        return t("oioiAccount.envCheckDownloadStageVerifying");
+      case "opening":
+        return t("oioiAccount.envCheckDownloadStageOpening");
+      default:
+        return "";
+    }
+  })();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -477,12 +569,24 @@ export function OiOiEnvCheckDialog({
                       ? t("oioiAccount.envCheckOpeningChatGPT")
                       : t("oioiAccount.envCheckOpenChatGPT")}
                   </Button>
+                ) : mirrorDownloadReady ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={downloadingInstaller}
+                    onClick={() => void handleDownloadInstaller()}
+                  >
+                    <Download className="me-1.5 h-3.5 w-3.5" />
+                    {downloadingInstaller
+                      ? t("oioiAccount.envCheckDownloadingChatGPT")
+                      : t("oioiAccount.envCheckFastDownloadChatGPT")}
+                  </Button>
                 ) : (
                   <Button
                     type="button"
                     size="sm"
                     onClick={() =>
-                      void settingsApi.openExternal(CHATGPT_DOWNLOAD_URL)
+                      void settingsApi.openExternal(installerFallbackUrl)
                     }
                   >
                     <Download className="me-1.5 h-3.5 w-3.5" />
@@ -490,18 +594,60 @@ export function OiOiEnvCheckDialog({
                   </Button>
                 )}
 
-                {desktopAppInstalled && !desktopAppHasCodex ? (
+                {!desktopAppInstalled && mirrorDownloadReady ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     onClick={() =>
-                      void settingsApi.openExternal(CHATGPT_DOWNLOAD_URL)
+                      void settingsApi.openExternal(installerFallbackUrl)
                     }
                   >
                     <ExternalLink className="me-1.5 h-3.5 w-3.5" />
-                    {t("oioiAccount.envCheckUpdateChatGPT")}
+                    {t("oioiAccount.envCheckOfficialDownload")}
                   </Button>
+                ) : null}
+
+                {desktopAppInstalled && !desktopAppHasCodex ? (
+                  mirrorDownloadReady ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={downloadingInstaller}
+                        onClick={() => void handleDownloadInstaller()}
+                      >
+                        <Download className="me-1.5 h-3.5 w-3.5" />
+                        {downloadingInstaller
+                          ? t("oioiAccount.envCheckDownloadingChatGPT")
+                          : t("oioiAccount.envCheckFastUpdateChatGPT")}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void settingsApi.openExternal(installerFallbackUrl)
+                        }
+                      >
+                        <ExternalLink className="me-1.5 h-3.5 w-3.5" />
+                        {t("oioiAccount.envCheckOfficialDownload")}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void settingsApi.openExternal(installerFallbackUrl)
+                      }
+                    >
+                      <ExternalLink className="me-1.5 h-3.5 w-3.5" />
+                      {t("oioiAccount.envCheckUpdateChatGPT")}
+                    </Button>
+                  )
                 ) : null}
 
                 {!desktopAppInstalled && envData?.platform === "windows" ? (
@@ -517,7 +663,83 @@ export function OiOiEnvCheckDialog({
                     {t("oioiAccount.envCheckCopyWinget")}
                   </Button>
                 ) : null}
+
+                {mirrorDownloadReady &&
+                (!desktopAppInstalled || !desktopAppHasCodex) &&
+                installerInfo?.version &&
+                installerInfo?.size ? (
+                  <span className="text-[11px] text-fg-2">
+                    {t("oioiAccount.envCheckMirrorMeta", {
+                      version: installerInfo.version,
+                      size: formatMegabytes(installerInfo.size),
+                    })}
+                  </span>
+                ) : null}
               </div>
+
+              {downloadingInstaller ? (
+                <div className="mt-2.5 space-y-1.5 rounded-xl border border-black/[0.06] bg-white/80 p-2.5 dark:border-white/[0.08] dark:bg-black/20">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-fg-2">
+                    <span>
+                      {downloadStageText ||
+                        t("oioiAccount.envCheckDownloadingChatGPT")}
+                    </span>
+                    <span className="font-mono">{downloadPercent}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-[width] duration-150"
+                      style={{ width: `${downloadPercent}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {installerError && !downloadingInstaller ? (
+                <p className="mt-2 text-xs text-destructive">
+                  {installerError}
+                </p>
+              ) : null}
+
+              {downloadedInstaller && !downloadingInstaller ? (
+                <div className="mt-2.5 space-y-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-2.5 text-xs text-fg-1 dark:bg-emerald-500/10">
+                  <p className="font-medium text-emerald-700 dark:text-emerald-300">
+                    {downloadedInstaller.reusedExisting
+                      ? t("oioiAccount.envCheckDownloadReusedHint")
+                      : t("oioiAccount.envCheckDownloadDoneHint")}
+                  </p>
+                  <p className="truncate font-mono text-[11px] text-fg-2">
+                    {t("oioiAccount.envCheckDownloadSavedPath", {
+                      path: downloadedInstaller.filePath,
+                    })}
+                  </p>
+                  {envData?.platform === "windows" &&
+                  downloadedInstaller.filePath
+                    .toLowerCase()
+                    .endsWith(".msix") ? (
+                    <div className="pt-1">
+                      <p className="text-[11px] text-fg-2">
+                        {t("oioiAccount.envCheckMsixFallbackHint")}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="mt-1.5"
+                        onClick={() =>
+                          void handleCopyCommand(
+                            `Add-AppxPackage -Path '${powershellQuotedPath(downloadedInstaller.filePath)}'`,
+                            "PowerShell",
+                          )
+                        }
+                      >
+                        <Copy className="me-1.5 h-3.5 w-3.5" />
+                        {t("oioiAccount.envCheckCopyMsixCommand")}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               {/* 可选 Codex CLI 兼容提示 */}
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-2 text-[11px] text-fg-2 dark:border-white/[0.08]">

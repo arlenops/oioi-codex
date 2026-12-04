@@ -2,9 +2,9 @@ use tauri::{AppHandle, State};
 
 use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
-    OiOiCreateOrderView, OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView,
-    OiOiPortalInboxView, OiOiPortalTicket, OiOiRotateKeyView, OiOiSessionView, OiOiStatusView,
-    OiOiSwitchGroupView,
+    OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
+    OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView, OiOiPortalInboxView,
+    OiOiPortalTicket, OiOiRotateKeyView, OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
 };
 use crate::store::AppState;
 
@@ -102,6 +102,18 @@ pub async fn oioi_account_check_environment(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_open_desktop_app() -> Result<String, String> {
     oioi_account::open_desktop_app().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_get_desktop_installer_info() -> Result<OiOiDesktopInstallerInfo, String> {
+    Ok(oioi_account::get_desktop_installer_info().await)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_download_desktop_installer(
+    app: tauri::AppHandle,
+) -> Result<OiOiDesktopInstallerDownloadResult, String> {
+    oioi_account::download_desktop_installer(app).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
