@@ -1,0 +1,20 @@
+{
+  "version": "0.4.4",
+  "items": [
+    {
+      "type": "new",
+      "zh": "环境体检支持经 R2 高速镜像一键下载 ChatGPT 桌面端并自动打开安装",
+      "en": "Download and open the ChatGPT desktop installer directly in-app via the R2 mirror with progress"
+    },
+    {
+      "type": "improve",
+      "zh": "支持 SHA-256 校验与本地安装包复用，Windows 附离线安装命令",
+      "en": "Verifies SHA-256 and reuses cached downloads, with a PowerShell install fallback on Windows"
+    },
+    {
+      "type": "improve",
+      "zh": "主面板点「立即开始」未检测到 ChatGPT 时自动弹出环境体检引导下载",
+      "en": "Clicking Launch Now automatically opens Environment Check when ChatGPT is not yet installed"
+    }
+  ]
+}

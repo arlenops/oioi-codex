@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.4] - 2026-12-04
+
+Added Cloudflare R2 mirror distribution for the ChatGPT desktop installer, in-app streaming download with live progress and SHA-256 verification, and automatic setup guidance when launching without the desktop client installed.
+
+### Added
+
+- **R2 Mirror Sync Pipeline**: Added [sync-chatgpt-r2.mjs](scripts/sync-chatgpt-r2.mjs) and [sync-chatgpt-r2.yml](.github/workflows/sync-chatgpt-r2.yml) to automatically verify and mirror official `macos-arm64` (`.dmg`) and `windows-x64` / `windows-arm64` (`.msix`) ChatGPT desktop installers plus `manifest.json` to Cloudflare R2 daily and on demand.
+- **In-App Streaming Installer Download**: Added `oioi_account_get_desktop_installer_info` and `oioi_account_download_desktop_installer` in [oioi_account.rs](src-tauri/src/oioi_account.rs) & [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs) with trusted-host/size/SHA-256 validation, cached local reuse, progress events, auto-open support, and a PowerShell `Add-AppxPackage` copy helper in [OiOiEnvCheckDialog](src/components/oioi/OiOiEnvCheckDialog.tsx).
+
+### Changed
+
+- **Auto-Guided Setup on Launch**: Clicking `Launch Now` (`立即开始`) in [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx) now detects `DESKTOP_APP_NOT_INSTALLED:` and automatically opens [OiOiEnvCheckDialog](src/components/oioi/OiOiEnvCheckDialog.tsx) for one-click download and setup.
+
 ## [0.4.3] - 2026-12-03
 
 Added ChatGPT / Codex desktop app detection and one-click client launch to Environment Check and the account panel, downgraded Node.js and Codex CLI to optional, and simplified the fixed dual-mode card actions.
