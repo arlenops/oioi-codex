@@ -592,14 +592,16 @@ export function OiOiAccountPanel({
             </span>
           </button>
 
-          <button
-            type="button"
-            className={ACTION_PILL_CLASS}
-            onClick={() => setEnvCheckOpen(true)}
-          >
-            <Activity className="h-3.5 w-3.5 opacity-75" strokeWidth={2} />
-            <span>{t("oioiAccount.envCheck")}</span>
-          </button>
+          {!bootstrap ? (
+            <button
+              type="button"
+              className={ACTION_PILL_CLASS}
+              onClick={() => setEnvCheckOpen(true)}
+            >
+              <Activity className="h-3.5 w-3.5 opacity-75" strokeWidth={2} />
+              <span>{t("oioiAccount.envCheck")}</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -657,7 +659,7 @@ export function OiOiAccountPanel({
 
       {/* Bottom Row: 3 Metric / Instant Control Cards */}
       {bootstrap ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.35fr)_minmax(0,1.05fr)]">
           {/* Card 1: Active Subscription Status */}
           {(() => {
             const sub = bootstrap.subscription;
@@ -830,52 +832,54 @@ export function OiOiAccountPanel({
             );
           })()}
 
-          {/* Card 2: Route Group Selector */}
+          {/* Card 2: Route Group & Default Codex Model */}
           <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
-              {t("oioiAccount.routeGroupLabel")}
-            </span>
-            <Select
-              value={bootstrap.account.currentGroup}
-              onValueChange={(value) => void handleSwitchGroup(value)}
-              disabled={switchingGroup || groupList.length === 0}
-            >
-              <SelectTrigger className="h-[42px] rounded-xl border-black/[0.09] bg-white px-3.5 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
-                <SelectValue
-                  placeholder={t("oioiAccount.routeGroupPlaceholder")}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {groupList.map((group) => (
-                  <SelectItem
-                    key={group.id}
-                    value={group.id}
-                    className="font-mono text-xs"
-                  >
-                    {group.label}
-                    {group.ratio ? ` · ${group.ratio}x` : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <span
+                  title={t("oioiAccount.routeGroupLabel")}
+                  className="block truncate text-xs text-[#6e6e6e] dark:text-[#999]"
+                >
+                  {t("oioiAccount.routeGroupShort")}
+                </span>
+                <Select
+                  value={bootstrap.account.currentGroup}
+                  onValueChange={(value) => void handleSwitchGroup(value)}
+                  disabled={switchingGroup || groupList.length === 0}
+                >
+                  <SelectTrigger className="h-[42px] w-full rounded-xl border-black/[0.09] bg-white px-3 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
+                    <SelectValue
+                      placeholder={t("oioiAccount.routeGroupPlaceholder")}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {groupList.map((group) => (
+                      <SelectItem
+                        key={group.id}
+                        value={group.id}
+                        className="font-mono text-xs"
+                      >
+                        {group.label}
+                        {group.ratio ? ` · ${group.ratio}x` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          {/* Card 3: Default Codex Model & Launch Client */}
-          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <div className="flex items-center justify-between gap-2 text-xs text-[#6e6e6e] dark:text-[#999]">
-              <span>{t("oioiAccount.defaultModelLabel")}</span>
-              <span className="truncate text-[11px] opacity-80">
-                {t("oioiAccount.launchCodexClientTip")}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 space-y-2">
+                <span
+                  title={t("oioiAccount.defaultModelLabel")}
+                  className="block truncate text-xs text-[#6e6e6e] dark:text-[#999]"
+                >
+                  {t("oioiAccount.defaultModelShort")}
+                </span>
                 <Select
                   value={bootstrap.currentModel}
                   onValueChange={(value) => void handleSetModel(value)}
                   disabled={settingModel || modelList.length === 0}
                 >
-                  <SelectTrigger className="h-[42px] w-full rounded-xl border-black/[0.09] bg-white px-3.5 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
+                  <SelectTrigger className="h-[42px] w-full rounded-xl border-black/[0.09] bg-white px-3 font-mono text-sm text-[#0d0d0d] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white">
                     <SelectValue
                       placeholder={t("oioiAccount.defaultModelPlaceholder")}
                     />
@@ -893,14 +897,35 @@ export function OiOiAccountPanel({
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+          </div>
+
+          {/* Card 3: Environment Check & Launch Client */}
+          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+            <span className="truncate text-xs text-[#6e6e6e] dark:text-[#999]">
+              {t("oioiAccount.launchCodexClientTip")}
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setEnvCheckOpen(true)}
+                className="inline-flex h-[42px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-black/[0.09] bg-white px-2.5 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.04] dark:border-white/[0.12] dark:bg-[#141414] dark:text-white dark:hover:bg-white/[0.08]"
+              >
+                <Activity
+                  className="h-3.5 w-3.5 shrink-0 opacity-75"
+                  strokeWidth={2}
+                />
+                <span>{t("oioiAccount.envCheckAction")}</span>
+              </button>
+
               <HoverTip content={t("oioiAccount.launchCodexClientTip")}>
                 <button
                   type="button"
                   onClick={() => void handleOpenDesktopApp()}
                   disabled={launchingApp || syncing}
-                  className="inline-flex h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0d0d0d] px-3.5 text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-[#0d0d0d]"
+                  className="inline-flex h-[42px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0d0d0d] px-2.5 text-xs font-medium text-white shadow-sm transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-[#0d0d0d]"
                 >
-                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
                   <span>
                     {launchingApp
                       ? t("oioiAccount.launchingApp")

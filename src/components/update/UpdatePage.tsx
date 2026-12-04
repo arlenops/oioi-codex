@@ -1,15 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getVersion } from "@tauri-apps/api/app";
-import {
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  Github,
-  Globe,
-  Loader2,
-  RefreshCw,
-} from "lucide-react";
+import { CheckCircle2, Download, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { providersApi, settingsApi } from "@/lib/api";
 import { useUpdate } from "@/contexts/UpdateContext";
@@ -22,7 +14,6 @@ import {
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { Switch } from "@/components/ui/switch";
 import { HelpTip } from "@/components/ui/help-tip";
-import { cn } from "@/lib/utils";
 
 let updatePageVersionCache: string | null = null;
 
@@ -159,25 +150,6 @@ export function UpdatePage() {
     t,
     updateInfo?.availableVersion,
   ]);
-
-  const handleOpenReleaseNotes = useCallback(async () => {
-    const targetVersion = updateInfo?.availableVersion ?? version ?? "";
-    const displayTag = targetVersion
-      ? targetVersion.startsWith("v")
-        ? targetVersion
-        : `v${targetVersion}`
-      : "";
-    try {
-      await settingsApi.openExternal(
-        displayTag
-          ? `https://github.com/arlenops/oioi-codex/releases/tag/${displayTag}`
-          : "https://github.com/arlenops/oioi-codex/releases",
-      );
-    } catch (error) {
-      console.error("[UpdatePage] Failed to open release notes", error);
-      toast.error(t("settings.openReleaseNotesFailed"));
-    }
-  }, [t, updateInfo?.availableVersion, version]);
 
   const whatsNewLang = resolveWhatsNewLanguage(
     i18n.resolvedLanguage ?? i18n.language,
@@ -358,44 +330,6 @@ export function UpdatePage() {
               ))}
             </div>
           )}
-
-          <div className="flex flex-wrap items-center gap-2 border-t border-black/[0.06] pt-3 dark:border-white/[0.08]">
-            <button
-              type="button"
-              onClick={() =>
-                void settingsApi.openExternal(
-                  "https://github.com/arlenops/oioi-codex",
-                )
-              }
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.05] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.12]",
-                "border border-black/[0.08] dark:border-white/[0.1]",
-              )}
-            >
-              <Github className="h-3.5 w-3.5" />
-              <span>{t("settings.github")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleOpenReleaseNotes()}
-              className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 py-1.5 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.05] dark:border-white/[0.1] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.12]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>{t("settings.releaseNotes")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void settingsApi.openExternal(
-                  "https://github.com/farion1231/cc-switch",
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-3 py-1.5 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.05] dark:border-white/[0.1] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.12]"
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>{t("updatePage.basedOn")}</span>
-            </button>
-          </div>
         </div>
       </div>
     </div>

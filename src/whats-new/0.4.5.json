@@ -1,0 +1,20 @@
+{
+  "version": "0.4.5",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "主面板优化布局：线路分组与默认模型合并一组，环境检测与立即开始同行",
+      "en": "Grouped route & model selectors and paired Env Check with Launch Now in the account panel"
+    },
+    {
+      "type": "improve",
+      "zh": "顶部与镜像模式换用 OiOi Logo，官方模式换用 OpenAI 图标",
+      "en": "Updated header and Mirror mode icons to the OiOi logo and Official mode to the OpenAI logo"
+    },
+    {
+      "type": "improve",
+      "zh": "托管配置名称统一为 OiOi Codex，并精简更新页底部外链按钮",
+      "en": "Renamed managed provider display to OiOi Codex and removed footer links on the Update page"
+    }
+  ]
+}

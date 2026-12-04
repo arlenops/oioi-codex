@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.5] - 2026-12-04
+
+Polished the main account panel layout, unified the managed provider name to `OiOi Codex`, refreshed top header and fixed mode card logos, and cleaned up footer links on the Update page.
+
+### Changed
+
+- **Account Panel Layout Reorganization**: Grouped the route group and default Codex model selectors into Card 2 and paired the `Env Check` (`环境检测`) and `Launch Now` (`立即开始`) actions together in Card 3 in [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx), hiding the duplicate header env-check button once synced.
+- **OiOi & OpenAI Brand Logos**: Replaced the header brand mark in [TopNavHeader](src/components/shell/TopNavHeader.tsx) and the Mirror mode icon in [codexModeDisplay](src/components/providers/codexModeDisplay.tsx) with the official OiOi logo (`src/assets/icons/logo.png`), and updated the Start tab mark and Official mode icon to the full `evenodd` OpenAI vector glyph.
+- **Unified Managed Provider Name (`OiOi Codex`)**: Updated `OIOI_MANAGED_PROVIDER_NAME` in [oioi_account.rs](src-tauri/src/oioi_account.rs) and `OIOI_PRESET_NAME` in [oioiPreset.ts](src/config/oioiPreset.ts) from `OiOi API` to `OiOi Codex` (while keeping legacy `OiOi API` recognition in [codexModeDisplay](src/components/providers/codexModeDisplay.tsx)) so ChatGPT Desktop displays `OiOi Codex`.
+- **Cleaner Update Page**: Removed the bottom external links (`GitHub`, `Release Notes`, `Based on CC Switch (MIT)`) from [UpdatePage](src/components/update/UpdatePage.tsx).
+
 ## [0.4.4] - 2026-12-04
 
 Added Cloudflare R2 mirror distribution for the ChatGPT desktop installer, in-app streaming download with live progress and SHA-256 verification, and automatic setup guidance when launching without the desktop client installed.

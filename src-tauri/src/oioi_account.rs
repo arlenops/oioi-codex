@@ -27,7 +27,7 @@ const OFFICIAL_OIOI_HOSTS: &[&str] = &["oioiart.com", "www.oioiart.com"];
 const DEV_OIOI_HOSTS: &[&str] = &["oioiai.net", "www.oioiai.net"];
 pub const OIOI_CLIENT_ID: &str = "oioi-codex";
 pub const OIOI_MANAGED_PROVIDER_ID: &str = "oioi-managed";
-pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi API";
+pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi Codex";
 pub const EMAIL_VERIFICATION_REQUIRED_PREFIX: &str = "EMAIL_VERIFICATION_REQUIRED:";
 pub const DESKTOP_APP_NOT_INSTALLED_PREFIX: &str = "DESKTOP_APP_NOT_INSTALLED:";
 pub const DESKTOP_INSTALLER_PROGRESS_EVENT: &str = "oioi-desktop-installer-progress";
@@ -1749,7 +1749,7 @@ pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Resu
             .db
             .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| "尚未同步 OiOi API 托管配置，请先点击刷新或重新同步".to_string())?;
+            .ok_or_else(|| "尚未同步 OiOi Codex 托管配置，请先点击刷新或重新同步".to_string())?;
         let api_key = existing
             .settings_config
             .pointer("/auth/OPENAI_API_KEY")
@@ -3868,8 +3868,10 @@ mod tests {
         )
         .expect("build first provider");
         assert_eq!(model1, "gpt-6-sol");
+        assert_eq!(first.name, "OiOi Codex");
         let cfg = first.settings_config["config"].as_str().unwrap();
         crate::codex_config::validate_config_toml(cfg).expect("valid codex toml");
+        assert!(cfg.contains("name = \"OiOi Codex\""));
         assert!(cfg.contains("requires_openai_auth = true"));
 
         let (switched, model2) = build_oioi_codex_provider(

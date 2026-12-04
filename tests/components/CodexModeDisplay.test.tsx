@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { render } from "@testing-library/react";
 import type { TFunction } from "i18next";
 import {
+  CodexModeIcon,
   OIOI_MANAGED_PROVIDER_ID,
   filterAndOrderFixedCodexModes,
   isFixedCodexModeProvider,
@@ -22,14 +24,21 @@ const t = ((key: string) => {
 }) as unknown as TFunction;
 
 describe("resolveCodexModeDisplay", () => {
-  it("maps oioi-managed default name to Codex镜像版 and its description", () => {
+  it("maps oioi-managed default names to Codex镜像版 and its description", () => {
     const result = resolveCodexModeDisplay(
-      { id: OIOI_MANAGED_PROVIDER_ID, name: "OiOi API" },
+      { id: OIOI_MANAGED_PROVIDER_ID, name: "OiOi Codex" },
       t,
     );
     expect(result.kind).toBe("mirror");
     expect(result.displayName).toBe("Codex镜像版");
     expect(result.defaultDescription).toContain("第三方模型");
+
+    const legacyResult = resolveCodexModeDisplay(
+      { id: OIOI_MANAGED_PROVIDER_ID, name: "OiOi API" },
+      t,
+    );
+    expect(legacyResult.kind).toBe("mirror");
+    expect(legacyResult.displayName).toBe("Codex镜像版");
   });
 
   it("maps codex-official default name to Codex官方版 and its description", () => {
@@ -94,5 +103,17 @@ describe("resolveCodexModeDisplay", () => {
       OIOI_MANAGED_PROVIDER_ID,
       CODEX_OFFICIAL_PROVIDER_ID,
     ]);
+  });
+
+  it("renders OiOi brand image for mirror mode and OpenAI SVG for official mode", () => {
+    const mirror = render(<CodexModeIcon kind="mirror" />);
+    const img = mirror.container.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute("src")).toBeTruthy();
+
+    const official = render(<CodexModeIcon kind="official" />);
+    const svg = official.container.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("fill-rule")).toBe("evenodd");
   });
 });

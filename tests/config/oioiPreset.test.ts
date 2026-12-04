@@ -10,7 +10,7 @@ import {
   oioiUsageScript,
 } from "@/config/oioiPreset";
 
-describe("OiOi API preset", () => {
+describe("OiOi Codex preset", () => {
   const preset = codexProviderPresets.find(
     (item) => item.name === OIOI_PRESET_NAME,
   );
@@ -21,6 +21,7 @@ describe("OiOi API preset", () => {
     expect(preset?.websiteUrl).toBe("https://api.oioibot.com");
     expect(preset?.apiKeyUrl).toBe(OIOI_API_KEY_URL);
     expect(preset?.apiKeyLinkLabel).toBe("获取 Key / 充值");
+    expect(preset?.config).toContain('name = "OiOi Codex"');
     expect(preset?.config).toContain(`base_url = "${OIOI_BASE_URL}"`);
     expect(preset?.config).toContain('wire_api = "responses"');
     expect(preset?.config).toContain(`model = "${OIOI_DEFAULT_MODEL}"`);

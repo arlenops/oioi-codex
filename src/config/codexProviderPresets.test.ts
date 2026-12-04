@@ -12,9 +12,7 @@ describe("codexProviderPresets managed OAuth snapshots", () => {
     expect(
       codexProviderPresets.filter((preset) => preset.requiresOAuth),
     ).toEqual([]);
-    expect(
-      codexProviderPresets.some((preset) => preset.isPartner),
-    ).toBe(false);
+    expect(codexProviderPresets.some((preset) => preset.isPartner)).toBe(false);
   });
 
   it("key-based third-party template keeps the fallback flag by default", () => {
@@ -25,7 +23,7 @@ describe("codexProviderPresets managed OAuth snapshots", () => {
 
   it("keeps the official OpenAI presets and drops partner catalogs", () => {
     expect(codexProviderPresets.map((preset) => preset.name)).toEqual([
-      "OiOi API",
+      "OiOi Codex",
       "OpenAI Official",
       "Azure OpenAI",
       "OpenAI API",

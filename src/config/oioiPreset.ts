@@ -5,9 +5,13 @@
  * `router/dashboard.go` 的 `TokenAuth`），不需要控制台 access token 和 user id。
  * `hard_limit_usd` 是剩余+已用（无限额度时为 1e8 哨兵），`total_usage` 是已用的百分之一美元。
  */
-import { createUsageScript, type CodexCatalogModel, type UsageScript } from "@/types";
+import {
+  createUsageScript,
+  type CodexCatalogModel,
+  type UsageScript,
+} from "@/types";
 
-export const OIOI_PRESET_NAME = "OiOi API";
+export const OIOI_PRESET_NAME = "OiOi Codex";
 export const OIOI_BASE_URL = "https://api.oioibot.com/v1";
 export const OIOI_SITE_URL = "https://api.oioibot.com";
 export const OIOI_API_KEY_URL = "https://api.oioibot.com/console/token";

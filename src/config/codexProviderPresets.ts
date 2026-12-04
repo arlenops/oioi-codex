@@ -97,7 +97,11 @@ export const codexProviderPresets: CodexProviderPreset[] = [
     pinToTop: true,
     category: "third_party",
     auth: generateThirdPartyAuth(""),
-    config: generateThirdPartyConfig("OiOi API", OIOI_BASE_URL, OIOI_DEFAULT_MODEL),
+    config: generateThirdPartyConfig(
+      OIOI_PRESET_NAME,
+      OIOI_BASE_URL,
+      OIOI_DEFAULT_MODEL,
+    ),
     endpointCandidates: [OIOI_BASE_URL],
     modelCatalog: OIOI_MODEL_CATALOG,
     icon: "newapi",
