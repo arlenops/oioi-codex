@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.8] - 2026-12-05
+
+Added dual weekly-limit and total-quota progress bars with multi-plan switching, and streamlined the Models header and Env Check dialog.
+
+### Added
+
+- **Dual Weekly Limit & Total Quota Progress Bars**: Extended [oioi_account.rs](src-tauri/src/oioi_account.rs), [oioiAccount.ts](src/lib/api/oioiAccount.ts), and [subscriptionFormat.ts](src/components/oioi/subscriptionFormat.ts) (`resolveSubscriptionQuota`) to support `displayTotalQuotaUsd` and `weeklyQuotaReset` / `weeklyQuotaUsd` metadata, rendering both Weekly Limit (`Resets weekly`) and Total Quota bars in [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx) and [OiOiTopUpDialog](src/components/oioi/OiOiTopUpDialog.tsx) while omitting weekly-limit details on plans without weekly resets.
+- **Multi-Plan Pill Switcher**: Added `sortActiveSubscriptions` and compact `role="tablist"` pill tabs inside the subscription card when multiple active plans coexist, allowing independent quota and expiry inspection per plan.
+
+### Changed
+
+- **Streamlined Models Page Header**: Removed the top-right unit (`/ 1M` / `/ 1K`), currency (`$ USD` / `¥ CNY`), refresh, and web pricing buttons from [ModelsPage](src/components/models/ModelsPage.tsx), keeping default `/ 1M` and `$ USD` pricing.
+- **Simplified Env Check Dialog**: Removed the subtitle description and Node.js / `~/.codex` sections from [OiOiEnvCheckDialog](src/components/oioi/OiOiEnvCheckDialog.tsx), retaining only client installation/launch (`1.`) and gateway connectivity self-check (`2.`).
+
 ## [0.4.7] - 2026-12-05
 
 Displayed the New API user ID in the account header with one-click copy, added 5-minute silent quota auto-refresh, aligned the account panel cards, and streamlined fixed Codex mode Settings.

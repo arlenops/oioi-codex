@@ -35,8 +35,10 @@ import {
   OIOI_ORIGIN_PRESETS,
   oioiAccountApi,
   type OiOiAccountSummary,
+  type OiOiActiveSubscriptionItem,
   type OiOiBalanceSummary,
   type OiOiBootstrapView,
+  type OiOiCodexPlan,
   type OiOiPortalTicketCategory,
   type OiOiSessionView,
   type OiOiSubscriptionSummary,
@@ -47,7 +49,9 @@ import {
   formatRemainingDays,
   formatShortQuotaUsd,
   formatUnixDate,
+  resolveSubscriptionQuota,
   resolveUiLang,
+  sortActiveSubscriptions,
 } from "@/components/oioi/subscriptionFormat";
 import { cn } from "@/lib/utils";
 
@@ -125,12 +129,18 @@ export function OiOiAccountPanel({
   const [launchingApp, setLaunchingApp] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState(false);
+  const [plansByNewapiId, setPlansByNewapiId] = useState<
+    Record<number, OiOiCodexPlan>
+  >({});
+  const [selectedSubId, setSelectedSubId] = useState<number | null>(null);
 
   const copyTimerRef = useRef<number | null>(null);
   const syncingRef = useRef(false);
   const refreshingStatusRef = useRef(false);
   const hasBootstrapRef = useRef(false);
   const lastStatusRefreshAtRef = useRef(0);
+  const plansFetchingRef = useRef(false);
+  const plansLoadedRef = useRef(false);
 
   syncingRef.current = syncing;
   hasBootstrapRef.current = Boolean(bootstrap);
@@ -194,6 +204,9 @@ export function OiOiAccountPanel({
         if (latestSession && !latestSession.authenticated) {
           setSession(latestSession);
           setBootstrap(null);
+          setPlansByNewapiId({});
+          setSelectedSubId(null);
+          plansLoadedRef.current = false;
           onAuthStateChange?.(false);
           onUnreadPortalCountChange?.(0);
         }
@@ -331,6 +344,34 @@ export function OiOiAccountPanel({
 
   const isAuthenticated = Boolean(session?.authenticated);
   const hasBootstrap = Boolean(bootstrap);
+  const hasActiveSub = Boolean(bootstrap?.subscription?.hasActive);
+
+  const loadPlanCatalog = useCallback(async (force = false) => {
+    if (typeof oioiAccountApi.listPlans !== "function") return;
+    if (plansFetchingRef.current) return;
+    if (plansLoadedRef.current && !force) return;
+    plansFetchingRef.current = true;
+    try {
+      const res = await oioiAccountApi.listPlans();
+      const map: Record<number, OiOiCodexPlan> = {};
+      for (const plan of res.items ?? []) {
+        if (plan.newapiPlanId > 0 && !map[plan.newapiPlanId]) {
+          map[plan.newapiPlanId] = plan;
+        }
+      }
+      setPlansByNewapiId(map);
+      plansLoadedRef.current = true;
+    } catch {
+      // 套餐展示规格拉取失败时静默降级，使用订阅自带数据推算
+    } finally {
+      plansFetchingRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !hasBootstrap || !hasActiveSub) return;
+    void loadPlanCatalog(false);
+  }, [hasActiveSub, hasBootstrap, isAuthenticated, loadPlanCatalog]);
 
   useEffect(() => {
     if (!isAuthenticated || !hasBootstrap) return;
@@ -457,10 +498,11 @@ export function OiOiAccountPanel({
           if (typeof next.unreadPortalCount === "number") {
             onUnreadPortalCountChange?.(next.unreadPortalCount);
           }
+          void loadPlanCatalog(true);
         })
         .catch(() => undefined);
     },
-    [onUnreadPortalCountChange],
+    [loadPlanCatalog, onUnreadPortalCountChange],
   );
 
   const handleOpenHome = async () => {
@@ -499,6 +541,9 @@ export function OiOiAccountPanel({
       await oioiAccountApi.logout();
       setSession({ authenticated: false, origin: originInput, user: null });
       setBootstrap(null);
+      setPlansByNewapiId({});
+      setSelectedSubId(null);
+      plansLoadedRef.current = false;
       setSyncError(null);
       onAuthStateChange?.(false);
       onUnreadPortalCountChange?.(0);
@@ -812,29 +857,64 @@ export function OiOiAccountPanel({
 
       {/* Bottom Row: 3 Metric / Instant Control Cards */}
       {bootstrap ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.35fr)_minmax(0,1.05fr)]">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,1fr)]">
           {/* Card 1: Active Subscription Status */}
           {(() => {
             const sub = bootstrap.subscription;
             const hasSub = Boolean(sub?.hasActive);
             const subUnavailable = Boolean(!hasSub && sub?.unavailable);
-            const quotaPct =
-              hasSub && sub && !sub.unlimitedQuota && sub.totalUsd > 0
-                ? Math.min(
-                    100,
-                    Math.max(0, (sub.remainingUsd / sub.totalUsd) * 100),
-                  )
-                : 100;
-            const endDateText = formatUnixDate(
-              sub?.primaryEndTime,
-              uiLang,
-              true,
-            );
-            const resetDateText = formatUnixDate(
-              sub?.nextResetTime,
-              uiLang,
-              true,
-            );
+            const activeSubs: OiOiActiveSubscriptionItem[] =
+              hasSub && sub
+                ? sub.activeSubscriptions && sub.activeSubscriptions.length > 0
+                  ? sortActiveSubscriptions(sub.activeSubscriptions)
+                  : [
+                      {
+                        id: 0,
+                        planId: 0,
+                        planTitle:
+                          sub.primaryPlanTitle ||
+                          t("oioiAccount.activeSubscriptionFallback"),
+                        status: "active",
+                        unlimitedQuota: sub.unlimitedQuota,
+                        amountTotalUnits: sub.totalQuotaUnits,
+                        amountUsedUnits: sub.usedQuotaUnits,
+                        amountRemainUnits: sub.remainQuotaUnits,
+                        totalUsd: sub.totalUsd,
+                        usedUsd: sub.usedUsd,
+                        remainingUsd: sub.remainingUsd,
+                        startTime: 0,
+                        endTime: sub.primaryEndTime ?? 0,
+                        lastResetTime: 0,
+                        nextResetTime: sub.nextResetTime ?? 0,
+                        allowWalletOverflow: true,
+                      },
+                    ]
+                : [];
+            const activeItem =
+              activeSubs.find((item) => item.id === selectedSubId) ??
+              activeSubs[0];
+            const matchedPlan =
+              activeItem && activeItem.planId > 0
+                ? plansByNewapiId[activeItem.planId]
+                : undefined;
+            const resolved = activeItem
+              ? resolveSubscriptionQuota(activeItem, matchedPlan)
+              : null;
+
+            const titleCounts = new Map<string, number>();
+            for (const item of activeSubs) {
+              titleCounts.set(
+                item.planTitle,
+                (titleCounts.get(item.planTitle) ?? 0) + 1,
+              );
+            }
+            const titleIndexes = new Map<string, number>();
+
+            const activeEndTime = activeItem?.endTime ?? sub?.primaryEndTime;
+            const endDateText = formatUnixDate(activeEndTime, uiLang, true);
+            const resetDateText = resolved?.hasWeeklyLimit
+              ? formatUnixDate(resolved.nextResetTime, uiLang, true)
+              : "";
             const tipParts: string[] = [];
             if (hasSub && endDateText) {
               tipParts.push(
@@ -861,20 +941,20 @@ export function OiOiAccountPanel({
                       strokeWidth={1.9}
                     />
                     <span className="truncate font-medium text-[#0d0d0d] dark:text-white">
-                      {hasSub
-                        ? sub?.primaryPlanTitle ||
+                      {hasSub && activeItem
+                        ? activeItem.planTitle ||
                           t("oioiAccount.activeSubscriptionFallback")
                         : subUnavailable
                           ? t("oioiAccount.subscriptionUnavailable")
                           : t("oioiAccount.currentSubscription")}
                     </span>
-                    {hasSub && sub && sub.activeCount > 1 ? (
+                    {hasSub && activeSubs.length > 1 ? (
                       <Badge
                         variant="secondary"
-                        className="h-4 rounded-full px-1.5 text-[10px]"
+                        className="h-4 shrink-0 rounded-full px-1.5 text-[10px]"
                       >
-                        {t("oioiAccount.extraActivePlans", {
-                          count: sub.activeCount - 1,
+                        {t("oioiAccount.activePlanCount", {
+                          count: activeSubs.length,
                         })}
                       </Badge>
                     ) : null}
@@ -896,7 +976,7 @@ export function OiOiAccountPanel({
                         <span>
                           {hasSub
                             ? formatRemainingDays(
-                                sub?.primaryEndTime,
+                                activeEndTime,
                                 undefined,
                                 uiLang,
                               )
@@ -907,71 +987,172 @@ export function OiOiAccountPanel({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    {hasSub && sub ? (
-                      <>
-                        {sub.unlimitedQuota ? (
-                          <div className="text-lg font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
-                            {t("oioiAccount.unlimitedQuota")}
-                          </div>
-                        ) : (
-                          <div className="flex items-baseline gap-1 font-mono tabular-nums">
-                            <span className="text-2xl font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
-                              {formatShortQuotaUsd(sub.remainingUsd)}
-                            </span>
-                            <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
-                              / {formatShortQuotaUsd(sub.totalUsd)}
-                            </span>
-                          </div>
-                        )}
-                        {!sub.unlimitedQuota && sub.totalUsd > 0 ? (
-                          <>
-                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
-                              <div
-                                className="h-full rounded-full bg-[#0d0d0d] transition-all dark:bg-white"
-                                style={{ width: `${quotaPct}%` }}
-                              />
-                            </div>
-                            {resetDateText ? (
-                              <div className="mt-1 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
-                                {t("oioiAccount.nextResetPrefix")}
-                                {resetDateText}
-                              </div>
-                            ) : null}
-                          </>
-                        ) : (
-                          <div className="mt-1 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
-                            {t("oioiAccount.usedQuota", {
-                              value: formatShortQuotaUsd(sub.usedUsd),
-                            })}
-                            {resetDateText
-                              ? ` · ${t("oioiAccount.nextResetPrefix")}${resetDateText}`
-                              : ""}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <div
+                {hasSub && activeSubs.length > 1 && activeItem ? (
+                  <div
+                    role="tablist"
+                    aria-label={t("oioiAccount.activePlansTabList")}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {activeSubs.map((item) => {
+                      const selected = item.id === activeItem.id;
+                      const count = titleCounts.get(item.planTitle) ?? 0;
+                      let tabLabel = item.planTitle;
+                      if (count > 1) {
+                        const nextIdx =
+                          (titleIndexes.get(item.planTitle) ?? 0) + 1;
+                        titleIndexes.set(item.planTitle, nextIdx);
+                        tabLabel = `${item.planTitle} #${nextIdx}`;
+                      }
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => setSelectedSubId(item.id)}
                           className={cn(
-                            "text-base font-semibold tracking-tight",
-                            subUnavailable
-                              ? "text-amber-600 dark:text-amber-400"
-                              : "text-[#0d0d0d] dark:text-white",
+                            "max-w-[140px] truncate rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                            selected
+                              ? "bg-[#0d0d0d] text-white dark:bg-white dark:text-[#0d0d0d]"
+                              : "bg-black/[0.05] text-[#5d5d5d] hover:bg-black/[0.09] hover:text-[#0d0d0d] dark:bg-white/[0.08] dark:text-[#b3b3b3] dark:hover:bg-white/[0.14] dark:hover:text-white",
                           )}
                         >
-                          {subUnavailable
-                            ? t("oioiAccount.subscriptionUnavailable")
-                            : t("oioiAccount.noActiveSubscription")}
+                          {tabLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {hasSub && activeItem && resolved ? (
+                  <div className="space-y-2">
+                    {resolved.hasWeeklyLimit ? (
+                      <>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                              <span className="font-medium text-[#0d0d0d] dark:text-white">
+                                {t("oioiAccount.weeklyLimitLabel")}
+                              </span>
+                              <span className="rounded-full bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#5d5d5d] dark:bg-white/[0.08] dark:text-[#b3b3b3]">
+                                {t("oioiAccount.weeklyRefreshBadge")}
+                              </span>
+                            </span>
+                            <div className="flex items-baseline gap-1 font-mono tabular-nums">
+                              <span className="text-sm font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+                                {formatShortQuotaUsd(
+                                  resolved.weeklyRemainingUsd,
+                                )}
+                              </span>
+                              <span className="text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                                / {formatShortQuotaUsd(resolved.weeklyTotalUsd)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
+                            <div
+                              className="h-full rounded-full bg-[#0d0d0d] transition-all dark:bg-white"
+                              style={{ width: `${resolved.weeklyPct}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="mt-0.5 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
-                          {subUnavailable
-                            ? t("oioiAccount.subscriptionUnavailableHint")
-                            : t("oioiAccount.noSubStartHint")}
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-[#6e6e6e] dark:text-[#999]">
+                              {t("oioiAccount.totalQuotaLabel")}
+                            </span>
+                            <div className="flex items-baseline gap-1 font-mono tabular-nums">
+                              <span className="text-sm font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+                                {formatShortQuotaUsd(
+                                  resolved.totalRemainingUsd,
+                                )}
+                              </span>
+                              <span className="text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                                / {formatShortQuotaUsd(resolved.totalCapUsd)}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
+                            <div
+                              className="h-full rounded-full bg-emerald-600/85 transition-all dark:bg-emerald-400"
+                              style={{ width: `${resolved.totalPct}%` }}
+                            />
+                          </div>
                         </div>
                       </>
+                    ) : resolved.unlimitedTotal ? (
+                      <div>
+                        <div className="text-lg font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+                          {t("oioiAccount.unlimitedQuota")}
+                        </div>
+                        <div className="mt-1 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                          {t("oioiAccount.usedQuota", {
+                            value: formatShortQuotaUsd(resolved.usedUsd),
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[#6e6e6e] dark:text-[#999]">
+                            {t("oioiAccount.totalQuotaLabel")}
+                          </span>
+                          <div className="flex items-baseline gap-1 font-mono tabular-nums">
+                            <span className="text-xl font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+                              {formatShortQuotaUsd(resolved.totalRemainingUsd)}
+                            </span>
+                            <span className="text-xs text-[#6e6e6e] dark:text-[#999]">
+                              / {formatShortQuotaUsd(resolved.totalCapUsd)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/[0.1]">
+                          <div
+                            className="h-full rounded-full bg-[#0d0d0d] transition-all dark:bg-white"
+                            style={{ width: `${resolved.totalPct}%` }}
+                          />
+                        </div>
+                      </div>
                     )}
+                  </div>
+                ) : (
+                  <div>
+                    <div
+                      className={cn(
+                        "text-base font-semibold tracking-tight",
+                        subUnavailable
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-[#0d0d0d] dark:text-white",
+                      )}
+                    >
+                      {subUnavailable
+                        ? t("oioiAccount.subscriptionUnavailable")
+                        : t("oioiAccount.noActiveSubscription")}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                      {subUnavailable
+                        ? t("oioiAccount.subscriptionUnavailableHint")
+                        : t("oioiAccount.noSubStartHint")}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1 truncate text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                    {hasSub && resolved ? (
+                      resolved.hasWeeklyLimit && resetDateText ? (
+                        <>
+                          {t("oioiAccount.nextResetPrefix")}
+                          {resetDateText}
+                        </>
+                      ) : endDateText ? (
+                        <>
+                          {t("oioiAccount.expiresAtPrefix")}
+                          {endDateText}
+                        </>
+                      ) : null
+                    ) : null}
                   </div>
 
                   <button

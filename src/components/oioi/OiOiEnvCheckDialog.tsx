@@ -8,7 +8,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Info,
   Play,
   RefreshCw,
   Terminal,
@@ -19,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -78,32 +76,9 @@ function powershellQuotedPath(filePath: string): string {
 const CHATGPT_DOWNLOAD_URL = "https://chatgpt.com/download";
 const CHATGPT_WINGET_COMMAND = "winget install --id 9PLM9XGG6VKS -s msstore";
 
-function nodeInstallHint(platform: string): { label: string; command: string } {
-  switch (platform) {
-    case "windows":
-      return {
-        label: "Windows (winget)",
-        command: "winget install OpenJS.NodeJS.LTS",
-      };
-    case "macos":
-      return {
-        label: "macOS (Homebrew)",
-        command: "brew install node",
-      };
-    default:
-      return {
-        label: "Linux (NodeSource LTS)",
-        command:
-          "curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash - && sudo apt-get install -y nodejs",
-      };
-  }
-}
-
 export function OiOiEnvCheckDialog({
   open,
   onOpenChange,
-  authenticated,
-  onResyncConfig,
   onOpenTopUp,
 }: OiOiEnvCheckDialogProps) {
   const { t } = useTranslation();
@@ -116,7 +91,6 @@ export function OiOiEnvCheckDialog({
   const [installProgressLine, setInstallProgressLine] = useState<string | null>(
     null,
   );
-  const [syncingCfg, setSyncingCfg] = useState(false);
 
   const [testingConn, setTestingConn] = useState(false);
   const [connResult, setConnResult] =
@@ -244,17 +218,6 @@ export function OiOiEnvCheckDialog({
     }
   };
 
-  const handleResync = async () => {
-    if (!onResyncConfig) return;
-    setSyncingCfg(true);
-    try {
-      await onResyncConfig();
-      await runEnvCheck();
-    } finally {
-      setSyncingCfg(false);
-    }
-  };
-
   const handleLaunchTerminal = async () => {
     setLaunchingTerminal(true);
     try {
@@ -325,16 +288,10 @@ export function OiOiEnvCheckDialog({
     desktopApp?.installed && desktopApp?.hasBundledCodex,
   );
 
-  const configOk = Boolean(
-    envData?.codexConfig.configTomlValid &&
-      envData?.codexConfig.authJsonExists &&
-      envData?.codexConfig.hasApiKey,
-  );
   const codexCliOk = Boolean(codexVersion) && !codexBroken;
   const allBasicsReady = Boolean(
-    (desktopSupported ? desktopAppHasCodex : codexCliOk) && configOk,
+    desktopSupported ? desktopAppHasCodex : codexCliOk,
   );
-  const hint = nodeInstallHint(envData?.platform || "macos");
   const installerFallbackUrl =
     installerInfo?.fallbackUrl || CHATGPT_DOWNLOAD_URL;
   const mirrorDownloadReady = Boolean(installerInfo?.available);
@@ -363,7 +320,7 @@ export function OiOiEnvCheckDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl" aria-describedby={undefined}>
         <DialogHeader>
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -371,9 +328,6 @@ export function OiOiEnvCheckDialog({
                 <Activity className="h-4 w-4 text-primary" />
                 <span>{t("oioiAccount.envCheckTitle")}</span>
               </DialogTitle>
-              <DialogDescription className="mt-1">
-                {t("oioiAccount.envCheckDesc")}
-              </DialogDescription>
             </div>
             <Button
               type="button"
@@ -399,96 +353,7 @@ export function OiOiEnvCheckDialog({
             </div>
           ) : null}
 
-          {/* 1. Node.js & npm (optional for desktop app users) */}
-          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {envData?.node.meetsMinimum ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                ) : (
-                  <Info className="h-4 w-4 text-fg-3" />
-                )}
-                <span className="text-sm font-semibold text-fg-1">
-                  {t("oioiAccount.envCheckNodeTitle")}
-                </span>
-                <Badge
-                  variant="secondary"
-                  className="rounded-full text-[10px] font-normal"
-                >
-                  {t("oioiAccount.envCheckOptionalBadge")}
-                </Badge>
-              </div>
-              {checking && !envData ? (
-                <Badge variant="outline">
-                  {t("oioiAccount.envCheckChecking")}
-                </Badge>
-              ) : envData?.node.meetsMinimum ? (
-                <Badge
-                  variant="outline"
-                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                >
-                  Node v{envData.node.version}
-                  {envData.npm.version ? ` · npm ${envData.npm.version}` : ""}
-                </Badge>
-              ) : envData?.node.installed ? (
-                <Badge variant="secondary">
-                  {t("oioiAccount.envCheckNodeLowVersion", {
-                    version: envData.node.version || "?",
-                  })}
-                </Badge>
-              ) : (
-                <Badge variant="secondary">
-                  {t("oioiAccount.envCheckNodeMissingOptional")}
-                </Badge>
-              )}
-            </div>
-
-            {envData?.node.path ? (
-              <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
-                {t("oioiAccount.envCheckPathPrefix", {
-                  path: envData.node.path,
-                })}
-              </p>
-            ) : null}
-
-            {envData && !envData.node.meetsMinimum ? (
-              <div className="mt-2 space-y-2">
-                <p className="text-xs text-fg-2">
-                  {t("oioiAccount.envCheckNodeOptionalHint")}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      void settingsApi.openExternal(
-                        "https://nodejs.org/zh-cn/download",
-                      )
-                    }
-                  >
-                    <Download className="me-1.5 h-3.5 w-3.5" />
-                    {t("oioiAccount.envCheckDownloadNode")}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      void handleCopyCommand(hint.command, hint.label)
-                    }
-                  >
-                    <Copy className="me-1.5 h-3.5 w-3.5" />
-                    {t("oioiAccount.envCheckCopyCommand", {
-                      label: hint.label,
-                    })}
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          {/* 2. ChatGPT Desktop App (macOS / Windows) or Codex CLI fallback (Linux) */}
+          {/* 1. ChatGPT Desktop App (macOS / Windows) or Codex CLI fallback (Linux) */}
           {desktopSupported ? (
             <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -871,99 +736,7 @@ export function OiOiEnvCheckDialog({
             </div>
           )}
 
-          {/* 3. ~/.codex Managed Config */}
-          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {configOk ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                ) : (
-                  <AlertCircle className="h-4 w-4 text-amber-500" />
-                )}
-                <span className="text-sm font-semibold text-fg-1">
-                  {t("oioiAccount.envCheckConfigTitle")}
-                </span>
-              </div>
-              {configOk ? (
-                <Badge
-                  variant="outline"
-                  className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                >
-                  {envData?.codexConfig.isOioiManagedActive
-                    ? t("oioiAccount.envCheckConfigActive")
-                    : t("oioiAccount.envCheckConfigValid")}
-                </Badge>
-              ) : (
-                <Badge variant="outline">
-                  {t("oioiAccount.envCheckConfigPending")}
-                </Badge>
-              )}
-            </div>
-
-            {envData ? (
-              <div className="mt-2 grid grid-cols-1 gap-1 text-[11px] text-fg-2 sm:grid-cols-2">
-                <div className="truncate">
-                  {t("oioiAccount.envCheckGatewayLabel", {
-                    value:
-                      envData.codexConfig.baseUrl ||
-                      t("oioiAccount.envCheckNotWritten"),
-                  })}
-                </div>
-                <div className="truncate">
-                  {t("oioiAccount.envCheckModelLabel", {
-                    value:
-                      envData.codexConfig.model ||
-                      t("oioiAccount.envCheckNotSpecified"),
-                  })}
-                </div>
-                <div className="truncate font-mono">
-                  {t("oioiAccount.envCheckKeyLabel", {
-                    value: envData.codexConfig.hasApiKey
-                      ? envData.codexConfig.maskedApiKey
-                      : t("oioiAccount.envCheckAuthMissing"),
-                  })}
-                </div>
-                <div className="truncate font-mono">
-                  {t("oioiAccount.envCheckTomlLabel", {
-                    value: envData.codexConfig.configTomlValid
-                      ? t("oioiAccount.envCheckTomlValid")
-                      : t("oioiAccount.envCheckTomlInvalid"),
-                  })}
-                </div>
-              </div>
-            ) : null}
-
-            {envData?.codexConfig.error ? (
-              <p className="mt-1.5 text-xs text-destructive">
-                {envData.codexConfig.error}
-              </p>
-            ) : null}
-
-            {!configOk ? (
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                {authenticated && onResyncConfig ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={syncingCfg}
-                    onClick={() => void handleResync()}
-                  >
-                    <RefreshCw
-                      className={`me-1.5 h-3.5 w-3.5 ${syncingCfg ? "animate-spin" : ""}`}
-                    />
-                    {t("oioiAccount.envCheckSyncConfigBtn")}
-                  </Button>
-                ) : (
-                  <span className="text-xs text-fg-2">
-                    {t("oioiAccount.envCheckSignInHint")}
-                  </span>
-                )}
-              </div>
-            ) : null}
-          </div>
-
-          {/* 4. Connectivity Self-Check */}
+          {/* 2. Connectivity Self-Check */}
           <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1093,7 +866,7 @@ export function OiOiEnvCheckDialog({
             <Button
               type="button"
               size="sm"
-              disabled={!configOk || launchingTerminal}
+              disabled={!codexCliOk || launchingTerminal}
               onClick={() => void handleLaunchTerminal()}
             >
               <Terminal className="me-1.5 h-3.5 w-3.5" />

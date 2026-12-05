@@ -70,8 +70,8 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
   const [selectedGroup, setSelectedGroup] = useState<string>("all");
   const [billingFilter, setBillingFilter] = useState<BillingFilter>("all");
   const [sortBy, setSortBy] = useState<ModelSortOption>("recommended");
-  const [unit, setUnit] = useState<PricingUnit>("1M");
-  const [currency, setCurrency] = useState<CurrencyDisplay>("USD");
+  const unit: PricingUnit = "1M";
+  const currency: CurrencyDisplay = "USD";
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const [settingModelName, setSettingModelName] = useState<string | null>(null);
   const [detailModel, setDetailModel] = useState<OiOiPricingModelItem | null>(
@@ -234,10 +234,7 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
       ? (pricing.groupRatio[selectedGroup] ?? 1)
       : null;
 
-  const unitSuffix =
-    unit === "1K"
-      ? t("modelsPage.perThousandSuffix")
-      : t("modelsPage.perMillionSuffix");
+  const unitSuffix = t("modelsPage.perMillionSuffix");
 
   const detailVendorName =
     detailModel?.vendorId != null
@@ -290,78 +287,6 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
                 ? ` · ${t("modelsPage.lastSyncedAt", { time: syncedTimeLabel })}`
                 : ""}
             </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* /1M <-> /1K */}
-            <div className="inline-flex items-center rounded-full bg-[#f4f4f2] p-0.5 dark:bg-[#1f1f1f]">
-              {(["1M", "1K"] as const).map((candidate) => (
-                <button
-                  key={candidate}
-                  type="button"
-                  onClick={() => setUnit(candidate)}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 font-mono text-xs font-medium transition-all",
-                    unit === candidate
-                      ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
-                      : "text-[#6e6e6e] hover:text-[#0d0d0d] dark:text-[#999] dark:hover:text-white",
-                  )}
-                >
-                  {candidate === "1M"
-                    ? t("modelsPage.unit1M")
-                    : t("modelsPage.unit1K")}
-                </button>
-              ))}
-            </div>
-
-            {/* USD <-> CNY */}
-            <div className="inline-flex items-center rounded-full bg-[#f4f4f2] p-0.5 dark:bg-[#1f1f1f]">
-              {(["USD", "CNY"] as const).map((candidate) => (
-                <button
-                  key={candidate}
-                  type="button"
-                  onClick={() => setCurrency(candidate)}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-xs font-medium transition-all",
-                    currency === candidate
-                      ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
-                      : "text-[#6e6e6e] hover:text-[#0d0d0d] dark:text-[#999] dark:hover:text-white",
-                  )}
-                >
-                  {candidate === "USD"
-                    ? t("modelsPage.currencyUsd")
-                    : t("modelsPage.currencyCny")}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void pricingQuery.refetch()}
-              disabled={pricingQuery.isFetching}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-3 py-1.5 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-50 dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]"
-            >
-              <RefreshCw
-                className={cn(
-                  "h-3.5 w-3.5",
-                  pricingQuery.isFetching && "animate-spin",
-                )}
-              />
-              <span>
-                {pricingQuery.isFetching
-                  ? t("modelsPage.refreshing")
-                  : t("modelsPage.refresh")}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenExternal}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-3 py-1.5 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>{t("modelsPage.openWebPricing")}</span>
-            </button>
           </div>
         </div>
 

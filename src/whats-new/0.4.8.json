@@ -1,0 +1,20 @@
+{
+  "version": "0.4.8",
+  "items": [
+    {
+      "type": "new",
+      "zh": "订阅卡片新增周限额（每周刷新）与总额度双进度，无周限额套餐自动隐藏周限制",
+      "en": "Added dual weekly-limit and total-quota progress bars; hides weekly info on non-weekly plans"
+    },
+    {
+      "type": "improve",
+      "zh": "多生效套餐支持卡片内轻量胶囊切换，独立查看各套餐余量与到期天数",
+      "en": "Added compact pill tabs in the account card to switch between multiple active plans"
+    },
+    {
+      "type": "improve",
+      "zh": "精简模型页顶部按钮与环境体检弹窗，体检仅保留客户端安装与连通性检测",
+      "en": "Cleaned up Models header buttons and streamlined Env Check to client install and connectivity"
+    }
+  ]
+}

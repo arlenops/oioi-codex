@@ -205,7 +205,7 @@ describe("ModelsPage", () => {
     mocks.openExternal.mockResolvedValue(true);
   });
 
-  it("renders models, scales unit and currency, and filters by vendor/group/search", async () => {
+  it("renders models in default /1M USD pricing without top-right toolbar buttons, and filters by vendor/search", async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -214,16 +214,26 @@ describe("ModelsPage", () => {
     expect(screen.getByText("claude-opus-4-6")).toBeInTheDocument();
     expect(screen.getByText("gpt-image-2")).toBeInTheDocument();
 
-    // $2 / 1M by default on gpt-6-sol; toggle to /1K -> $0.002
+    // $2 / 1M by default on gpt-6-sol; top-right toolbar buttons are removed
     expect(screen.getAllByText(/\$2/).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole("button", { name: "modelsPage.unit1K" }));
-    expect(screen.getAllByText(/\$0\.002/).length).toBeGreaterThan(0);
-
-    // Switch currency to CNY -> ¥0.002
-    await user.click(
-      screen.getByRole("button", { name: "modelsPage.currencyCny" }),
-    );
-    expect(screen.getAllByText(/¥0\.002/).length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("button", { name: "modelsPage.unit1M" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "modelsPage.unit1K" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "modelsPage.currencyUsd" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "modelsPage.currencyCny" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "modelsPage.refresh" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "modelsPage.openWebPricing" }),
+    ).not.toBeInTheDocument();
 
     // Filter by Claude vendor
     await user.click(

@@ -1,4 +1,24 @@
+import type {
+  OiOiActiveSubscriptionItem,
+  OiOiCodexPlan,
+} from "@/lib/api/oioiAccount";
+
 export type UiLang = "zh" | "en";
+
+const WEEK_SECONDS = 7 * 24 * 3600;
+
+export interface ResolvedSubscriptionQuota {
+  hasWeeklyLimit: boolean;
+  weeklyRemainingUsd: number;
+  weeklyTotalUsd: number;
+  weeklyPct: number;
+  unlimitedTotal: boolean;
+  totalRemainingUsd: number;
+  totalCapUsd: number;
+  totalPct: number;
+  usedUsd: number;
+  nextResetTime: number;
+}
 
 export function resolveUiLang(language?: string): UiLang {
   return language?.toLowerCase().startsWith("en") ? "en" : "zh";
@@ -161,4 +181,202 @@ export function formatRemainingDays(
   }
   const hours = Math.max(1, Math.ceil(diff / 3600));
   return lang === "en" ? `${hours}h left` : `剩 ${hours} 小时`;
+}
+
+function firstPositive(...values: Array<number | undefined>): number {
+  for (const val of values) {
+    if (typeof val === "number" && Number.isFinite(val) && val > 0) {
+      return val;
+    }
+  }
+  return 0;
+}
+
+function clampPct(remaining: number, total: number): number {
+  if (!(total > 0)) return 0;
+  return Math.min(100, Math.max(0, (remaining / total) * 100));
+}
+
+function inferTotalWeeks(
+  item: OiOiActiveSubscriptionItem,
+  plan?: OiOiCodexPlan,
+): number {
+  const unit = (item.durationUnit || plan?.durationUnit || "")
+    .trim()
+    .toLowerCase();
+  const val =
+    (item.durationValue && item.durationValue > 0
+      ? item.durationValue
+      : plan?.durationValue) || 1;
+  const customSecs =
+    plan?.customSeconds ||
+    (item.endTime > item.startTime && item.startTime > 0
+      ? item.endTime - item.startTime
+      : 0);
+
+  if (unit === "year") return Math.max(1, val * 52);
+  if (unit === "month") return Math.max(1, val * 4);
+  if (unit === "day") return Math.max(1, Math.floor(val / 7));
+  if (unit === "custom" && customSecs >= WEEK_SECONDS) {
+    return Math.max(1, Math.floor(customSecs / WEEK_SECONDS));
+  }
+  if (item.endTime > item.startTime && item.startTime > 0) {
+    return Math.max(
+      1,
+      Math.round((item.endTime - item.startTime) / WEEK_SECONDS),
+    );
+  }
+  return 1;
+}
+
+export function sortActiveSubscriptions(
+  items: OiOiActiveSubscriptionItem[],
+): OiOiActiveSubscriptionItem[] {
+  return [...items].sort((a, b) => {
+    const aUnlim = Boolean(a.unlimitedQuota);
+    const bUnlim = Boolean(b.unlimitedQuota);
+    if (aUnlim !== bUnlim) return bUnlim ? 1 : -1;
+
+    const aPerp = a.endTime <= 0;
+    const bPerp = b.endTime <= 0;
+    if (aPerp !== bPerp) return bPerp ? 1 : -1;
+
+    if (a.endTime !== b.endTime) return b.endTime - a.endTime;
+
+    if (a.amountRemainUnits !== b.amountRemainUnits) {
+      return b.amountRemainUnits - a.amountRemainUnits;
+    }
+
+    return a.id - b.id;
+  });
+}
+
+export function resolveSubscriptionQuota(
+  item: OiOiActiveSubscriptionItem,
+  plan?: OiOiCodexPlan,
+  nowUnixSeconds: number = Math.floor(Date.now() / 1000),
+): ResolvedSubscriptionQuota {
+  const period = (item.quotaResetPeriod || plan?.quotaResetPeriod || "")
+    .trim()
+    .toLowerCase();
+  const resetSecs =
+    item.quotaResetCustomSeconds || plan?.quotaResetCustomSeconds || 0;
+
+  let hasWeeklyLimit =
+    typeof item.weeklyQuotaReset === "boolean"
+      ? item.weeklyQuotaReset
+      : plan && typeof plan.weeklyQuotaReset === "boolean"
+        ? plan.weeklyQuotaReset
+        : period === "weekly" ||
+          (period === "custom" && resetSecs === WEEK_SECONDS);
+
+  let weeklyTotalUsd = 0;
+  let weeklyRemainingUsd = 0;
+  let weeklyPct = 0;
+
+  if (hasWeeklyLimit) {
+    weeklyTotalUsd = firstPositive(
+      item.weeklyQuotaUsd,
+      (item.weeklyQuotaCents ?? 0) / 100,
+      plan?.weeklyQuotaUsd,
+      (plan?.weeklyQuotaCents ?? 0) / 100,
+      !item.unlimitedQuota && item.totalUsd > 0 ? item.totalUsd : 0,
+    );
+    if (weeklyTotalUsd <= 0) {
+      hasWeeklyLimit = false;
+    } else {
+      const usedUsd = Math.max(0, item.usedUsd || 0);
+      weeklyRemainingUsd =
+        !item.unlimitedQuota &&
+        item.totalUsd > 0 &&
+        Math.abs(weeklyTotalUsd - item.totalUsd) < 0.005
+          ? Math.max(0, Math.min(weeklyTotalUsd, item.remainingUsd))
+          : Math.max(0, weeklyTotalUsd - Math.min(weeklyTotalUsd, usedUsd));
+      weeklyPct = clampPct(weeklyRemainingUsd, weeklyTotalUsd);
+    }
+  }
+
+  const configuredTotal = firstPositive(
+    item.displayTotalQuotaUsd,
+    (item.displayTotalQuotaCents ?? 0) / 100,
+    plan?.displayTotalQuotaUsd,
+    (plan?.displayTotalQuotaCents ?? 0) / 100,
+  );
+  const usedUsd = Math.max(0, item.usedUsd || 0);
+
+  let unlimitedTotal = false;
+  let totalCapUsd = 0;
+  let totalRemainingUsd = 0;
+  let totalPct = 0;
+
+  if (!hasWeeklyLimit) {
+    if (item.unlimitedQuota && configuredTotal <= 0) {
+      unlimitedTotal = true;
+      totalPct = 100;
+    } else {
+      totalCapUsd =
+        configuredTotal > 0 ? configuredTotal : Math.max(0, item.totalUsd || 0);
+      totalRemainingUsd =
+        !item.unlimitedQuota &&
+        item.totalUsd > 0 &&
+        Math.abs(totalCapUsd - item.totalUsd) < 0.005
+          ? Math.max(0, Math.min(totalCapUsd, item.remainingUsd))
+          : Math.max(0, totalCapUsd - usedUsd);
+      totalPct = clampPct(totalRemainingUsd, totalCapUsd);
+    }
+  } else {
+    const inferredTotal =
+      configuredTotal > 0
+        ? configuredTotal
+        : weeklyTotalUsd * inferTotalWeeks(item, plan);
+    totalCapUsd = Math.max(
+      weeklyTotalUsd,
+      configuredTotal > 0
+        ? configuredTotal
+        : Math.max(inferredTotal, item.totalUsd || 0),
+    );
+
+    if (
+      !item.unlimitedQuota &&
+      item.totalUsd > weeklyTotalUsd * 1.05 &&
+      Math.abs(item.totalUsd - totalCapUsd) < 0.01
+    ) {
+      totalRemainingUsd = Math.max(0, Math.min(totalCapUsd, item.remainingUsd));
+    } else if (totalCapUsd <= weeklyTotalUsd + 0.005) {
+      totalRemainingUsd = Math.min(totalCapUsd, weeklyRemainingUsd);
+    } else {
+      const maxFutureQuota = Math.max(0, totalCapUsd - weeklyTotalUsd);
+      let futureQuota = maxFutureQuota;
+      if (item.endTime > 0) {
+        const futureResets =
+          item.nextResetTime > nowUnixSeconds
+            ? item.endTime > item.nextResetTime
+              ? Math.ceil((item.endTime - item.nextResetTime) / WEEK_SECONDS)
+              : 0
+            : item.endTime > nowUnixSeconds
+              ? Math.floor((item.endTime - nowUnixSeconds) / WEEK_SECONDS)
+              : 0;
+        futureQuota = Math.min(maxFutureQuota, futureResets * weeklyTotalUsd);
+      }
+      totalRemainingUsd = Math.min(
+        totalCapUsd,
+        Math.max(0, weeklyRemainingUsd + futureQuota),
+      );
+    }
+    totalPct = clampPct(totalRemainingUsd, totalCapUsd);
+  }
+
+  return {
+    hasWeeklyLimit,
+    weeklyRemainingUsd,
+    weeklyTotalUsd,
+    weeklyPct,
+    unlimitedTotal,
+    totalRemainingUsd,
+    totalCapUsd,
+    totalPct,
+    usedUsd,
+    nextResetTime:
+      hasWeeklyLimit && item.nextResetTime > 0 ? item.nextResetTime : 0,
+  };
 }

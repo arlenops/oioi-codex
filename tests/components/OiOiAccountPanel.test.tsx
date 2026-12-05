@@ -11,7 +11,9 @@ import {
   QUOTA_AUTO_REFRESH_INTERVAL_MS,
 } from "@/components/oioi/OiOiAccountPanel";
 import type {
+  OiOiActiveSubscriptionItem,
   OiOiBootstrapView,
+  OiOiCodexPlansView,
   OiOiSessionView,
   OiOiStatusView,
 } from "@/lib/api/oioiAccount";
@@ -20,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<OiOiSessionView>>(),
   bootstrap: vi.fn<() => Promise<OiOiBootstrapView>>(),
   status: vi.fn<() => Promise<OiOiStatusView>>(),
+  listPlans: vi.fn<() => Promise<OiOiCodexPlansView>>(),
   copyText: vi.fn<(text: string) => Promise<void>>(),
   openExternal: vi.fn<(url: string) => Promise<void>>(),
   toastSuccess: vi.fn<(msg: string) => void>(),
@@ -35,6 +38,7 @@ vi.mock("react-i18next", async (importOriginal) => {
       t: (key: string, options?: Record<string, unknown>) => {
         if (options && "id" in options) return `${key}:${options.id}`;
         if (options && "value" in options) return `${key}:${options.value}`;
+        if (options && "count" in options) return `${key}:${options.count}`;
         return key;
       },
       i18n: {
@@ -52,6 +56,7 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     getSession: mocks.getSession,
     bootstrap: mocks.bootstrap,
     status: mocks.status,
+    listPlans: mocks.listPlans,
     login: vi.fn(),
     logout: vi.fn(),
     switchGroup: vi.fn(),
@@ -199,6 +204,12 @@ describe("OiOiAccountPanel", () => {
     });
     mocks.bootstrap.mockResolvedValue(makeBootstrap());
     mocks.status.mockResolvedValue(makeStatus());
+    mocks.listPlans.mockResolvedValue({
+      items: [],
+      currency: "CNY",
+      paymentAvailable: true,
+      paymentUnavailableReason: "",
+    });
     mocks.copyText.mockResolvedValue(undefined);
     mocks.openExternal.mockResolvedValue(undefined);
   });
@@ -298,5 +309,180 @@ describe("OiOiAccountPanel", () => {
     unmount();
     await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
     expect(mocks.status).not.toHaveBeenCalled();
+  });
+
+  it("renders dual weekly and total quota bars when plan resets weekly, and switches cleanly between multiple plans", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const quarterSub: OiOiActiveSubscriptionItem = {
+      id: 101,
+      planId: 10,
+      planTitle: "季卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 150_000_000,
+      amountUsedUnits: 215_000,
+      amountRemainUnits: 149_785_000,
+      totalUsd: 300,
+      usedUsd: 0.43,
+      remainingUsd: 299.57,
+      startTime: nowSec - 86400,
+      endTime: nowSec + 89 * 86400,
+      lastResetTime: nowSec - 86400,
+      nextResetTime: nowSec + 2 * 86400,
+      durationUnit: "month",
+      durationValue: 3,
+      quotaResetPeriod: "weekly",
+      allowWalletOverflow: false,
+    };
+    const weekSub: OiOiActiveSubscriptionItem = {
+      id: 202,
+      planId: 20,
+      planTitle: "周卡 7$",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 3_500_000,
+      amountUsedUnits: 25_000,
+      amountRemainUnits: 3_475_000,
+      totalUsd: 7,
+      usedUsd: 0.05,
+      remainingUsd: 6.95,
+      startTime: nowSec - 86400,
+      endTime: nowSec + 6 * 86400,
+      lastResetTime: 0,
+      nextResetTime: 0,
+      durationUnit: "day",
+      durationValue: 7,
+      quotaResetPeriod: "never",
+      allowWalletOverflow: false,
+    };
+
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 2,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 307,
+          usedUsd: 0.48,
+          remainingUsd: 306.52,
+          totalQuotaUnits: 153_500_000,
+          usedQuotaUnits: 240_000,
+          remainQuotaUnits: 153_260_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "季卡",
+          primaryEndTime: quarterSub.endTime,
+          nextResetTime: quarterSub.nextResetTime,
+          activeSubscriptions: [weekSub, quarterSub],
+        },
+      }),
+    );
+
+    mocks.listPlans.mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          code: "quarter",
+          name: "季卡",
+          description: "",
+          planType: "subscription",
+          quotaCents: 30000,
+          quotaUsd: 300,
+          amountFen: 9900,
+          amount: "99.00",
+          badge: "",
+          sortOrder: 1,
+          enabled: true,
+          newapiPlanId: 10,
+          unlimitedQuota: false,
+          totalQuotaUnits: 150_000_000,
+          displayTotalQuotaCents: 360000,
+          displayTotalQuotaUsd: 3600,
+          weeklyQuotaReset: true,
+          weeklyQuotaCents: 30000,
+          weeklyQuotaUsd: 300,
+          durationUnit: "month",
+          durationValue: 3,
+          quotaResetPeriod: "weekly",
+        },
+        {
+          id: 2,
+          code: "week7",
+          name: "周卡 7$",
+          description: "",
+          planType: "subscription",
+          quotaCents: 700,
+          quotaUsd: 7,
+          amountFen: 990,
+          amount: "9.90",
+          badge: "",
+          sortOrder: 2,
+          enabled: true,
+          newapiPlanId: 20,
+          unlimitedQuota: false,
+          totalQuotaUnits: 3_500_000,
+          displayTotalQuotaCents: 700,
+          displayTotalQuotaUsd: 7,
+          weeklyQuotaReset: false,
+          durationUnit: "day",
+          durationValue: 7,
+          quotaResetPeriod: "never",
+        },
+      ],
+      currency: "CNY",
+      paymentAvailable: true,
+      paymentUnavailableReason: "",
+    });
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    // 多套餐徽标和切换 tab
+    expect(
+      screen.getByText("oioiAccount.activePlanCount:2"),
+    ).toBeInTheDocument();
+    const tablist = screen.getByRole("tablist", {
+      name: "oioiAccount.activePlansTabList",
+    });
+    expect(tablist).toBeInTheDocument();
+
+    // 默认优先选中周期更长的季卡，展示周限额（每周刷新）+ 总额度双进度条
+    expect(
+      screen.getByText("oioiAccount.weeklyLimitLabel"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.weeklyRefreshBadge"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("oioiAccount.totalQuotaLabel")).toBeInTheDocument();
+    expect(screen.getByText("$299.57")).toBeInTheDocument();
+    expect(screen.getByText("/ $300.00")).toBeInTheDocument();
+    expect(screen.getByText("$3599.57")).toBeInTheDocument();
+    expect(screen.getByText("/ $3600.00")).toBeInTheDocument();
+    expect(
+      screen.getByText(/oioiAccount\.nextResetPrefix/),
+    ).toBeInTheDocument();
+
+    // 切换到无周限制的周卡 7$：仅显示总额度进度，不显示周限额/每周刷新/下次重置
+    const weekTab = screen.getByRole("tab", { name: "周卡 7$" });
+    await act(async () => {
+      fireEvent.click(weekTab);
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.queryByText("oioiAccount.weeklyLimitLabel"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("oioiAccount.weeklyRefreshBadge"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/oioiAccount\.nextResetPrefix/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("oioiAccount.totalQuotaLabel")).toBeInTheDocument();
+    expect(screen.getByText("$6.95")).toBeInTheDocument();
+    expect(screen.getByText("/ $7.00")).toBeInTheDocument();
+    expect(
+      screen.getByText(/oioiAccount\.expiresAtPrefix/),
+    ).toBeInTheDocument();
   });
 });

@@ -5,7 +5,69 @@ import {
   formatShortQuotaUsd,
   formatSubscriptionDuration,
   formatUnixDate,
+  resolveSubscriptionQuota,
+  sortActiveSubscriptions,
 } from "@/components/oioi/subscriptionFormat";
+import type {
+  OiOiActiveSubscriptionItem,
+  OiOiCodexPlan,
+} from "@/lib/api/oioiAccount";
+
+function makeSubItem(
+  overrides: Partial<OiOiActiveSubscriptionItem> = {},
+): OiOiActiveSubscriptionItem {
+  return {
+    id: 1,
+    planId: 10,
+    planTitle: "季卡",
+    status: "active",
+    unlimitedQuota: false,
+    amountTotalUnits: 150_000_000,
+    amountUsedUnits: 215_000,
+    amountRemainUnits: 149_785_000,
+    totalUsd: 300,
+    usedUsd: 0.43,
+    remainingUsd: 299.57,
+    startTime: 1800000000,
+    endTime: 1800000000 + 90 * 86400,
+    lastResetTime: 1800000000,
+    nextResetTime: 1800000000 + 2 * 86400,
+    durationUnit: "month",
+    durationValue: 3,
+    quotaResetPeriod: "weekly",
+    allowWalletOverflow: false,
+    ...overrides,
+  };
+}
+
+function makePlan(overrides: Partial<OiOiCodexPlan> = {}): OiOiCodexPlan {
+  return {
+    id: 1,
+    code: "quarter",
+    name: "季卡",
+    description: "",
+    planType: "subscription",
+    quotaCents: 30000,
+    quotaUsd: 300,
+    amountFen: 9900,
+    amount: "99.00",
+    badge: "",
+    sortOrder: 1,
+    enabled: true,
+    newapiPlanId: 10,
+    unlimitedQuota: false,
+    totalQuotaUnits: 150_000_000,
+    displayTotalQuotaCents: 360000,
+    displayTotalQuotaUsd: 3600,
+    weeklyQuotaReset: true,
+    weeklyQuotaCents: 30000,
+    weeklyQuotaUsd: 300,
+    durationUnit: "month",
+    durationValue: 3,
+    quotaResetPeriod: "weekly",
+    ...overrides,
+  };
+}
 
 describe("subscriptionFormat", () => {
   it("formats subscription durations in zh and en", () => {
@@ -45,5 +107,144 @@ describe("subscriptionFormat", () => {
     expect(formatShortQuotaUsd(20)).toBe("$20.00");
     expect(formatShortQuotaUsd(0.25)).toBe("$0.2500");
     expect(formatShortQuotaUsd(0)).toBe("$0.00");
+  });
+
+  it("resolves weekly + total progress for a weekly-reset subscription across lifecycle", () => {
+    const start = 1800000000;
+    const plan = makePlan();
+
+    // 第 1 周：剩余接近 3600 总额度
+    const week1 = resolveSubscriptionQuota(
+      makeSubItem({
+        startTime: start,
+        endTime: start + 90 * 86400,
+        nextResetTime: start + 2 * 86400,
+      }),
+      plan,
+      start + 100,
+    );
+    expect(week1.hasWeeklyLimit).toBe(true);
+    expect(week1.weeklyRemainingUsd).toBeCloseTo(299.57, 2);
+    expect(week1.weeklyTotalUsd).toBe(300);
+    expect(week1.totalCapUsd).toBe(3600);
+    expect(week1.totalRemainingUsd).toBeCloseTo(3599.57, 2);
+    expect(week1.nextResetTime).toBe(start + 2 * 86400);
+
+    // 仅剩 2 个完整重置周期（当前周 + 后续 2 周）
+    const mid = resolveSubscriptionQuota(
+      makeSubItem({
+        startTime: start,
+        endTime: start + 90 * 86400,
+        nextResetTime: start + 76 * 86400,
+        usedUsd: 10,
+        remainingUsd: 290,
+      }),
+      plan,
+      start + 70 * 86400,
+    );
+    expect(mid.totalRemainingUsd).toBeCloseTo(890, 2);
+
+    // 最后一周（到期前不再有下一次重置）：总额度剩余等于本周剩余
+    const finalWeek = resolveSubscriptionQuota(
+      makeSubItem({
+        startTime: start,
+        endTime: start + 90 * 86400,
+        nextResetTime: start + 92 * 86400,
+        usedUsd: 50,
+        remainingUsd: 250,
+      }),
+      plan,
+      start + 88 * 86400,
+    );
+    expect(finalWeek.totalRemainingUsd).toBeCloseTo(250, 2);
+  });
+
+  it("falls back to inferred total from duration when /api/codex/plans metadata is unavailable", () => {
+    const start = 1800000000;
+    const resolved = resolveSubscriptionQuota(
+      makeSubItem({
+        startTime: start,
+        endTime: start + 90 * 86400,
+        nextResetTime: start + 2 * 86400,
+      }),
+      undefined,
+      start + 100,
+    );
+    expect(resolved.hasWeeklyLimit).toBe(true);
+    expect(resolved.weeklyTotalUsd).toBe(300);
+    // 3 month * 4 weeks * 300 = 3600
+    expect(resolved.totalCapUsd).toBe(3600);
+    expect(resolved.totalRemainingUsd).toBeCloseTo(3599.57, 2);
+  });
+
+  it("omits weekly limit metadata when plan has no weekly limit", () => {
+    const weeklyOffItem = makeSubItem({
+      id: 2,
+      planId: 20,
+      planTitle: "周卡 7$",
+      totalUsd: 7,
+      usedUsd: 0.05,
+      remainingUsd: 6.95,
+      durationUnit: "day",
+      durationValue: 7,
+      quotaResetPeriod: "never",
+      nextResetTime: 1800100000,
+    });
+    const plan = makePlan({
+      id: 2,
+      newapiPlanId: 20,
+      name: "周卡 7$",
+      quotaUsd: 7,
+      displayTotalQuotaCents: 700,
+      displayTotalQuotaUsd: 7,
+      weeklyQuotaReset: false,
+      weeklyQuotaCents: 0,
+      weeklyQuotaUsd: 0,
+      durationUnit: "day",
+      durationValue: 7,
+      quotaResetPeriod: "never",
+    });
+
+    const resolved = resolveSubscriptionQuota(weeklyOffItem, plan, 1800000100);
+    expect(resolved.hasWeeklyLimit).toBe(false);
+    expect(resolved.nextResetTime).toBe(0);
+    expect(resolved.totalCapUsd).toBe(7);
+    expect(resolved.totalRemainingUsd).toBeCloseTo(6.95, 2);
+    expect(resolved.unlimitedTotal).toBe(false);
+  });
+
+  it("handles unlimited quota plans without weekly limit and sorts multi-plan lists consistently", () => {
+    const unlim = makeSubItem({
+      id: 5,
+      planTitle: "无限版",
+      unlimitedQuota: true,
+      totalUsd: 0,
+      usedUsd: 12.5,
+      remainingUsd: 0,
+      endTime: 1800000000 + 10 * 86400,
+      quotaResetPeriod: "never",
+    });
+    const resolved = resolveSubscriptionQuota(unlim, undefined, 1800000000);
+    expect(resolved.hasWeeklyLimit).toBe(false);
+    expect(resolved.unlimitedTotal).toBe(true);
+    expect(resolved.usedUsd).toBe(12.5);
+
+    const sooner = makeSubItem({
+      id: 1,
+      planTitle: "周卡",
+      endTime: 1800000000 + 7 * 86400,
+    });
+    const later = makeSubItem({
+      id: 2,
+      planTitle: "季卡",
+      endTime: 1800000000 + 90 * 86400,
+    });
+    const perpetual = makeSubItem({
+      id: 3,
+      planTitle: "永久",
+      endTime: 0,
+    });
+    const sorted = sortActiveSubscriptions([sooner, later, perpetual, unlim]);
+    expect(sorted.map((s) => s.id)).toEqual([5, 3, 2, 1]);
   });
 });

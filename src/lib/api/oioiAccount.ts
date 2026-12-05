@@ -54,6 +54,12 @@ export interface OiOiActiveSubscriptionItem {
   durationUnit?: string;
   durationValue?: number;
   quotaResetPeriod?: string;
+  quotaResetCustomSeconds?: number;
+  displayTotalQuotaCents?: number;
+  displayTotalQuotaUsd?: number;
+  weeklyQuotaReset?: boolean | null;
+  weeklyQuotaCents?: number;
+  weeklyQuotaUsd?: number;
   upgradeGroup?: string;
   allowWalletOverflow: boolean;
 }
@@ -140,6 +146,11 @@ export interface OiOiCodexPlan {
   newapiPlanId: number;
   unlimitedQuota: boolean;
   totalQuotaUnits: number;
+  displayTotalQuotaCents?: number;
+  displayTotalQuotaUsd?: number;
+  weeklyQuotaReset?: boolean;
+  weeklyQuotaCents?: number;
+  weeklyQuotaUsd?: number;
   durationUnit?: string;
   durationValue?: number;
   customSeconds?: number;
@@ -176,6 +187,12 @@ export interface OiOiCodexOrderView {
   durationValue?: number;
   customSeconds?: number;
   quotaResetPeriod?: string;
+  quotaResetCustomSeconds?: number;
+  displayTotalQuotaCents?: number;
+  displayTotalQuotaUsd?: number;
+  weeklyQuotaReset?: boolean | null;
+  weeklyQuotaCents?: number;
+  weeklyQuotaUsd?: number;
   upgradeGroup?: string;
   subscriptionEndAt?: number;
   provider: string;
@@ -207,6 +224,12 @@ export interface OiOiCreateOrderView {
   durationValue?: number;
   customSeconds?: number;
   quotaResetPeriod?: string;
+  quotaResetCustomSeconds?: number;
+  displayTotalQuotaCents?: number;
+  displayTotalQuotaUsd?: number;
+  weeklyQuotaReset?: boolean | null;
+  weeklyQuotaCents?: number;
+  weeklyQuotaUsd?: number;
   upgradeGroup?: string;
   amountFen: number;
   amount: string;

@@ -641,6 +641,29 @@ export function OiOiTopUpDialog({
                       const quotaLabel = plan.unlimitedQuota
                         ? t("oioiAccount.unlimitedQuota")
                         : formatShortQuotaUsd(plan.quotaUsd);
+                      const displayTotalUsd =
+                        (plan.displayTotalQuotaUsd ?? 0) > 0
+                          ? plan.displayTotalQuotaUsd!
+                          : (plan.displayTotalQuotaCents ?? 0) > 0
+                            ? (plan.displayTotalQuotaCents ?? 0) / 100
+                            : 0;
+                      const weeklyQuotaUsd =
+                        plan.weeklyQuotaReset && (plan.weeklyQuotaUsd ?? 0) > 0
+                          ? plan.weeklyQuotaUsd!
+                          : plan.weeklyQuotaReset &&
+                              (plan.weeklyQuotaCents ?? 0) > 0
+                            ? (plan.weeklyQuotaCents ?? 0) / 100
+                            : 0;
+                      const rawResetPeriod = (plan.quotaResetPeriod || "")
+                        .trim()
+                        .toLowerCase();
+                      const showPeriodicReset =
+                        plan.weeklyQuotaReset === undefined ||
+                        plan.weeklyQuotaReset === true ||
+                        (Boolean(rawResetPeriod) &&
+                          rawResetPeriod !== "never" &&
+                          rawResetPeriod !== "none" &&
+                          rawResetPeriod !== "weekly");
 
                       return (
                         <div
@@ -675,17 +698,34 @@ export function OiOiTopUpDialog({
                               <li className="flex items-center gap-1.5">
                                 <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                                 <span>
-                                  {plan.unlimitedQuota
-                                    ? quotaLabel
-                                    : t("oioiAccount.subCycleQuotaLabel", {
-                                        value: quotaLabel,
-                                      })}
+                                  {displayTotalUsd > 0
+                                    ? t("oioiAccount.subTotalQuotaLabel", {
+                                        value:
+                                          formatShortQuotaUsd(displayTotalUsd),
+                                      })
+                                    : plan.unlimitedQuota
+                                      ? quotaLabel
+                                      : t("oioiAccount.subCycleQuotaLabel", {
+                                          value: quotaLabel,
+                                        })}
                                 </span>
                               </li>
-                              <li className="flex items-center gap-1.5">
-                                <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                                <span>{resetLabel}</span>
-                              </li>
+                              {plan.weeklyQuotaReset && weeklyQuotaUsd > 0 ? (
+                                <li className="flex items-center gap-1.5">
+                                  <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                  <span>
+                                    {t("oioiAccount.subWeeklyLimitLabel", {
+                                      value:
+                                        formatShortQuotaUsd(weeklyQuotaUsd),
+                                    })}
+                                  </span>
+                                </li>
+                              ) : showPeriodicReset ? (
+                                <li className="flex items-center gap-1.5">
+                                  <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                  <span>{resetLabel}</span>
+                                </li>
+                              ) : null}
                               {plan.upgradeGroup ? (
                                 <li className="flex items-center gap-1.5">
                                   <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" />

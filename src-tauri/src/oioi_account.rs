@@ -153,6 +153,18 @@ pub struct OiOiActiveSubscriptionItem {
     #[serde(default)]
     pub quota_reset_period: String,
     #[serde(default)]
+    pub quota_reset_custom_seconds: i64,
+    #[serde(default)]
+    pub display_total_quota_cents: i64,
+    #[serde(default)]
+    pub display_total_quota_usd: f64,
+    #[serde(default)]
+    pub weekly_quota_reset: Option<bool>,
+    #[serde(default)]
+    pub weekly_quota_cents: i64,
+    #[serde(default)]
+    pub weekly_quota_usd: f64,
+    #[serde(default)]
     pub upgrade_group: String,
     #[serde(default)]
     pub allow_wallet_overflow: bool,
@@ -282,6 +294,16 @@ pub struct OiOiCodexPlan {
     #[serde(default)]
     pub total_quota_units: i64,
     #[serde(default)]
+    pub display_total_quota_cents: i64,
+    #[serde(default)]
+    pub display_total_quota_usd: f64,
+    #[serde(default)]
+    pub weekly_quota_reset: bool,
+    #[serde(default)]
+    pub weekly_quota_cents: i64,
+    #[serde(default)]
+    pub weekly_quota_usd: f64,
+    #[serde(default)]
     pub duration_unit: String,
     #[serde(default)]
     pub duration_value: i64,
@@ -351,6 +373,18 @@ pub struct OiOiCodexOrderView {
     #[serde(default)]
     pub quota_reset_period: String,
     #[serde(default)]
+    pub quota_reset_custom_seconds: i64,
+    #[serde(default)]
+    pub display_total_quota_cents: i64,
+    #[serde(default)]
+    pub display_total_quota_usd: f64,
+    #[serde(default)]
+    pub weekly_quota_reset: Option<bool>,
+    #[serde(default)]
+    pub weekly_quota_cents: i64,
+    #[serde(default)]
+    pub weekly_quota_usd: f64,
+    #[serde(default)]
     pub upgrade_group: String,
     #[serde(default)]
     pub subscription_end_at: i64,
@@ -407,6 +441,18 @@ pub struct OiOiCreateOrderView {
     pub custom_seconds: i64,
     #[serde(default)]
     pub quota_reset_period: String,
+    #[serde(default)]
+    pub quota_reset_custom_seconds: i64,
+    #[serde(default)]
+    pub display_total_quota_cents: i64,
+    #[serde(default)]
+    pub display_total_quota_usd: f64,
+    #[serde(default)]
+    pub weekly_quota_reset: Option<bool>,
+    #[serde(default)]
+    pub weekly_quota_cents: i64,
+    #[serde(default)]
+    pub weekly_quota_usd: f64,
     #[serde(default)]
     pub upgrade_group: String,
     #[serde(default)]
@@ -4449,6 +4495,11 @@ mod tests {
                 "newapiPlanId": 1,
                 "unlimitedQuota": false,
                 "totalQuotaUnits": 10000000,
+                "displayTotalQuotaCents": 360000,
+                "displayTotalQuotaUsd": 3600.0,
+                "weeklyQuotaReset": true,
+                "weeklyQuotaCents": 30000,
+                "weeklyQuotaUsd": 300.0,
                 "durationUnit": "month",
                 "durationValue": 1,
                 "quotaResetPeriod": "weekly",
@@ -4465,6 +4516,24 @@ mod tests {
         assert_eq!(plans.items[0].plan_type, "subscription");
         assert_eq!(plans.items[0].newapi_plan_id, 1);
         assert_eq!(plans.items[0].quota_reset_period, "weekly");
+        assert_eq!(plans.items[0].display_total_quota_cents, 360000);
+        assert!((plans.items[0].display_total_quota_usd - 3600.0).abs() < f64::EPSILON);
+        assert!(plans.items[0].weekly_quota_reset);
+        assert_eq!(plans.items[0].weekly_quota_cents, 30000);
+        assert!((plans.items[0].weekly_quota_usd - 300.0).abs() < f64::EPSILON);
+
+        let fallback_plan_json = r#"{
+            "id": 4,
+            "code": "basic",
+            "name": "基础包",
+            "amountFen": 1000,
+            "amount": "10.00"
+        }"#;
+        let fallback_plan: OiOiCodexPlan =
+            serde_json::from_str(fallback_plan_json).expect("fallback plan defaults");
+        assert_eq!(fallback_plan.display_total_quota_cents, 0);
+        assert!(!fallback_plan.weekly_quota_reset);
+        assert_eq!(fallback_plan.weekly_quota_cents, 0);
 
         let unavailable_status_json = r#"{
             "account": {
