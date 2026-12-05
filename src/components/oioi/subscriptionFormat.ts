@@ -197,22 +197,29 @@ function clampPct(remaining: number, total: number): number {
   return Math.min(100, Math.max(0, (remaining / total) * 100));
 }
 
-function inferTotalWeeks(
-  item: OiOiActiveSubscriptionItem,
-  plan?: OiOiCodexPlan,
+export interface ResolvedPlanDisplaySummary {
+  hasWeeklyLimit: boolean;
+  weeklyQuotaUsd: number;
+  displayTotalUsd: number;
+}
+
+export function inferPlanWeeks(
+  durationUnit?: string,
+  durationValue?: number,
+  customSeconds?: number,
+  startTime?: number,
+  endTime?: number,
 ): number {
-  const unit = (item.durationUnit || plan?.durationUnit || "")
-    .trim()
-    .toLowerCase();
-  const val =
-    (item.durationValue && item.durationValue > 0
-      ? item.durationValue
-      : plan?.durationValue) || 1;
+  const unit = (durationUnit || "").trim().toLowerCase();
+  const val = durationValue && durationValue > 0 ? durationValue : 1;
+  const start = startTime || 0;
+  const end = endTime || 0;
   const customSecs =
-    plan?.customSeconds ||
-    (item.endTime > item.startTime && item.startTime > 0
-      ? item.endTime - item.startTime
-      : 0);
+    customSeconds && customSeconds > 0
+      ? customSeconds
+      : end > start && start > 0
+        ? end - start
+        : 0;
 
   if (unit === "year") return Math.max(1, val * 52);
   if (unit === "month") return Math.max(1, val * 4);
@@ -220,13 +227,66 @@ function inferTotalWeeks(
   if (unit === "custom" && customSecs >= WEEK_SECONDS) {
     return Math.max(1, Math.floor(customSecs / WEEK_SECONDS));
   }
-  if (item.endTime > item.startTime && item.startTime > 0) {
-    return Math.max(
-      1,
-      Math.round((item.endTime - item.startTime) / WEEK_SECONDS),
-    );
+  if (end > start && start > 0) {
+    return Math.max(1, Math.round((end - start) / WEEK_SECONDS));
   }
   return 1;
+}
+
+function inferTotalWeeks(
+  item: OiOiActiveSubscriptionItem,
+  plan?: OiOiCodexPlan,
+): number {
+  return inferPlanWeeks(
+    item.durationUnit || plan?.durationUnit,
+    item.durationValue && item.durationValue > 0
+      ? item.durationValue
+      : plan?.durationValue,
+    plan?.customSeconds,
+    item.startTime,
+    item.endTime,
+  );
+}
+
+export function resolvePlanQuotaDisplay(
+  plan: OiOiCodexPlan,
+): ResolvedPlanDisplaySummary {
+  const period = (plan.quotaResetPeriod || "").trim().toLowerCase();
+  const resetSecs = plan.quotaResetCustomSeconds || 0;
+  const upstreamIsWeeklyReset =
+    period === "weekly" || (period === "custom" && resetSecs === WEEK_SECONDS);
+  const weeklyQuotaUsd =
+    upstreamIsWeeklyReset || plan.weeklyQuotaReset === true
+      ? firstPositive(
+          plan.weeklyQuotaUsd,
+          (plan.weeklyQuotaCents ?? 0) / 100,
+          !plan.unlimitedQuota && plan.quotaUsd > 0 ? plan.quotaUsd : 0,
+        )
+      : 0;
+  const hasWeeklyLimit =
+    (upstreamIsWeeklyReset || plan.weeklyQuotaReset === true) &&
+    weeklyQuotaUsd > 0;
+  const configuredTotalUsd = firstPositive(
+    plan.displayTotalQuotaUsd,
+    (plan.displayTotalQuotaCents ?? 0) / 100,
+  );
+  const displayTotalUsd =
+    configuredTotalUsd > 0
+      ? configuredTotalUsd
+      : hasWeeklyLimit
+        ? weeklyQuotaUsd *
+          inferPlanWeeks(
+            plan.durationUnit,
+            plan.durationValue,
+            plan.customSeconds,
+          )
+        : 0;
+
+  return {
+    hasWeeklyLimit,
+    weeklyQuotaUsd,
+    displayTotalUsd,
+  };
 }
 
 export function sortActiveSubscriptions(
@@ -261,14 +321,12 @@ export function resolveSubscriptionQuota(
     .toLowerCase();
   const resetSecs =
     item.quotaResetCustomSeconds || plan?.quotaResetCustomSeconds || 0;
+  const upstreamIsWeeklyReset =
+    period === "weekly" || (period === "custom" && resetSecs === WEEK_SECONDS);
+  const explicitWeeklyEnabled =
+    item.weeklyQuotaReset === true || plan?.weeklyQuotaReset === true;
 
-  let hasWeeklyLimit =
-    typeof item.weeklyQuotaReset === "boolean"
-      ? item.weeklyQuotaReset
-      : plan && typeof plan.weeklyQuotaReset === "boolean"
-        ? plan.weeklyQuotaReset
-        : period === "weekly" ||
-          (period === "custom" && resetSecs === WEEK_SECONDS);
+  let hasWeeklyLimit = upstreamIsWeeklyReset || explicitWeeklyEnabled;
 
   let weeklyTotalUsd = 0;
   let weeklyRemainingUsd = 0;

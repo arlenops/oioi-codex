@@ -34,6 +34,7 @@ import {
   formatShortQuotaUsd,
   formatSubscriptionDuration,
   formatUnixDate,
+  resolvePlanQuotaDisplay,
   resolveUiLang,
 } from "@/components/oioi/subscriptionFormat";
 
@@ -641,25 +642,17 @@ export function OiOiTopUpDialog({
                       const quotaLabel = plan.unlimitedQuota
                         ? t("oioiAccount.unlimitedQuota")
                         : formatShortQuotaUsd(plan.quotaUsd);
-                      const displayTotalUsd =
-                        (plan.displayTotalQuotaUsd ?? 0) > 0
-                          ? plan.displayTotalQuotaUsd!
-                          : (plan.displayTotalQuotaCents ?? 0) > 0
-                            ? (plan.displayTotalQuotaCents ?? 0) / 100
-                            : 0;
-                      const weeklyQuotaUsd =
-                        plan.weeklyQuotaReset && (plan.weeklyQuotaUsd ?? 0) > 0
-                          ? plan.weeklyQuotaUsd!
-                          : plan.weeklyQuotaReset &&
-                              (plan.weeklyQuotaCents ?? 0) > 0
-                            ? (plan.weeklyQuotaCents ?? 0) / 100
-                            : 0;
+                      const {
+                        hasWeeklyLimit,
+                        weeklyQuotaUsd,
+                        displayTotalUsd,
+                      } = resolvePlanQuotaDisplay(plan);
                       const rawResetPeriod = (plan.quotaResetPeriod || "")
                         .trim()
                         .toLowerCase();
                       const showPeriodicReset =
                         plan.weeklyQuotaReset === undefined ||
-                        plan.weeklyQuotaReset === true ||
+                        hasWeeklyLimit ||
                         (Boolean(rawResetPeriod) &&
                           rawResetPeriod !== "never" &&
                           rawResetPeriod !== "none" &&
@@ -710,7 +703,7 @@ export function OiOiTopUpDialog({
                                         })}
                                 </span>
                               </li>
-                              {plan.weeklyQuotaReset && weeklyQuotaUsd > 0 ? (
+                              {hasWeeklyLimit ? (
                                 <li className="flex items-center gap-1.5">
                                   <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                                   <span>

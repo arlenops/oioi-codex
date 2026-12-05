@@ -5,6 +5,7 @@ import {
   formatShortQuotaUsd,
   formatSubscriptionDuration,
   formatUnixDate,
+  resolvePlanQuotaDisplay,
   resolveSubscriptionQuota,
   sortActiveSubscriptions,
 } from "@/components/oioi/subscriptionFormat";
@@ -246,5 +247,57 @@ describe("subscriptionFormat", () => {
     });
     const sorted = sortActiveSubscriptions([sooner, later, perpetual, unlim]);
     expect(sorted.map((s) => s.id)).toEqual([5, 3, 2, 1]);
+  });
+
+  it("keeps weekly limit when upstream quotaResetPeriod is weekly even if legacy plan row defaults weeklyQuotaReset to false", () => {
+    const start = 1800000000;
+    const legacyPlan = makePlan({
+      displayTotalQuotaCents: 0,
+      displayTotalQuotaUsd: 0,
+      weeklyQuotaReset: false,
+      weeklyQuotaCents: 0,
+      weeklyQuotaUsd: 0,
+      quotaResetPeriod: "weekly",
+      durationUnit: "month",
+      durationValue: 3,
+      quotaUsd: 300,
+    });
+
+    const resolved = resolveSubscriptionQuota(
+      makeSubItem({
+        startTime: start,
+        endTime: start + 90 * 86400,
+        nextResetTime: start + 2 * 86400,
+      }),
+      legacyPlan,
+      start + 100,
+    );
+    expect(resolved.hasWeeklyLimit).toBe(true);
+    expect(resolved.weeklyTotalUsd).toBe(300);
+    expect(resolved.weeklyRemainingUsd).toBeCloseTo(299.57, 2);
+    expect(resolved.totalCapUsd).toBe(3600);
+    expect(resolved.totalRemainingUsd).toBeCloseTo(3599.57, 2);
+
+    const legacyDisplay = resolvePlanQuotaDisplay(legacyPlan);
+    expect(legacyDisplay.hasWeeklyLimit).toBe(true);
+    expect(legacyDisplay.weeklyQuotaUsd).toBe(300);
+    expect(legacyDisplay.displayTotalUsd).toBe(3600);
+
+    const nonWeeklyPlan = makePlan({
+      weeklyQuotaReset: false,
+      weeklyQuotaCents: 0,
+      weeklyQuotaUsd: 0,
+      displayTotalQuotaCents: 700,
+      displayTotalQuotaUsd: 7,
+      quotaResetPeriod: "never",
+      durationUnit: "day",
+      durationValue: 7,
+      quotaUsd: 7,
+    });
+    expect(resolvePlanQuotaDisplay(nonWeeklyPlan)).toEqual({
+      hasWeeklyLimit: false,
+      weeklyQuotaUsd: 0,
+      displayTotalUsd: 7,
+    });
   });
 });

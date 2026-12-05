@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.9] - 2026-12-05
+
+### Fixed
+
+- Fixed an issue where weekly-reset subscriptions briefly flashed both weekly and total quota progress bars before reverting to a single bar when plan rows in storage did not yet have `weeklyQuotaReset: true` saved ([subscriptionFormat.ts](src/components/oioi/subscriptionFormat.ts)).
+
+### Changed
+
+- Parallelized subscription plan metadata loading alongside account bootstrap in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx).
+- Aligned legacy weekly-reset plan total/weekly quota calculation in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) via `resolvePlanQuotaDisplay`.
+
 ## [0.4.8] - 2026-12-05
 
 Added dual weekly-limit and total-quota progress bars with multi-plan switching, and streamlined the Models header and Env Check dialog.

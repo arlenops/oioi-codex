@@ -1,0 +1,15 @@
+{
+  "version": "0.4.9",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复周重置套餐双进度额度一闪而过的问题，兼容未重存的既有套餐配置",
+      "en": "Fixed weekly & total quota progress bars flickering back to single bar on legacy plan rows"
+    },
+    {
+      "type": "improve",
+      "zh": "账号启动并行拉取套餐展示规格，并同步购包弹窗的旧套餐总额与周限额展示",
+      "en": "Parallelized plan metadata loading on startup and synced legacy weekly quota display in top-up"
+    }
+  ]
+}

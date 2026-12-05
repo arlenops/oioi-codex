@@ -75,6 +75,16 @@ const OIOI_HOME_URL = "https://oioibot.com";
 
 export const QUOTA_AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
+function buildPlansMap(items?: OiOiCodexPlan[]): Record<number, OiOiCodexPlan> {
+  const map: Record<number, OiOiCodexPlan> = {};
+  for (const plan of items ?? []) {
+    if (plan.newapiPlanId > 0 && !map[plan.newapiPlanId]) {
+      map[plan.newapiPlanId] = plan;
+    }
+  }
+  return map;
+}
+
 function mergeAccountSummary(
   prev: OiOiAccountSummary,
   next: OiOiAccountSummary,
@@ -178,8 +188,17 @@ export function OiOiAccountPanel({
       setSyncing(true);
       setSyncError(null);
       try {
-        const data = await oioiAccountApi.bootstrap();
+        const [data, plansRes] = await Promise.all([
+          oioiAccountApi.bootstrap(),
+          typeof oioiAccountApi.listPlans === "function"
+            ? oioiAccountApi.listPlans().catch(() => null)
+            : Promise.resolve(null),
+        ]);
         lastStatusRefreshAtRef.current = Date.now();
+        if (plansRes) {
+          setPlansByNewapiId(buildPlansMap(plansRes.items));
+          plansLoadedRef.current = true;
+        }
         setBootstrap(data);
         setSession({
           authenticated: true,
@@ -353,13 +372,7 @@ export function OiOiAccountPanel({
     plansFetchingRef.current = true;
     try {
       const res = await oioiAccountApi.listPlans();
-      const map: Record<number, OiOiCodexPlan> = {};
-      for (const plan of res.items ?? []) {
-        if (plan.newapiPlanId > 0 && !map[plan.newapiPlanId]) {
-          map[plan.newapiPlanId] = plan;
-        }
-      }
-      setPlansByNewapiId(map);
+      setPlansByNewapiId(buildPlansMap(res.items));
       plansLoadedRef.current = true;
     } catch {
       // 套餐展示规格拉取失败时静默降级，使用订阅自带数据推算
