@@ -197,6 +197,7 @@ interface CodexFormFieldsProps {
 
   // Base URL
   shouldShowSpeedTest: boolean;
+  lockBaseUrl?: boolean;
   codexBaseUrl: string;
   onBaseUrlChange: (url: string) => void;
   isFullUrl: boolean;
@@ -680,6 +681,7 @@ export function CodexFormFields({
   codexOauthNativeLoginOnly,
   codexOauthRequireExplicitSelection,
   shouldShowSpeedTest,
+  lockBaseUrl = false,
   codexBaseUrl,
   onBaseUrlChange,
   isFullUrl,
@@ -2066,15 +2068,21 @@ export function CodexFormFields({
           onChange={onBaseUrlChange}
           placeholder={t("providerForm.codexApiEndpointPlaceholder")}
           help={t("providerForm.codexApiHint")}
+          disabled={lockBaseUrl}
+          showManageButton={!lockBaseUrl}
+          hint={lockBaseUrl ? t("providerForm.endpointLockedHint") : undefined}
           onManageClick={() => onEndpointModalToggle(true)}
         />
       )}
     </>
   );
 
-  // 完整 URL 跟着地址框（托管 OAuth 端点由 adapter 硬定向，没有这个开关）。
+  // 完整 URL 跟着地址框（托管 OAuth 端点由 adapter 硬定向，或固定模式锁定网址时，没有这个开关）。
   const showFullUrlToggle =
-    shouldShowSpeedTest && !isCopilotPreset && !isXaiOauthPreset;
+    shouldShowSpeedTest &&
+    !lockBaseUrl &&
+    !isCopilotPreset &&
+    !isXaiOauthPreset;
   const fullUrlToggle = (
     <FullUrlToggle
       checked={isFullUrl}
@@ -2086,7 +2094,7 @@ export function CodexFormFields({
   const speedTestModal = (
     <>
       {/* 端点测速弹窗 - Codex */}
-      {shouldShowSpeedTest && isEndpointModalOpen && (
+      {shouldShowSpeedTest && !lockBaseUrl && isEndpointModalOpen && (
         <EndpointSpeedTest
           appId={appId}
           providerId={providerId}

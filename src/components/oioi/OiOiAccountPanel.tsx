@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
@@ -6,13 +6,13 @@ import {
   ChevronDown,
   ChevronUp,
   Crown,
+  ExternalLink,
   KeyRound,
   LogIn,
   LogOut,
   Play,
   RefreshCw,
   Sparkles,
-  Terminal,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { providersApi } from "@/lib/api";
+import { settingsApi } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import {
   DESKTOP_APP_NOT_INSTALLED_PREFIX,
@@ -49,6 +49,8 @@ import {
 import { cn } from "@/lib/utils";
 
 interface OiOiAccountPanelProps {
+  managedCurrentModel?: string;
+  managedCatalogModels?: string[];
   onProvidersMutated?: () => void;
   onAuthStateChange?: (authenticated: boolean) => void;
   onUnreadPortalCountChange?: (count: number) => void;
@@ -62,10 +64,14 @@ function errorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+const OIOI_HOME_URL = "https://oioibot.com";
+
 const ACTION_PILL_CLASS =
   "inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-3.5 py-2 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-50 dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]";
 
 export function OiOiAccountPanel({
+  managedCurrentModel,
+  managedCatalogModels,
   onProvidersMutated,
   onAuthStateChange,
   onUnreadPortalCountChange,
@@ -93,9 +99,27 @@ export function OiOiAccountPanel({
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [envCheckOpen, setEnvCheckOpen] = useState(false);
-  const [openingTerminal, setOpeningTerminal] = useState(false);
   const [launchingApp, setLaunchingApp] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const effectiveCurrentModel =
+    managedCurrentModel?.trim() || bootstrap?.currentModel || "";
+  const modelList = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const modelName of [
+      ...(bootstrap?.models ?? []),
+      ...(managedCatalogModels ?? []),
+      effectiveCurrentModel,
+    ]) {
+      const trimmed = modelName?.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        out.push(trimmed);
+      }
+    }
+    return out;
+  }, [bootstrap?.models, managedCatalogModels, effectiveCurrentModel]);
 
   const loadBootstrap = useCallback(
     async (silent = false) => {
@@ -268,7 +292,7 @@ export function OiOiAccountPanel({
   };
 
   const handleSetModel = async (model: string) => {
-    if (!bootstrap || model === bootstrap.currentModel) return;
+    if (!bootstrap || model === effectiveCurrentModel) return;
     setSettingModel(true);
     try {
       const saved = await oioiAccountApi.setModel(model);
@@ -350,15 +374,11 @@ export function OiOiAccountPanel({
     [onUnreadPortalCountChange],
   );
 
-  const handleOpenTerminal = async () => {
-    setOpeningTerminal(true);
+  const handleOpenHome = async () => {
     try {
-      await providersApi.openTerminal("oioi-managed", "codex");
-      toast.success("已打开 Codex 终端");
+      await settingsApi.openExternal(OIOI_HOME_URL);
     } catch (err) {
-      toast.error(errorMessage(err, "打开 Codex 终端失败"));
-    } finally {
-      setOpeningTerminal(false);
+      toast.error(errorMessage(err, t("oioiAccount.openHomeFailed")));
     }
   };
 
@@ -541,7 +561,6 @@ export function OiOiAccountPanel({
     t("oioiAccount.defaultUser");
   const initialChar = displayName.slice(0, 1).toUpperCase();
   const groupList = bootstrap?.groups ?? [];
-  const modelList = bootstrap?.models ?? [];
   const originHost = (bootstrap?.origin || session.origin).replace(
     /^https?:\/\//,
     "",
@@ -580,16 +599,11 @@ export function OiOiAccountPanel({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className={ACTION_PILL_CLASS}
-            onClick={() => void handleOpenTerminal()}
-            disabled={openingTerminal || syncing || !bootstrap}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#0d0d0d] px-3.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-[#0d0d0d]"
+            onClick={() => void handleOpenHome()}
           >
-            <Terminal className="h-3.5 w-3.5 opacity-75" strokeWidth={2} />
-            <span>
-              {openingTerminal
-                ? t("oioiAccount.openingTerminal")
-                : t("oioiAccount.openTerminal")}
-            </span>
+            <ExternalLink className="h-3.5 w-3.5 opacity-85" strokeWidth={2} />
+            <span>{t("oioiAccount.enterHome")}</span>
           </button>
 
           {!bootstrap ? (
@@ -875,7 +889,7 @@ export function OiOiAccountPanel({
                   {t("oioiAccount.defaultModelShort")}
                 </span>
                 <Select
-                  value={bootstrap.currentModel}
+                  value={effectiveCurrentModel}
                   onValueChange={(value) => void handleSetModel(value)}
                   disabled={settingModel || modelList.length === 0}
                 >

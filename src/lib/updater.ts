@@ -22,6 +22,8 @@ export interface AutoUpdateStatus {
   /** 自动下载开关是否打开 */
   enabled: boolean;
   downloading: boolean;
+  /** 正在执行下载并安装流程（跨入口互斥） */
+  installing: boolean;
   ready: ReadyUpdate | null;
   /** 有应用在用路由服务：重启会切断进行中的请求 */
   routingInUse: boolean;
@@ -29,6 +31,17 @@ export interface AutoUpdateStatus {
 
 /** 待安装版本变了的事件，载荷是 {@link ReadyUpdate}；null 表示下好的版本被撤回 */
 export const UPDATE_READY_EVENT = "app-update-ready";
+
+/** 更新安装状态变更事件，载荷为 boolean */
+export const UPDATE_INSTALLING_EVENT = "app-update-installing";
+
+/** 手动触发更新时的下载进度事件名 */
+export const UPDATE_DOWNLOAD_PROGRESS_EVENT = "update-download-progress";
+
+export interface UpdateDownloadProgress {
+  downloaded: number;
+  total: number | null;
+}
 
 export interface CheckOptions {
   timeout?: number;

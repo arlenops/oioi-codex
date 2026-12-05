@@ -190,14 +190,15 @@ describe("ProviderCardActions — open terminal", () => {
 });
 
 describe("ProviderCardActions — OiOi-Codex fixed mode UI", () => {
-  it("hides edit button, delete menu item, and empty more menu in oioiVisual mode", async () => {
+  it("shows settings button while hiding delete menu item and empty more menu in oioiVisual mode", async () => {
     const user = userEvent.setup();
+    const onEdit = vi.fn();
     const { rerender } = render(
       <ProviderCardActions
         providerName="Codex镜像版"
         oioiVisual={true}
         presentation={{ buttons: [], chips: [] }}
-        onEdit={vi.fn()}
+        onEdit={onEdit}
         onDelete={vi.fn()}
         onConfigureUsage={vi.fn()}
       />,
@@ -206,6 +207,12 @@ describe("ProviderCardActions — OiOi-Codex fixed mode UI", () => {
     expect(
       screen.queryByRole("button", { name: "providerCard.action.edit" }),
     ).not.toBeInTheDocument();
+    const settingsButton = screen.getByRole("button", {
+      name: "providerCard.action.settings",
+    });
+    expect(settingsButton).toBeInTheDocument();
+    await user.click(settingsButton);
+    expect(onEdit).toHaveBeenCalledTimes(1);
 
     await user.click(
       screen.getByRole("button", { name: "providerCard.action.more" }),
@@ -224,10 +231,13 @@ describe("ProviderCardActions — OiOi-Codex fixed mode UI", () => {
         providerName="Codex官方版"
         oioiVisual={true}
         presentation={{ buttons: [], chips: [] }}
-        onEdit={vi.fn()}
+        onEdit={onEdit}
         onDelete={vi.fn()}
       />,
     );
+    expect(
+      screen.getByRole("button", { name: "providerCard.action.settings" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "providerCard.action.more" }),
     ).not.toBeInTheDocument();

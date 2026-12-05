@@ -27,11 +27,14 @@ interface BasicFormFieldsProps {
   form: UseFormReturn<ProviderFormData>;
   /** Slot to render content between icon and name fields */
   beforeNameSlot?: ReactNode;
+  /** 固定模式编辑下锁定官网地址不可修改 */
+  lockWebsiteUrl?: boolean;
 }
 
 export function BasicFormFields({
   form,
   beforeNameSlot,
+  lockWebsiteUrl = false,
 }: BasicFormFieldsProps) {
   const { t } = useTranslation();
   const [iconDialogOpen, setIconDialogOpen] = useState(false);
@@ -169,10 +172,15 @@ export function BasicFormFields({
                 value={field.value ?? ""}
                 onValueChange={field.onChange}
                 onBlur={field.onBlur}
-                disabled={field.disabled}
+                disabled={field.disabled || lockWebsiteUrl}
                 placeholder={t("providerForm.websiteUrlPlaceholder")}
               />
             </FormControl>
+            {lockWebsiteUrl && (
+              <p className="text-caption text-fg-2">
+                {t("providerForm.urlLockedHint")}
+              </p>
+            )}
             <FormMessage />
           </FormItem>
         )}

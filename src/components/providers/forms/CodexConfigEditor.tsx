@@ -12,6 +12,8 @@ interface CodexConfigEditorProps {
 
   showRemoteCompaction?: boolean;
 
+  lockBaseUrl?: boolean;
+
   isProxyTakeover?: boolean;
 
   onAuthChange: (value: string) => void;
@@ -33,6 +35,7 @@ const CodexConfigEditor: React.FC<CodexConfigEditorProps> = ({
   configValue,
   providerName,
   showRemoteCompaction,
+  lockBaseUrl = false,
   isProxyTakeover = false,
   onAuthChange,
   onConfigChange,
@@ -68,6 +71,7 @@ const CodexConfigEditor: React.FC<CodexConfigEditorProps> = ({
         onChange={onConfigChange}
         providerName={providerName}
         showRemoteCompaction={showRemoteCompaction}
+        lockBaseUrl={lockBaseUrl}
         configError={configError}
         isProxyTakeover={isProxyTakeover}
         inactiveFields={inactiveFields}

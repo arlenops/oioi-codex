@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useUpdate } from "@/contexts/UpdateContext";
-import { settingsApi } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
@@ -26,10 +25,14 @@ function readDismissed(): string | null {
  */
 export function AutoUpdatePrompt() {
   const { t } = useTranslation();
-  const { readyUpdate, routingInUse, refreshAutoUpdate, resetDismiss } =
-    useUpdate();
+  const {
+    readyUpdate,
+    routingInUse,
+    isInstalling,
+    installUpdate,
+    refreshAutoUpdate,
+  } = useUpdate();
   const [dismissedVersion, setDismissedVersion] = useState(readDismissed);
-  const [installing, setInstalling] = useState(false);
 
   const version = readyUpdate?.version;
   const visible = !!version && dismissedVersion !== version;
@@ -56,13 +59,10 @@ export function AutoUpdatePrompt() {
   }, [version]);
 
   const handleInstall = useCallback(async () => {
-    setInstalling(true);
     try {
-      resetDismiss();
-      const installed = await settingsApi.installUpdateAndRestart();
-      if (!installed) {
+      const outcome = await installUpdate();
+      if (outcome === "up-to-date") {
         // 服务器上已经没有更新了（版本被撤回）：后端不再报这个包，提示随之收起
-        setInstalling(false);
         await refreshAutoUpdate();
       }
     } catch (error) {
@@ -71,9 +71,8 @@ export function AutoUpdatePrompt() {
         description: extractErrorMessage(error) || undefined,
         closeButton: true,
       });
-      setInstalling(false);
     }
-  }, [refreshAutoUpdate, resetDismiss, t]);
+  }, [installUpdate, refreshAutoUpdate, t]);
 
   if (!visible) return null;
 
@@ -101,7 +100,7 @@ export function AutoUpdatePrompt() {
             variant="neutral"
             size="compact"
             onClick={handleLater}
-            disabled={installing}
+            disabled={isInstalling}
           >
             {t("autoUpdate.later")}
           </Button>
@@ -110,9 +109,9 @@ export function AutoUpdatePrompt() {
             variant="solid"
             size="compact"
             onClick={() => void handleInstall()}
-            disabled={installing}
+            disabled={isInstalling}
           >
-            {installing ? (
+            {isInstalling ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 {t("settings.updating")}

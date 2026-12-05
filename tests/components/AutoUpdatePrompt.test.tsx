@@ -6,12 +6,9 @@ import { AutoUpdatePrompt } from "@/components/AutoUpdatePrompt";
 const update = vi.hoisted(() => ({
   readyUpdate: null as { version: string } | null,
   routingInUse: false,
+  isInstalling: false,
+  installUpdate: vi.fn(async () => "restarting" as const),
   refreshAutoUpdate: vi.fn(async () => {}),
-  resetDismiss: vi.fn(),
-}));
-
-const api = vi.hoisted(() => ({
-  installUpdateAndRestart: vi.fn(async () => true),
 }));
 
 vi.mock("react-i18next", () => ({
@@ -25,10 +22,6 @@ vi.mock("@/contexts/UpdateContext", () => ({
   useUpdate: () => update,
 }));
 
-vi.mock("@/lib/api", () => ({
-  settingsApi: api,
-}));
-
 const DISMISSED_KEY = "oioi-codex:autoUpdate:promptDismissedVersion";
 
 describe("AutoUpdatePrompt", () => {
@@ -36,7 +29,8 @@ describe("AutoUpdatePrompt", () => {
     localStorage.clear();
     update.readyUpdate = null;
     update.routingInUse = false;
-    api.installUpdateAndRestart.mockClear();
+    update.isInstalling = false;
+    update.installUpdate.mockClear();
     update.refreshAutoUpdate.mockClear();
   });
 
@@ -52,7 +46,7 @@ describe("AutoUpdatePrompt", () => {
 
     expect(screen.getByText("autoUpdate.readyTitle:4.1.0")).toBeInTheDocument();
     expect(screen.getByText("autoUpdate.readyBodyRouting")).toBeInTheDocument();
-    expect(api.installUpdateAndRestart).not.toHaveBeenCalled();
+    expect(update.installUpdate).not.toHaveBeenCalled();
   });
 
   it("installs only when the user confirms", async () => {
@@ -60,7 +54,20 @@ describe("AutoUpdatePrompt", () => {
     render(<AutoUpdatePrompt />);
 
     await userEvent.click(screen.getByText("autoUpdate.installNow"));
-    expect(api.installUpdateAndRestart).toHaveBeenCalledTimes(1);
+    expect(update.installUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables actions while installing", () => {
+    update.readyUpdate = { version: "4.1.0" };
+    update.isInstalling = true;
+    render(<AutoUpdatePrompt />);
+
+    expect(
+      screen.getByRole("button", { name: "autoUpdate.later" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "settings.updating" }),
+    ).toBeDisabled();
   });
 
   it("'Later' hides the prompt for that version and remembers it", async () => {

@@ -1575,3 +1575,59 @@ export const removeCodexTopLevelField = (
   }
   return finalizeTomlText(lines);
 };
+
+/**
+ * 校验受锁定固定模式的 Codex config.toml 是否修改或新增了请求地址（base_url / openai_base_url）。
+ * 语法错误交由专门的 TOML 校验器报错，此处返回 false 避免误报。
+ */
+export const hasCodexLockedBaseUrlChanged = (
+  configText: string,
+  lockedBaseUrl: string,
+): boolean => {
+  const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, "");
+  const expected = normalizeUrl(lockedBaseUrl);
+  const normalizedText = normalizeTomlText(configText ?? "").trim();
+
+  if (!normalizedText) {
+    return expected !== "";
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = parseToml(normalizedText) as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+
+  const foundUrls: string[] = [];
+  const visit = (node: unknown) => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (!isPlainObject(node)) return;
+    for (const [key, val] of Object.entries(node)) {
+      if (key === "base_url" || key === "openai_base_url") {
+        foundUrls.push(typeof val === "string" ? val : String(val ?? ""));
+      } else {
+        visit(val);
+      }
+    }
+  };
+  visit(parsed);
+
+  if (expected === "") {
+    return foundUrls.some((url) => normalizeUrl(url) !== "");
+  }
+
+  if (foundUrls.length === 0) {
+    return true;
+  }
+
+  if (foundUrls.some((url) => normalizeUrl(url) !== expected)) {
+    return true;
+  }
+
+  const activeUrl = extractCodexBaseUrl(normalizedText) ?? "";
+  return normalizeUrl(activeUrl) !== expected;
+};

@@ -1627,7 +1627,6 @@ pub fn run() {
             commands::get_auto_update_status,
             commands::download_app_update,
             commands::check_app_update_available,
-            commands::check_for_updates,
             commands::open_portable_update_download,
             commands::is_portable_mode,
             commands::copy_text_to_clipboard,

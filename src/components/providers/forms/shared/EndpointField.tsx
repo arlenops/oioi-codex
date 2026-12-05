@@ -18,6 +18,7 @@ interface EndpointFieldProps {
   showManageButton?: boolean;
   onManageClick?: () => void;
   manageButtonLabel?: string;
+  disabled?: boolean;
 }
 
 export function EndpointField({
@@ -32,6 +33,7 @@ export function EndpointField({
   showManageButton = true,
   onManageClick,
   manageButtonLabel,
+  disabled = false,
 }: EndpointFieldProps) {
   const { t } = useTranslation();
 
@@ -53,7 +55,7 @@ export function EndpointField({
             <HelpTip title={label}>{help.replace(/^💡\s*/u, "")}</HelpTip>
           ) : null}
         </div>
-        {showManageButton && onManageClick ? (
+        {!disabled && showManageButton && onManageClick ? (
           <button
             type="button"
             onClick={onManageClick}
@@ -70,6 +72,7 @@ export function EndpointField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
+        disabled={disabled}
         autoComplete="off"
         aria-required={required}
       />

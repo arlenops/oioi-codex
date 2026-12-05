@@ -101,6 +101,7 @@ interface CodexConfigSectionProps {
   onChange: (value: string) => void;
   providerName?: string;
   showRemoteCompaction?: boolean;
+  lockBaseUrl?: boolean;
   configError?: string;
   isProxyTakeover?: boolean;
   /** 行里保存着、但不随切换生效的全局设置（值是可以照抄的 TOML）。 */
@@ -115,6 +116,7 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
   onChange,
   providerName,
   showRemoteCompaction = true,
+  lockBaseUrl = false,
   configError,
   isProxyTakeover = false,
   inactiveFields = [],
@@ -275,6 +277,12 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
             "地址、Key、模型、推理档位、上下文窗口和兼容开关随供应商切换；其余是 Codex 全局设置，保存后对所有供应商生效。",
         })}
       </p>
+
+      {lockBaseUrl && (
+        <p className="text-xs text-fg-2">
+          {t("codexConfig.baseUrlLockedHint")}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <label className="inline-flex items-center gap-2 text-sm text-fg-2 cursor-pointer">

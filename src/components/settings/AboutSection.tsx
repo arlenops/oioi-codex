@@ -62,7 +62,6 @@ export function AboutSection({
   const [isLoadingVersion, setIsLoadingVersion] = useState(
     () => appVersionCache === null,
   );
-  const [isDownloading, setIsDownloading] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [starPromptDismissed, setStarPromptDismissed] = useState(
     readStarPromptDismissed,
@@ -76,8 +75,10 @@ export function AboutSection({
     hasUpdate,
     updateInfo,
     checkUpdate,
-    resetDismiss,
+    installUpdate,
     isChecking,
+    isInstalling,
+    installProgress,
     autoUpdateSupported,
     autoUpdateDownloading,
     readyUpdate,
@@ -177,11 +178,11 @@ export function AboutSection({
         return;
       }
 
-      setIsDownloading(true);
+      if (isInstalling) return;
+
       try {
-        resetDismiss();
-        const installed = await settingsApi.installUpdateAndRestart();
-        if (!installed) {
+        const outcome = await installUpdate();
+        if (outcome === "up-to-date") {
           toast.success(t("settings.upToDate"), { closeButton: true });
         }
       } catch (error) {
@@ -190,16 +191,6 @@ export function AboutSection({
           description: extractErrorMessage(error) || undefined,
           closeButton: true,
         });
-        try {
-          await settingsApi.checkUpdates();
-        } catch (fallbackError) {
-          console.error(
-            "[AboutSection] Failed to open fallback updater",
-            fallbackError,
-          );
-        }
-      } finally {
-        setIsDownloading(false);
       }
       return;
     }
@@ -219,13 +210,23 @@ export function AboutSection({
   }, [
     checkUpdate,
     hasUpdate,
+    installUpdate,
+    isInstalling,
     isPortable,
-    resetDismiss,
     t,
     updateInfo?.availableVersion,
   ]);
 
   const displayVersion = version ?? t("common.unknown");
+  const installPercent =
+    installProgress && installProgress.total && installProgress.total > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (installProgress.downloaded / installProgress.total) * 100,
+          ),
+        )
+      : null;
 
   return (
     <div className="divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface">
@@ -271,12 +272,13 @@ export function AboutSection({
           variant={hasUpdate ? "solid" : "neutral"}
           size="regular"
           onClick={handleCheckUpdate}
-          disabled={isChecking || isDownloading}
+          disabled={isChecking || isInstalling}
         >
-          {isDownloading ? (
+          {isInstalling ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {t("settings.updating")}
+              {installPercent !== null ? ` (${installPercent}%)` : ""}
             </>
           ) : hasUpdate ? (
             <>

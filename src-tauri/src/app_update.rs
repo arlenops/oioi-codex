@@ -19,6 +19,9 @@ use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 /// （版本被撤回），提示要收起。
 pub const UPDATE_READY_EVENT: &str = "app-update-ready";
 
+/// 安装状态变更事件：载荷为 `bool`，用于跨页面/多入口同步「正在安装更新」锁定态。
+pub const UPDATE_INSTALLING_EVENT: &str = "app-update-installing";
+
 /// 启动后第一次检查的延迟：避开启动时的接管、导入等重活。
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(60);
 /// OiOi-Codex 常驻托盘，一挂就是几天；只在启动时查一次，这个开关就形同虚设。
@@ -49,6 +52,8 @@ pub struct AutoUpdateStatus {
     /// 自动下载开关（设备级）。前端查到新版本时据此立刻触发下载，不用等后台循环。
     pub enabled: bool,
     pub downloading: bool,
+    /// 当前是否正在执行下载并安装流程（弹窗、更新页、托盘共用全局锁）。
+    pub installing: bool,
     /// 已下载、待安装的版本。开关关着时不报（关掉即视为不要了）。
     pub ready: Option<ReadyUpdate>,
     /// 有应用在用路由服务：重启会切断进行中的请求，安装提示里要写明。
@@ -102,6 +107,7 @@ pub fn status(routing_in_use: bool) -> AutoUpdateStatus {
         supported: auto_install_supported(),
         enabled: enabled(),
         downloading: DOWNLOADING.load(Ordering::SeqCst),
+        installing: is_installing(),
         ready: ready(),
         routing_in_use,
     }
@@ -133,11 +139,28 @@ pub fn discard_pending(app: &AppHandle) {
 }
 
 /// 安装期间持有；安装失败返回时随 drop 释放，成功时进程直接退出 / 重启。
-pub struct InstallGuard;
+pub struct InstallGuard {
+    app: Option<AppHandle>,
+    keep_locked_on_exit: bool,
+}
+
+impl InstallGuard {
+    /// 安装成功且进程即将重启/退出时调用：不释放 INSTALLING 锁，也不广播 false，
+    /// 避免 Windows 退出前的瞬间前端按钮闪回可点击。
+    pub fn mark_restarting(&mut self) {
+        self.keep_locked_on_exit = true;
+    }
+}
 
 impl Drop for InstallGuard {
     fn drop(&mut self) {
+        if self.keep_locked_on_exit {
+            return;
+        }
         INSTALLING.store(false, Ordering::SeqCst);
+        if let Some(app) = &self.app {
+            let _ = app.emit(UPDATE_INSTALLING_EVENT, false);
+        }
     }
 }
 
@@ -145,15 +168,30 @@ pub fn is_installing() -> bool {
     INSTALLING.load(Ordering::SeqCst)
 }
 
-/// 拿到安装权；已经有一次安装在跑就返回 `None`。
-pub fn begin_install() -> Option<InstallGuard> {
+fn begin_install_inner(app: Option<AppHandle>) -> Option<InstallGuard> {
     // 不能写 `then_some(InstallGuard)`：守卫会先构造出来，拿不到安装权时随即 drop，
     // 反而把别人持有的锁清掉。
     if INSTALLING.swap(true, Ordering::SeqCst) {
         None
     } else {
-        Some(InstallGuard)
+        if let Some(app_handle) = &app {
+            let _ = app_handle.emit(UPDATE_INSTALLING_EVENT, true);
+        }
+        Some(InstallGuard {
+            app,
+            keep_locked_on_exit: false,
+        })
     }
+}
+
+/// 拿到安装权并广播状态变更给前端；已经有一次安装在跑就返回 `None`。
+pub fn begin_install_with_notify(app: AppHandle) -> Option<InstallGuard> {
+    begin_install_inner(Some(app))
+}
+
+#[cfg(test)]
+fn begin_install() -> Option<InstallGuard> {
+    begin_install_inner(None)
 }
 
 pub fn build_updater(app: &AppHandle) -> Result<Updater, String> {
@@ -251,6 +289,7 @@ mod tests {
     fn only_one_install_runs_at_a_time_and_failure_releases_it() {
         let first = begin_install().expect("first install gets the slot");
         assert!(is_installing());
+        assert!(status(false).installing);
         assert!(begin_install().is_none(), "second entry point is refused");
         // 被拒的那次不能顺手把锁放掉，第三个入口照样要被拒
         assert!(is_installing());
@@ -260,7 +299,13 @@ mod tests {
         );
         drop(first); // 安装失败返回
         assert!(!is_installing());
-        let again = begin_install();
-        assert!(again.is_some());
+        assert!(!status(false).installing);
+
+        let mut again = begin_install().expect("second slot after failure");
+        again.mark_restarting();
+        drop(again);
+        assert!(is_installing());
+        assert!(status(false).installing);
+        INSTALLING.store(false, Ordering::SeqCst);
     }
 }

@@ -88,7 +88,9 @@ import {
 } from "./BillingMultiplierField";
 import {
   codexApiFormatFromWireApi,
+  extractCodexBaseUrl,
   extractCodexWireApi,
+  hasCodexLockedBaseUrlChanged,
   setCodexWireApi,
   extractCodexModelName,
   setCodexModelName as setCodexModelNameInConfig,
@@ -359,6 +361,8 @@ export interface ProviderFormProps {
   modeView?: AppMode;
   /** 用不用聚合的简化表单：页头据此在应用名后标「聚合模式」。卸载时报 false */
   onStackLayoutChange?: (stackLayout: boolean) => void;
+  /** 固定模式（OiOi-Codex 镜像/官方）设置弹窗：锁定官网地址与请求地址不可修改 */
+  lockUrls?: boolean;
 }
 
 /**
@@ -413,6 +417,7 @@ function ProviderFormFull({
   onEditorBaseChange,
   modeView,
   onStackLayoutChange,
+  lockUrls = false,
 }: ProviderFormProps) {
   if (appId === "claude-desktop") {
     throw new Error("ProviderFormFull should not receive claude-desktop");
@@ -835,6 +840,15 @@ function ProviderFormFull({
         : "switch"
       : undefined;
 
+  const isCodexUrlsLocked = appId === "codex" && Boolean(lockUrls);
+  const lockedCodexBaseUrl = useMemo(() => {
+    const cfg =
+      typeof initialData?.settingsConfig?.config === "string"
+        ? initialData.settingsConfig.config
+        : "";
+    return extractCodexBaseUrl(cfg) || "";
+  }, [initialData?.settingsConfig]);
+
   const {
     codexAuth,
     codexConfig,
@@ -862,7 +876,7 @@ function ProviderFormFull({
     handleCodexAgentMaxThreadsChange,
     handleCodexConfigChange: originalHandleCodexConfigChange,
     resetCodexConfig,
-  } = useCodexConfigState({ initialData });
+  } = useCodexConfigState({ initialData, lockBaseUrl: isCodexUrlsLocked });
 
   const initialCodexApiFormat: CodexApiFormat =
     initialData?.meta?.providerType === "github_copilot"
@@ -919,6 +933,13 @@ function ProviderFormFull({
 
   const { configError: codexConfigError, debouncedValidate } =
     useCodexTomlValidation();
+
+  const codexLockedUrlError = useMemo(() => {
+    if (!isCodexUrlsLocked) return "";
+    return hasCodexLockedBaseUrlChanged(codexConfig, lockedCodexBaseUrl)
+      ? t("codexConfig.baseUrlLockedError")
+      : "";
+  }, [isCodexUrlsLocked, codexConfig, lockedCodexBaseUrl, t]);
 
   const handleCodexConfigChange = useCallback(
     (value: string) => {
@@ -1490,6 +1511,14 @@ function ProviderFormFull({
       return;
     }
 
+    if (
+      isCodexUrlsLocked &&
+      hasCodexLockedBaseUrlChanged(codexConfig, lockedCodexBaseUrl)
+    ) {
+      toast.error(t("codexConfig.baseUrlLockedError"));
+      return;
+    }
+
     // 软性问题（业务约束，用户可选择仍要保存）
     const issues: string[] = [];
 
@@ -1921,6 +1950,14 @@ function ProviderFormFull({
       return;
     }
 
+    if (
+      isCodexUrlsLocked &&
+      hasCodexLockedBaseUrlChanged(codexConfig, lockedCodexBaseUrl)
+    ) {
+      toast.error(t("codexConfig.baseUrlLockedError"));
+      return;
+    }
+
     let settingsConfig: string;
 
     if (appId === "codex") {
@@ -2030,7 +2067,9 @@ function ProviderFormFull({
     const payload: ProviderFormValues = {
       ...values,
       name: values.name.trim(),
-      websiteUrl: values.websiteUrl?.trim() ?? "",
+      websiteUrl: lockUrls
+        ? (initialData?.websiteUrl ?? "")
+        : (values.websiteUrl?.trim() ?? ""),
       settingsConfig,
     };
 
@@ -2737,6 +2776,7 @@ function ProviderFormFull({
 
           <BasicFormFields
             form={form}
+            lockWebsiteUrl={lockUrls}
             beforeNameSlot={
               appId === "opencode" && !isAnyOmoCategory ? (
                 <div className="space-y-2">
@@ -3159,6 +3199,7 @@ function ProviderFormFull({
                 requiresExplicitCodexOfficialSelection
               }
               shouldShowSpeedTest={shouldShowSpeedTest}
+              lockBaseUrl={isCodexUrlsLocked}
               codexBaseUrl={codexBaseUrl}
               onBaseUrlChange={handleCodexBaseUrlChange}
               isFullUrl={localIsFullUrl}
@@ -3399,7 +3440,8 @@ function ProviderFormFull({
                 onAuthChange={setCodexAuth}
                 onConfigChange={handleCodexConfigChange}
                 authError={codexAuthError}
-                configError={codexConfigError}
+                configError={codexConfigError || codexLockedUrlError}
+                lockBaseUrl={isCodexUrlsLocked}
                 inactiveFields={inactiveFields}
               />
               {settingsConfigErrorField}

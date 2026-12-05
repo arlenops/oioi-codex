@@ -1,0 +1,20 @@
+{
+  "version": "0.4.6",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复更新时切页返回后按钮恢复可点并误跳 GitHub 的问题，支持显示更新进度",
+      "en": "Fixed update button resetting across tab switches and removed auto-jump to GitHub; added progress"
+    },
+    {
+      "type": "new",
+      "zh": "双算力模式新增设置入口：开放获取模型与上下文窗口等配置，同时锁定网址不可修改",
+      "en": "Added Settings to Mirror & Official modes with model fetch and context controls while locking URLs"
+    },
+    {
+      "type": "improve",
+      "zh": "账号面板「打开终端」替换为黑底白字「进入首页」按钮，一键浏览器访问官网",
+      "en": "Replaced Open Terminal with a black Visit Home button in the account panel to open oioibot.com"
+    }
+  ]
+}

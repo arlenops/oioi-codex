@@ -19,6 +19,7 @@ interface UseCodexConfigStateProps {
   initialData?: {
     settingsConfig?: Record<string, unknown>;
   };
+  lockBaseUrl?: boolean;
 }
 
 // auth.json 缺 OPENAI_API_KEY 时回退到 config.toml 的 experimental_bearer_token
@@ -134,7 +135,10 @@ function readCodexInitialState(
  * 管理 Codex 配置状态
  * Codex 配置包含两部分：auth.json (JSON) 和 config.toml (TOML 字符串)
  */
-export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
+export function useCodexConfigState({
+  initialData,
+  lockBaseUrl = false,
+}: UseCodexConfigStateProps) {
   // 初始值直接按 initialData 算好，不在挂载后的 effect 里再设一遍：那样每次打开编辑页
   // 整张表单都要多渲染几轮。
   const [initial] = useState(() => readCodexInitialState(initialData));
@@ -179,14 +183,14 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
     setCodexApiKey(next.apiKey);
   }, [initialData]);
 
-  // 与 TOML 配置保持基础 URL 同步
+  // 与 TOML 配置保持基础 URL 同步（锁定网址时不随手动编辑 TOML 覆盖请求地址）
   useEffect(() => {
-    if (isUpdatingCodexBaseUrlRef.current) {
+    if (lockBaseUrl || isUpdatingCodexBaseUrlRef.current) {
       return;
     }
     const extracted = extractCodexBaseUrl(codexConfig) || "";
     setCodexBaseUrl((prev) => (prev === extracted ? prev : extracted));
-  }, [codexConfig]);
+  }, [codexConfig, lockBaseUrl]);
 
   // 与 TOML 配置保持默认模型同步（顶层 model 键）
   useEffect(() => {
@@ -278,6 +282,7 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
   // 处理 Codex Base URL 变化
   const handleCodexBaseUrlChange = useCallback(
     (url: string) => {
+      if (lockBaseUrl) return;
       const sanitized = url.trim();
       setCodexBaseUrl(sanitized);
 
@@ -287,7 +292,7 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
         isUpdatingCodexBaseUrlRef.current = false;
       }, 0);
     },
-    [setCodexConfig],
+    [lockBaseUrl, setCodexConfig],
   );
 
   // 处理默认模型变化（写回 TOML 顶层 model；清空则删掉该行，交回 Codex 内置默认）
@@ -367,14 +372,14 @@ export function useCodexConfigState({ initialData }: UseCodexConfigStateProps) {
       const normalized = normalizeTomlText(value);
       setCodexConfig(normalized);
 
-      if (!isUpdatingCodexBaseUrlRef.current) {
+      if (!lockBaseUrl && !isUpdatingCodexBaseUrlRef.current) {
         const extracted = extractCodexBaseUrl(normalized) || "";
         if (extracted !== codexBaseUrl) {
           setCodexBaseUrl(extracted);
         }
       }
     },
-    [setCodexConfig, codexBaseUrl],
+    [setCodexConfig, codexBaseUrl, lockBaseUrl],
   );
 
   // 重置配置（用于预设切换）

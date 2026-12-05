@@ -93,6 +93,7 @@ import {
   CodexModeIcon,
   OIOI_MANAGED_PROVIDER_ID,
 } from "@/components/providers/codexModeDisplay";
+import { extractCodexModelName } from "@/utils/codexConfigUtils";
 import {
   hasOpencodeDefinition,
   isNativeOpencodeConfig,
@@ -1684,6 +1685,34 @@ function App() {
     onSearchOpenChange: setProviderSearchOpen,
   };
 
+  const managedCodexProvider =
+    modeAppId === "codex" ? providers[OIOI_MANAGED_PROVIDER_ID] : undefined;
+  const managedCurrentModel = useMemo(() => {
+    const cfg = managedCodexProvider?.settingsConfig?.config;
+    return typeof cfg === "string"
+      ? (extractCodexModelName(cfg) ?? "").trim() || undefined
+      : undefined;
+  }, [managedCodexProvider]);
+  const managedCatalogModels = useMemo(() => {
+    const rawModels = (
+      managedCodexProvider?.settingsConfig as
+        | { modelCatalog?: { models?: Array<{ model?: unknown }> } }
+        | undefined
+    )?.modelCatalog?.models;
+    if (!Array.isArray(rawModels)) return undefined;
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const item of rawModels) {
+      const modelName =
+        typeof item?.model === "string" ? item.model.trim() : "";
+      if (modelName && !seen.has(modelName)) {
+        seen.add(modelName);
+        list.push(modelName);
+      }
+    }
+    return list;
+  }, [managedCodexProvider]);
+
   const mirrorPlaceholderCard =
     activeApp === "codex" &&
     oioiAuthenticated === false &&
@@ -1733,6 +1762,8 @@ function App() {
           topSlot={
             modeAppId === "codex" ? (
               <OiOiAccountPanel
+                managedCurrentModel={managedCurrentModel}
+                managedCatalogModels={managedCatalogModels}
                 onProvidersMutated={handleOiOiProvidersMutated}
                 onAuthStateChange={setOioiAuthenticated}
                 onUnreadPortalCountChange={setUnreadPortalCount}

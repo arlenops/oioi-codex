@@ -7,8 +7,17 @@ import React, {
   useRef,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import type { ReadyUpdate, UpdateInfo } from "../lib/updater";
-import { UPDATE_READY_EVENT, checkForUpdate } from "../lib/updater";
+import type {
+  ReadyUpdate,
+  UpdateDownloadProgress,
+  UpdateInfo,
+} from "../lib/updater";
+import {
+  UPDATE_DOWNLOAD_PROGRESS_EVENT,
+  UPDATE_INSTALLING_EVENT,
+  UPDATE_READY_EVENT,
+  checkForUpdate,
+} from "../lib/updater";
 import { settingsApi } from "../lib/api/settings";
 import { extractErrorMessage } from "../utils/errorUtils";
 import { notifyBackgroundTaskFailed } from "../lib/backgroundTaskNotice";
@@ -18,6 +27,8 @@ interface UpdateContextValue {
   hasUpdate: boolean;
   updateInfo: UpdateInfo | null;
   isChecking: boolean;
+  isInstalling: boolean;
+  installProgress: UpdateDownloadProgress | null;
   error: string | null;
 
   // 提示状态
@@ -26,6 +37,9 @@ interface UpdateContextValue {
 
   // 操作方法
   checkUpdate: () => Promise<boolean>;
+  installUpdate: () => Promise<
+    "restarting" | "up-to-date" | "already-installing"
+  >;
   resetDismiss: () => void;
 
   // 自动更新（下载状态在后端，主窗口重建后从后端取回）
@@ -68,6 +82,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(false);
   const [backendDownloading, setBackendDownloading] = useState(false);
   const [downloadRequested, setDownloadRequested] = useState(false);
+  const [backendInstalling, setBackendInstalling] = useState(false);
+  const backendInstallingRef = useRef(false);
+  const [installRequested, setInstallRequested] = useState(false);
+  const installInFlightRef = useRef(false);
+  const [installProgress, setInstallProgress] =
+    useState<UpdateDownloadProgress | null>(null);
 
   const refreshAutoUpdate = useCallback(async () => {
     try {
@@ -75,6 +95,12 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       setAutoUpdateSupported(status.supported);
       setAutoUpdateEnabled(status.enabled);
       setBackendDownloading(status.downloading);
+      const installing = Boolean(status.installing);
+      backendInstallingRef.current = installing;
+      setBackendInstalling(installing);
+      if (!installing && !installInFlightRef.current) {
+        setInstallProgress(null);
+      }
       setReadyUpdate(status.ready);
       setRoutingInUse(status.routingInUse);
     } catch (err) {
@@ -99,24 +125,45 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshAutoUpdate]);
 
-  // 后台下载在后端进行：挂载时取一次（轻量模式下主窗口会重建），之后听下载完成的事件
+  // 后台下载在后端进行：挂载时取一次（轻量模式下主窗口会重建），之后听下载/安装事件
   useEffect(() => {
     void refreshAutoUpdate();
-    let unlisten: (() => void) | undefined;
+    const unlisteners: Array<() => void> = [];
     let disposed = false;
-    // 载荷为 null：下好的版本被撤回，提示收起
-    listen<ReadyUpdate | null>(UPDATE_READY_EVENT, (event) => {
-      setReadyUpdate(event.payload ?? null);
-      setBackendDownloading(false);
-    })
-      .then((fn) => {
-        if (disposed) fn();
-        else unlisten = fn;
+
+    void Promise.all([
+      // 载荷为 null：下好的版本被撤回，提示收起
+      listen<ReadyUpdate | null>(UPDATE_READY_EVENT, (event) => {
+        setReadyUpdate(event.payload ?? null);
+        setBackendDownloading(false);
+      }),
+      listen<boolean>(UPDATE_INSTALLING_EVENT, (event) => {
+        const installing = Boolean(event.payload);
+        backendInstallingRef.current = installing;
+        setBackendInstalling(installing);
+        if (!installing && !installInFlightRef.current) {
+          setInstallProgress(null);
+        }
+      }),
+      listen<UpdateDownloadProgress>(
+        UPDATE_DOWNLOAD_PROGRESS_EVENT,
+        (event) => {
+          setInstallProgress(event.payload ?? null);
+        },
+      ),
+    ])
+      .then((fns) => {
+        if (disposed) {
+          fns.forEach((fn) => fn());
+        } else {
+          unlisteners.push(...fns);
+        }
       })
       .catch((err) => console.error("监听自动更新事件失败:", err));
+
     return () => {
       disposed = true;
-      unlisten?.();
+      unlisteners.forEach((fn) => fn());
     };
   }, [refreshAutoUpdate]);
 
@@ -216,6 +263,44 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(DISMISSED_VERSION_KEY);
   }, []);
 
+  const installUpdate = useCallback(async () => {
+    if (installInFlightRef.current || backendInstallingRef.current) {
+      return "already-installing" as const;
+    }
+    installInFlightRef.current = true;
+    setInstallRequested(true);
+    setInstallProgress(null);
+    resetDismiss();
+
+    let keepLocked = false;
+    try {
+      const installed = await settingsApi.installUpdateAndRestart();
+      if (!installed) {
+        await refreshAutoUpdate();
+        return "up-to-date" as const;
+      }
+      keepLocked = true;
+      return "restarting" as const;
+    } catch (err) {
+      const message = extractErrorMessage(err);
+      if (message.includes("正在安装更新")) {
+        backendInstallingRef.current = true;
+        setBackendInstalling(true);
+        await refreshAutoUpdate();
+        return "already-installing" as const;
+      }
+      throw err;
+    } finally {
+      if (!keepLocked) {
+        installInFlightRef.current = false;
+        setInstallRequested(false);
+        if (!backendInstallingRef.current) {
+          setInstallProgress(null);
+        }
+      }
+    }
+  }, [refreshAutoUpdate, resetDismiss]);
+
   // 应用启动时自动检查更新
   useEffect(() => {
     // 延迟1秒后检查，避免影响启动体验
@@ -244,10 +329,13 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
     hasUpdate: hasUpdate || !!readyUpdate,
     updateInfo: effectiveUpdateInfo,
     isChecking,
+    isInstalling: installRequested || backendInstalling,
+    installProgress,
     error,
     isDismissed,
     dismissUpdate,
     checkUpdate,
+    installUpdate,
     resetDismiss,
     readyUpdate,
     autoUpdateSupported,

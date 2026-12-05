@@ -1109,12 +1109,20 @@ pub fn build_oioi_codex_provider(
         fallback_model,
     )?;
 
-    let settings_config = json!({
-        "auth": {
-            "OPENAI_API_KEY": api_key,
-        },
-        "config": toml_text,
-    });
+    let mut settings_config = existing
+        .map(|p| p.settings_config.clone())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    if let Some(obj) = settings_config.as_object_mut() {
+        let mut auth = obj
+            .get("auth")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        auth.insert("OPENAI_API_KEY".to_string(), json!(api_key));
+        obj.insert("auth".to_string(), Value::Object(auth));
+        obj.insert("config".to_string(), json!(toml_text));
+    }
 
     let mut provider = existing.cloned().unwrap_or_else(|| {
         Provider::with_id(
@@ -3858,7 +3866,7 @@ mod tests {
 
     #[test]
     fn build_provider_preserves_selected_model_and_writes_valid_toml() {
-        let (first, model1) = build_oioi_codex_provider(
+        let (mut first, model1) = build_oioi_codex_provider(
             None,
             "https://api.oioibot.com/v1",
             "https://api.oioibot.com",
@@ -3869,10 +3877,22 @@ mod tests {
         .expect("build first provider");
         assert_eq!(model1, "gpt-6-sol");
         assert_eq!(first.name, "OiOi Codex");
-        let cfg = first.settings_config["config"].as_str().unwrap();
-        crate::codex_config::validate_config_toml(cfg).expect("valid codex toml");
+        let cfg = first.settings_config["config"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        crate::codex_config::validate_config_toml(&cfg).expect("valid codex toml");
         assert!(cfg.contains("name = \"OiOi Codex\""));
         assert!(cfg.contains("requires_openai_auth = true"));
+
+        // 模拟用户在设置页新增了 modelCatalog 与 1M 上下文窗口参数
+        first.settings_config["modelCatalog"] = json!({
+            "models": [{ "model": "gpt-6.2-sol", "contextWindow": 1000000 }]
+        });
+        let updated_cfg = format!(
+            "model_context_window = 1000000\nmodel_auto_compact_token_limit = 900000\n{cfg}"
+        );
+        first.settings_config["config"] = json!(updated_cfg);
 
         let (switched, model2) = build_oioi_codex_provider(
             Some(&first),
@@ -3884,6 +3904,15 @@ mod tests {
         )
         .expect("switch model");
         assert_eq!(model2, "gpt-6.2-sol");
+        assert_eq!(
+            switched.settings_config["modelCatalog"],
+            json!({
+                "models": [{ "model": "gpt-6.2-sol", "contextWindow": 1000000 }]
+            })
+        );
+        let switched_cfg = switched.settings_config["config"].as_str().unwrap();
+        assert!(switched_cfg.contains("model_context_window = 1000000"));
+        assert!(switched_cfg.contains("model_auto_compact_token_limit = 900000"));
 
         let (rotated, model3) = build_oioi_codex_provider(
             Some(&switched),
@@ -3895,6 +3924,15 @@ mod tests {
         )
         .expect("rotate key preserves model");
         assert_eq!(model3, "gpt-6.2-sol");
+        assert_eq!(
+            rotated.settings_config["modelCatalog"],
+            json!({
+                "models": [{ "model": "gpt-6.2-sol", "contextWindow": 1000000 }]
+            })
+        );
+        let rotated_cfg = rotated.settings_config["config"].as_str().unwrap();
+        assert!(rotated_cfg.contains("model_context_window = 1000000"));
+        assert!(rotated_cfg.contains("model_auto_compact_token_limit = 900000"));
         assert_eq!(
             rotated
                 .settings_config

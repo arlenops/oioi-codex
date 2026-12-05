@@ -1,21 +1,39 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UpdateProvider, useUpdate } from "@/contexts/UpdateContext";
+import {
+  UPDATE_DOWNLOAD_PROGRESS_EVENT,
+  UPDATE_INSTALLING_EVENT,
+} from "@/lib/updater";
 
 const mocks = vi.hoisted(() => ({
   status: {
     supported: true,
     enabled: false,
     downloading: false,
+    installing: false,
     ready: null as { version: string } | null,
     routingInUse: false,
   },
   checkForUpdate: vi.fn(),
   downloadAppUpdate: vi.fn(),
+  installUpdateAndRestart: vi.fn(),
+  listeners: new Map<string, Set<(event: { payload: unknown }) => void>>(),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async () => () => {}),
+  listen: vi.fn(
+    async (event: string, handler: (event: { payload: unknown }) => void) => {
+      if (!mocks.listeners.has(event)) {
+        mocks.listeners.set(event, new Set());
+      }
+      const set = mocks.listeners.get(event)!;
+      set.add(handler);
+      return () => {
+        set.delete(handler);
+      };
+    },
+  ),
 }));
 
 vi.mock("@/lib/api/settings", () => ({
@@ -26,6 +44,7 @@ vi.mock("@/lib/api/settings", () => ({
       ready: mocks.status.ready ? { ...mocks.status.ready } : null,
     })),
     downloadAppUpdate: mocks.downloadAppUpdate,
+    installUpdateAndRestart: mocks.installUpdateAndRestart,
   },
 }));
 
@@ -50,9 +69,13 @@ describe("UpdateProvider auto update", () => {
     mocks.status.ready = null;
     mocks.status.enabled = false;
     mocks.status.downloading = false;
+    mocks.status.installing = false;
+    mocks.listeners.clear();
     mocks.checkForUpdate.mockReset();
     mocks.downloadAppUpdate.mockReset();
     mocks.downloadAppUpdate.mockResolvedValue(null);
+    mocks.installUpdateAndRestart.mockReset();
+    mocks.installUpdateAndRestart.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -140,5 +163,67 @@ describe("UpdateProvider auto update", () => {
       });
     }
     expect(mocks.checkForUpdate.mock.calls.length).toBe(callsAfterFirstRecheck);
+  });
+
+  it("prevents duplicate installUpdate calls while installation is in flight", async () => {
+    let resolveInstall!: (value: boolean) => void;
+    mocks.installUpdateAndRestart.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveInstall = resolve;
+        }),
+    );
+
+    render(
+      <UpdateProvider>
+        <Probe />
+      </UpdateProvider>,
+    );
+
+    await waitFor(() => expect(ctx).toBeDefined());
+
+    let firstPromise!: Promise<string>;
+    let secondOutcome!: string;
+    await act(async () => {
+      firstPromise = ctx.installUpdate();
+      secondOutcome = await ctx.installUpdate();
+    });
+
+    expect(secondOutcome).toBe("already-installing");
+    expect(ctx.isInstalling).toBe(true);
+    expect(mocks.installUpdateAndRestart).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveInstall(true);
+      await firstPromise;
+    });
+    expect(ctx.isInstalling).toBe(true);
+  });
+
+  it("syncs isInstalling and progress from backend status and events", async () => {
+    mocks.status.installing = true;
+
+    render(
+      <UpdateProvider>
+        <Probe />
+      </UpdateProvider>,
+    );
+
+    await waitFor(() => expect(ctx.isInstalling).toBe(true));
+
+    await act(async () => {
+      mocks.listeners
+        .get(UPDATE_DOWNLOAD_PROGRESS_EVENT)
+        ?.forEach((fn) => fn({ payload: { downloaded: 25, total: 100 } }));
+    });
+    expect(ctx.installProgress).toEqual({ downloaded: 25, total: 100 });
+
+    await act(async () => {
+      mocks.listeners
+        .get(UPDATE_INSTALLING_EVENT)
+        ?.forEach((fn) => fn({ payload: false }));
+    });
+    expect(ctx.isInstalling).toBe(false);
+    expect(ctx.installProgress).toBeNull();
   });
 });

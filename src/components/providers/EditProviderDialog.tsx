@@ -26,6 +26,10 @@ import type {
 import { useLiveEditConflict } from "@/components/providers/LiveEditConflictDialog";
 import { toastEditorViewFailed } from "@/components/providers/forms/hooks/useDraftEditorProjection";
 import { appHas } from "@/config/appSpecs";
+import {
+  isFixedCodexModeProvider,
+  resolveCodexModeDisplay,
+} from "@/components/providers/codexModeDisplay";
 
 interface EditProviderDialogProps {
   open: boolean;
@@ -323,12 +327,17 @@ export function EditProviderDialog({
           ? values.providerKey.trim()
           : provider.id;
 
+      const isLockedFixedCodexMode =
+        appId === "codex" && isFixedCodexModeProvider(provider);
+
       const updatedProvider: Provider = {
         ...provider,
         id: nextProviderId,
         name: values.name.trim(),
         notes: values.notes?.trim() || undefined,
-        websiteUrl: values.websiteUrl?.trim() || undefined,
+        websiteUrl: isLockedFixedCodexMode
+          ? provider.websiteUrl
+          : values.websiteUrl?.trim() || undefined,
         settingsConfig: parsedConfig,
         icon: values.icon?.trim() || undefined,
         iconColor: values.iconColor?.trim() || undefined,
@@ -364,6 +373,8 @@ export function EditProviderDialog({
     return null;
   }
 
+  const isLockedFixedCodexMode =
+    appId === "codex" && isFixedCodexModeProvider(provider);
   const waitingForEditorView = appHas(appId, "editorView") && !hasLoadedLive;
 
   const liveFile = !isProxyTakeover ? LIVE_FILE[appId] : undefined;
@@ -391,7 +402,13 @@ export function EditProviderDialog({
       // Showing a loading page first causes a flash for fast local reads.
       isOpen={open && !waitingForEditorView}
       trackUnsavedChanges
-      title={t("provider.editProviderNamed", { name: provider.name })}
+      title={
+        isLockedFixedCodexMode
+          ? t("provider.settingsProviderNamed", {
+              name: resolveCodexModeDisplay(provider, t).displayName,
+            })
+          : t("provider.editProviderNamed", { name: provider.name })
+      }
       subtitle={
         stackLayout
           ? t("provider.formSubtitleStack", {
@@ -446,6 +463,7 @@ export function EditProviderDialog({
           isProxyTakeover={isProxyTakeover}
           inactiveFields={editorView?.inactive}
           modeView={modeView}
+          lockUrls={isLockedFixedCodexMode}
           onStackLayoutChange={setStackLayout}
         />
       )}

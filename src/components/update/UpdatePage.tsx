@@ -25,14 +25,15 @@ export function UpdatePage() {
   const [loadingVersion, setLoadingVersion] = useState(
     () => updatePageVersionCache === null,
   );
-  const [isDownloading, setIsDownloading] = useState(false);
 
   const {
     hasUpdate,
     updateInfo,
     checkUpdate,
-    resetDismiss,
+    installUpdate,
     isChecking,
+    isInstalling,
+    installProgress,
     autoUpdateSupported,
     autoUpdateDownloading,
     readyUpdate,
@@ -103,11 +104,11 @@ export function UpdatePage() {
         return;
       }
 
-      setIsDownloading(true);
+      if (isInstalling) return;
+
       try {
-        resetDismiss();
-        const installed = await settingsApi.installUpdateAndRestart();
-        if (!installed) {
+        const outcome = await installUpdate();
+        if (outcome === "up-to-date") {
           toast.success(t("settings.upToDate"), { closeButton: true });
         }
       } catch (error) {
@@ -116,16 +117,6 @@ export function UpdatePage() {
           description: extractErrorMessage(error) || undefined,
           closeButton: true,
         });
-        try {
-          await settingsApi.checkUpdates();
-        } catch (fallbackError) {
-          console.error(
-            "[UpdatePage] Failed to open fallback updater",
-            fallbackError,
-          );
-        }
-      } finally {
-        setIsDownloading(false);
       }
       return;
     }
@@ -145,8 +136,9 @@ export function UpdatePage() {
   }, [
     checkUpdate,
     hasUpdate,
+    installUpdate,
+    isInstalling,
     isPortable,
-    resetDismiss,
     t,
     updateInfo?.availableVersion,
   ]);
@@ -163,6 +155,15 @@ export function UpdatePage() {
   );
   const currentEntry = recentEntries[0];
   const displayVersion = version ?? "0.3.2";
+  const installPercent =
+    installProgress && installProgress.total && installProgress.total > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (installProgress.downloaded / installProgress.total) * 100,
+          ),
+        )
+      : null;
 
   return (
     <div
@@ -213,13 +214,16 @@ export function UpdatePage() {
             <button
               type="button"
               onClick={() => void handleCheckOrInstall()}
-              disabled={isChecking || isDownloading}
+              disabled={isChecking || isInstalling}
               className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#0d0d0d] px-4 py-2 text-xs font-medium text-white transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-[#0d0d0d]"
             >
-              {isDownloading ? (
+              {isInstalling ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{t("settings.updating")}</span>
+                  <span>
+                    {t("settings.updating")}
+                    {installPercent !== null ? ` (${installPercent}%)` : ""}
+                  </span>
                 </>
               ) : hasUpdate && updateInfo ? (
                 <>

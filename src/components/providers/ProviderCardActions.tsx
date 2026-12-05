@@ -18,6 +18,7 @@ import {
   Power,
   PowerOff,
   Route,
+  Settings,
   SquareTerminal,
   type LucideIcon,
 } from "lucide-react";
@@ -217,7 +218,25 @@ export function ProviderCardActions({
         </IconAction>
       )}
 
-      {!oioiVisual && (
+      {oioiVisual ? (
+        <IconAction
+          tip={t("providerCard.action.settings", { name: providerName })}
+          disabledReason={presentation.editDisabledReason}
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-full border-black/[0.12] bg-white px-3.5 text-xs font-medium text-[#0d0d0d] hover:bg-black/[0.05] dark:border-white/[0.16] dark:bg-[#1e1e1e] dark:text-white dark:hover:bg-white/10"
+            aria-label={t("providerCard.action.settings", {
+              name: providerName,
+            })}
+            onClick={onEdit}
+          >
+            <Settings className="me-1.5 h-3.5 w-3.5" strokeWidth={1.8} />
+            <span>{t("common.settings")}</span>
+          </Button>
+        </IconAction>
+      ) : (
         <IconAction
           tip={t("common.edit")}
           disabledReason={presentation.editDisabledReason}

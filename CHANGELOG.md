@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.6] - 2026-12-05
+
+Fixed in-app update button state across tab switches, restored locked-URL Settings for both fixed Codex modes, and replaced the account panel terminal shortcut with a Visit Home button.
+
+### Fixed
+
+- **Update Installing State & No Auto-Jump to GitHub**: Lifted `isInstalling` and `installProgress` into [UpdateContext](src/contexts/UpdateContext.tsx) with backend `app-update-installing` status/event syncing in [app_update.rs](src-tauri/src/app_update.rs) and [commands/settings.rs](src-tauri/src/commands/settings.rs), keeping update buttons disabled (with download percentage) across tab switches in [UpdatePage](src/components/update/UpdatePage.tsx), [AboutSection](src/components/settings/AboutSection.tsx), and [AutoUpdatePrompt](src/components/AutoUpdatePrompt.tsx), and removing the automatic fallback jump to GitHub Releases along with the unused `check_for_updates` command.
+
+### Added
+
+- **Settings for Fixed Compute Modes with Locked URLs**: Restored the **Settings** button in [ProviderCardActions](src/components/providers/ProviderCardActions.tsx) for `Codex Mirror` (`oioi-managed`) and `Codex Official` (`codex-official`), opening [EditProviderDialog](src/components/providers/EditProviderDialog.tsx) with model fetch, model catalog, context window, auto/remote compaction, subagent, and advanced options unlocked while locking `websiteUrl`, `base_url`, speed-test, full-URL toggle, and TOML `base_url` / `openai_base_url` edits via `hasCodexLockedBaseUrlChanged` in [codexConfigUtils.ts](src/utils/codexConfigUtils.ts). Synced saved models/default model to [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx) via [App.tsx](src/App.tsx) and preserved `modelCatalog` and TOML context parameters in `build_oioi_codex_provider` in [oioi_account.rs](src-tauri/src/oioi_account.rs).
+
+### Changed
+
+- **Visit Home Button in Account Panel**: Replaced the `Open Terminal` button in [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx) with a black-pill `Visit Home` (`进入首页`) button opening `https://oioibot.com` in the system browser.
+
 ## [0.4.5] - 2026-12-04
 
 Polished the main account panel layout, unified the managed provider name to `OiOi Codex`, refreshed top header and fixed mode card logos, and cleaned up footer links on the Update page.

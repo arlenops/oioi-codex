@@ -357,7 +357,7 @@ pub async fn restart_app(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn install_update_and_restart(app: AppHandle) -> Result<bool, String> {
     // 弹窗、关于页、托盘可能先后点了安装：第二次直接拒绝，避免两次安装同时替换应用、做退出清理
-    let Some(_installing) = crate::app_update::begin_install() else {
+    let Some(mut installing) = crate::app_update::begin_install_with_notify(app.clone()) else {
         return Err("正在安装更新，请稍候".to_string());
     };
     let checked = match crate::app_update::build_updater(&app)?.check().await {
@@ -365,7 +365,11 @@ pub async fn install_update_and_restart(app: AppHandle) -> Result<bool, String> 
         Err(e) => {
             if let Some((update, bytes)) = crate::app_update::any_pending() {
                 log::warn!("检查更新失败（{e}），改装已下载的 {}", update.version);
-                return install_and_restart(app, update, bytes).await;
+                let result = install_and_restart(app, update, bytes).await;
+                if matches!(result, Ok(true)) {
+                    installing.mark_restarting();
+                }
+                return result;
             }
             return Err(format!("检查更新失败: {e}"));
         }
@@ -404,7 +408,11 @@ pub async fn install_update_and_restart(app: AppHandle) -> Result<bool, String> 
         }
     };
 
-    install_and_restart(app, update, bytes).await
+    let result = install_and_restart(app, update, bytes).await;
+    if matches!(result, Ok(true)) {
+        installing.mark_restarting();
+    }
+    result
 }
 
 /// macOS 更新会原地替换 `.app` bundle。如果先返回前端、再让旧 WebView 调
