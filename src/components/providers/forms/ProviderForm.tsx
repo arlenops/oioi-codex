@@ -363,6 +363,8 @@ export interface ProviderFormProps {
   onStackLayoutChange?: (stackLayout: boolean) => void;
   /** 固定模式（OiOi-Codex 镜像/官方）设置弹窗：锁定官网地址与请求地址不可修改 */
   lockUrls?: boolean;
+  /** 固定模式（OiOi-Codex 镜像/官方）设置弹窗：隐藏名称/备注/官网/API Key/请求地址/auth.json */
+  hideIdentityAndCredentials?: boolean;
 }
 
 /**
@@ -418,6 +420,7 @@ function ProviderFormFull({
   modeView,
   onStackLayoutChange,
   lockUrls = false,
+  hideIdentityAndCredentials = false,
 }: ProviderFormProps) {
   if (appId === "claude-desktop") {
     throw new Error("ProviderFormFull should not receive claude-desktop");
@@ -841,6 +844,8 @@ function ProviderFormFull({
       : undefined;
 
   const isCodexUrlsLocked = appId === "codex" && Boolean(lockUrls);
+  const shouldHideCodexIdentityAndCredentials =
+    appId === "codex" && Boolean(hideIdentityAndCredentials);
   const lockedCodexBaseUrl = useMemo(() => {
     const cfg =
       typeof initialData?.settingsConfig?.config === "string"
@@ -2066,10 +2071,22 @@ function ProviderFormFull({
 
     const payload: ProviderFormValues = {
       ...values,
-      name: values.name.trim(),
-      websiteUrl: lockUrls
-        ? (initialData?.websiteUrl ?? "")
-        : (values.websiteUrl?.trim() ?? ""),
+      name: shouldHideCodexIdentityAndCredentials
+        ? (initialData?.name ?? values.name.trim())
+        : values.name.trim(),
+      notes: shouldHideCodexIdentityAndCredentials
+        ? initialData?.notes
+        : values.notes,
+      websiteUrl:
+        lockUrls || shouldHideCodexIdentityAndCredentials
+          ? (initialData?.websiteUrl ?? "")
+          : (values.websiteUrl?.trim() ?? ""),
+      icon: shouldHideCodexIdentityAndCredentials
+        ? initialData?.icon
+        : values.icon,
+      iconColor: shouldHideCodexIdentityAndCredentials
+        ? initialData?.iconColor
+        : values.iconColor,
       settingsConfig,
     };
 
@@ -2774,272 +2791,278 @@ function ProviderFormFull({
             />
           )}
 
-          <BasicFormFields
-            form={form}
-            lockWebsiteUrl={lockUrls}
-            beforeNameSlot={
-              appId === "opencode" && !isAnyOmoCategory ? (
-                <div className="space-y-2">
-                  <Label htmlFor="opencode-key">
-                    {t("opencode.providerKey")}
-                    <span className="text-destructive ml-1">*</span>
-                  </Label>
-                  <ImeSafeInput
-                    id="opencode-key"
-                    value={opencodeForm.opencodeProviderKey}
-                    onValueChange={opencodeForm.setOpencodeProviderKey}
-                    normalize={normalizeProviderKey}
-                    placeholder={t("opencode.providerKeyPlaceholder")}
-                    disabled={
-                      isProviderKeyLocked || isProviderKeyLockStateLoading
-                    }
-                    className={
-                      (additiveExistingProviderKeys.includes(
-                        opencodeForm.opencodeProviderKey,
-                      ) &&
-                        !isProviderKeyLocked) ||
-                      isOpencodeProviderKeyInvalid
-                        ? "border-destructive"
-                        : ""
-                    }
-                  />
-                  {additiveExistingProviderKeys.includes(
-                    opencodeForm.opencodeProviderKey,
-                  ) &&
-                    !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
-                        {t("opencode.providerKeyDuplicate")}
-                      </p>
-                    )}
-                  {isOpencodeProviderKeyInvalid && (
-                    <p className="text-xs text-destructive">
-                      {t("opencode.providerKeyInvalid")}
-                    </p>
-                  )}
-                  {!(
-                    additiveExistingProviderKeys.includes(
+          {!shouldHideCodexIdentityAndCredentials && (
+            <BasicFormFields
+              form={form}
+              lockWebsiteUrl={lockUrls}
+              beforeNameSlot={
+                appId === "opencode" && !isAnyOmoCategory ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="opencode-key">
+                      {t("opencode.providerKey")}
+                      <span className="text-destructive ml-1">*</span>
+                    </Label>
+                    <ImeSafeInput
+                      id="opencode-key"
+                      value={opencodeForm.opencodeProviderKey}
+                      onValueChange={opencodeForm.setOpencodeProviderKey}
+                      normalize={normalizeProviderKey}
+                      placeholder={t("opencode.providerKeyPlaceholder")}
+                      disabled={
+                        isProviderKeyLocked || isProviderKeyLockStateLoading
+                      }
+                      className={
+                        (additiveExistingProviderKeys.includes(
+                          opencodeForm.opencodeProviderKey,
+                        ) &&
+                          !isProviderKeyLocked) ||
+                        isOpencodeProviderKeyInvalid
+                          ? "border-destructive"
+                          : ""
+                      }
+                    />
+                    {additiveExistingProviderKeys.includes(
                       opencodeForm.opencodeProviderKey,
-                    ) && !isProviderKeyLocked
-                  ) &&
-                    !isOpencodeProviderKeyInvalid && (
-                      <p className="text-xs text-fg-2">
-                        {isProviderKeyLocked
-                          ? t("opencode.providerKeyLockedHint", {
-                              defaultValue:
-                                "该供应商已添加到应用配置中，供应商标识不可修改",
-                            })
-                          : t("opencode.providerKeyHint")}
-                      </p>
-                    )}
-                </div>
-              ) : appId === "openclaw" ? (
-                <div className="space-y-2">
-                  <Label htmlFor="openclaw-key">
-                    {t("openclaw.providerKey")}
-                    <span className="text-destructive ml-1">*</span>
-                  </Label>
-                  <ImeSafeInput
-                    id="openclaw-key"
-                    value={openclawForm.openclawProviderKey}
-                    onValueChange={openclawForm.setOpenclawProviderKey}
-                    normalize={normalizeProviderKey}
-                    placeholder={t("openclaw.providerKeyPlaceholder")}
-                    disabled={
-                      isProviderKeyLocked || isProviderKeyLockStateLoading
-                    }
-                    className={
-                      (additiveExistingProviderKeys.includes(
-                        openclawForm.openclawProviderKey,
-                      ) &&
-                        !isProviderKeyLocked) ||
-                      (openclawForm.openclawProviderKey.trim() !== "" &&
-                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                          openclawForm.openclawProviderKey,
-                        ))
-                        ? "border-destructive"
-                        : ""
-                    }
-                  />
-                  {additiveExistingProviderKeys.includes(
-                    openclawForm.openclawProviderKey,
-                  ) &&
-                    !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
-                        {t("openclaw.providerKeyDuplicate")}
-                      </p>
-                    )}
-                  {openclawForm.openclawProviderKey.trim() !== "" &&
-                    !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                      openclawForm.openclawProviderKey,
-                    ) && (
-                      <p className="text-xs text-destructive">
-                        {t("openclaw.providerKeyInvalid")}
-                      </p>
-                    )}
-                  {!(
-                    additiveExistingProviderKeys.includes(
-                      openclawForm.openclawProviderKey,
-                    ) && !isProviderKeyLocked
-                  ) &&
-                    (openclawForm.openclawProviderKey.trim() === "" ||
-                      /^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                        openclawForm.openclawProviderKey,
-                      )) && (
-                      <p className="text-xs text-fg-2">
-                        {isProviderKeyLocked
-                          ? t("openclaw.providerKeyLockedHint", {
-                              defaultValue:
-                                "该供应商已添加到应用配置中，供应商标识不可修改",
-                            })
-                          : t("openclaw.providerKeyHint")}
-                      </p>
-                    )}
-                </div>
-              ) : appId === "hermes" ? (
-                <div className="space-y-2">
-                  <Label htmlFor="hermes-key">
-                    {t("hermes.form.providerKey", {
-                      defaultValue: "Provider Key",
-                    })}
-                    <span className="text-destructive ml-1">*</span>
-                  </Label>
-                  <ImeSafeInput
-                    id="hermes-key"
-                    value={hermesForm.hermesProviderKey}
-                    onValueChange={hermesForm.setHermesProviderKey}
-                    normalize={normalizeProviderKey}
-                    placeholder={t("hermes.form.providerKeyPlaceholder", {
-                      defaultValue: "my-provider",
-                    })}
-                    disabled={
-                      isProviderKeyLocked || isProviderKeyLockStateLoading
-                    }
-                    className={
-                      (additiveExistingProviderKeys.includes(
-                        hermesForm.hermesProviderKey,
-                      ) &&
-                        !isProviderKeyLocked) ||
-                      (hermesForm.hermesProviderKey.trim() !== "" &&
-                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                          hermesForm.hermesProviderKey,
-                        ))
-                        ? "border-destructive"
-                        : ""
-                    }
-                  />
-                  {additiveExistingProviderKeys.includes(
-                    hermesForm.hermesProviderKey,
-                  ) &&
-                    !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
-                        {t("hermes.form.providerKeyDuplicate")}
-                      </p>
-                    )}
-                  {hermesForm.hermesProviderKey.trim() !== "" &&
-                    !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                      hermesForm.hermesProviderKey,
-                    ) && (
-                      <p className="text-xs text-destructive">
-                        {t("hermes.form.providerKeyInvalid")}
-                      </p>
-                    )}
-                  {isHermesBuiltinProviderId(hermesForm.hermesProviderKey) && (
-                    <p
-                      className="text-xs text-warning-text"
-                      data-testid="hermes-key-builtin-warning"
-                    >
-                      {t(
-                        isProviderKeyLocked
-                          ? "hermes.form.providerKeyBuiltinLocked"
-                          : "hermes.form.providerKeyBuiltin",
-                        { key: hermesForm.hermesProviderKey.trim() },
+                    ) &&
+                      !isProviderKeyLocked && (
+                        <p className="text-xs text-destructive">
+                          {t("opencode.providerKeyDuplicate")}
+                        </p>
                       )}
-                    </p>
-                  )}
-                  {!isHermesBuiltinProviderId(hermesForm.hermesProviderKey) &&
-                    !(
+                    {isOpencodeProviderKeyInvalid && (
+                      <p className="text-xs text-destructive">
+                        {t("opencode.providerKeyInvalid")}
+                      </p>
+                    )}
+                    {!(
                       additiveExistingProviderKeys.includes(
-                        hermesForm.hermesProviderKey,
+                        opencodeForm.opencodeProviderKey,
                       ) && !isProviderKeyLocked
                     ) &&
-                    (hermesForm.hermesProviderKey.trim() === "" ||
-                      /^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                      !isOpencodeProviderKeyInvalid && (
+                        <p className="text-xs text-fg-2">
+                          {isProviderKeyLocked
+                            ? t("opencode.providerKeyLockedHint", {
+                                defaultValue:
+                                  "该供应商已添加到应用配置中，供应商标识不可修改",
+                              })
+                            : t("opencode.providerKeyHint")}
+                        </p>
+                      )}
+                  </div>
+                ) : appId === "openclaw" ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="openclaw-key">
+                      {t("openclaw.providerKey")}
+                      <span className="text-destructive ml-1">*</span>
+                    </Label>
+                    <ImeSafeInput
+                      id="openclaw-key"
+                      value={openclawForm.openclawProviderKey}
+                      onValueChange={openclawForm.setOpenclawProviderKey}
+                      normalize={normalizeProviderKey}
+                      placeholder={t("openclaw.providerKeyPlaceholder")}
+                      disabled={
+                        isProviderKeyLocked || isProviderKeyLockStateLoading
+                      }
+                      className={
+                        (additiveExistingProviderKeys.includes(
+                          openclawForm.openclawProviderKey,
+                        ) &&
+                          !isProviderKeyLocked) ||
+                        (openclawForm.openclawProviderKey.trim() !== "" &&
+                          !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                            openclawForm.openclawProviderKey,
+                          ))
+                          ? "border-destructive"
+                          : ""
+                      }
+                    />
+                    {additiveExistingProviderKeys.includes(
+                      openclawForm.openclawProviderKey,
+                    ) &&
+                      !isProviderKeyLocked && (
+                        <p className="text-xs text-destructive">
+                          {t("openclaw.providerKeyDuplicate")}
+                        </p>
+                      )}
+                    {openclawForm.openclawProviderKey.trim() !== "" &&
+                      !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                        openclawForm.openclawProviderKey,
+                      ) && (
+                        <p className="text-xs text-destructive">
+                          {t("openclaw.providerKeyInvalid")}
+                        </p>
+                      )}
+                    {!(
+                      additiveExistingProviderKeys.includes(
+                        openclawForm.openclawProviderKey,
+                      ) && !isProviderKeyLocked
+                    ) &&
+                      (openclawForm.openclawProviderKey.trim() === "" ||
+                        /^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          openclawForm.openclawProviderKey,
+                        )) && (
+                        <p className="text-xs text-fg-2">
+                          {isProviderKeyLocked
+                            ? t("openclaw.providerKeyLockedHint", {
+                                defaultValue:
+                                  "该供应商已添加到应用配置中，供应商标识不可修改",
+                              })
+                            : t("openclaw.providerKeyHint")}
+                        </p>
+                      )}
+                  </div>
+                ) : appId === "hermes" ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="hermes-key">
+                      {t("hermes.form.providerKey", {
+                        defaultValue: "Provider Key",
+                      })}
+                      <span className="text-destructive ml-1">*</span>
+                    </Label>
+                    <ImeSafeInput
+                      id="hermes-key"
+                      value={hermesForm.hermesProviderKey}
+                      onValueChange={hermesForm.setHermesProviderKey}
+                      normalize={normalizeProviderKey}
+                      placeholder={t("hermes.form.providerKeyPlaceholder", {
+                        defaultValue: "my-provider",
+                      })}
+                      disabled={
+                        isProviderKeyLocked || isProviderKeyLockStateLoading
+                      }
+                      className={
+                        (additiveExistingProviderKeys.includes(
+                          hermesForm.hermesProviderKey,
+                        ) &&
+                          !isProviderKeyLocked) ||
+                        (hermesForm.hermesProviderKey.trim() !== "" &&
+                          !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                            hermesForm.hermesProviderKey,
+                          ))
+                          ? "border-destructive"
+                          : ""
+                      }
+                    />
+                    {additiveExistingProviderKeys.includes(
+                      hermesForm.hermesProviderKey,
+                    ) &&
+                      !isProviderKeyLocked && (
+                        <p className="text-xs text-destructive">
+                          {t("hermes.form.providerKeyDuplicate")}
+                        </p>
+                      )}
+                    {hermesForm.hermesProviderKey.trim() !== "" &&
+                      !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
                         hermesForm.hermesProviderKey,
-                      )) && (
-                      <p className="text-xs text-fg-2">
-                        {isProviderKeyLocked
-                          ? t("hermes.form.providerKeyLockedHint", {
-                              defaultValue:
-                                "This provider is in Hermes config; key is locked.",
-                            })
-                          : t("hermes.form.providerKeyHint", {
-                              defaultValue:
-                                "Lowercase letters, numbers, and hyphens only. Used as the provider name in config.yaml.",
-                            })}
+                      ) && (
+                        <p className="text-xs text-destructive">
+                          {t("hermes.form.providerKeyInvalid")}
+                        </p>
+                      )}
+                    {isHermesBuiltinProviderId(
+                      hermesForm.hermesProviderKey,
+                    ) && (
+                      <p
+                        className="text-xs text-warning-text"
+                        data-testid="hermes-key-builtin-warning"
+                      >
+                        {t(
+                          isProviderKeyLocked
+                            ? "hermes.form.providerKeyBuiltinLocked"
+                            : "hermes.form.providerKeyBuiltin",
+                          { key: hermesForm.hermesProviderKey.trim() },
+                        )}
                       </p>
                     )}
-                </div>
-              ) : appId === "zcode" ? (
-                <div className="space-y-2">
-                  <Label htmlFor="zcode-key">
-                    {t("zcode.providerKey", {
-                      defaultValue: "Provider Key",
-                    })}
-                    <span className="text-destructive ml-1">*</span>
-                  </Label>
-                  <ImeSafeInput
-                    id="zcode-key"
-                    value={zcodeForm.zcodeProviderKey}
-                    onValueChange={zcodeForm.setZcodeProviderKey}
-                    normalize={(v) => v.replace(/[^a-zA-Z0-9:_-]/g, "")}
-                    placeholder={t("zcode.providerKeyPlaceholder", {
-                      defaultValue: "my-provider",
-                    })}
-                    disabled={
-                      isProviderKeyLocked || isProviderKeyLockStateLoading
-                    }
-                    className={
-                      (additiveExistingProviderKeys.includes(
-                        zcodeForm.zcodeProviderKey,
+                    {!isHermesBuiltinProviderId(hermesForm.hermesProviderKey) &&
+                      !(
+                        additiveExistingProviderKeys.includes(
+                          hermesForm.hermesProviderKey,
+                        ) && !isProviderKeyLocked
                       ) &&
-                        !isProviderKeyLocked) ||
-                      (zcodeForm.zcodeProviderKey.trim() !== "" &&
-                        !/^[a-zA-Z0-9:_-]+$/.test(zcodeForm.zcodeProviderKey))
-                        ? "border-destructive"
-                        : ""
-                    }
-                  />
-                  {additiveExistingProviderKeys.includes(
-                    zcodeForm.zcodeProviderKey,
-                  ) &&
-                    !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
-                        {t("zcode.providerKeyDuplicate")}
-                      </p>
-                    )}
-                  {zcodeForm.zcodeProviderKey.trim() !== "" &&
-                    !/^[a-zA-Z0-9:_-]+$/.test(zcodeForm.zcodeProviderKey) && (
-                      <p className="text-xs text-destructive">
-                        {t("zcode.providerKeyInvalid")}
-                      </p>
-                    )}
-                  {!(
-                    additiveExistingProviderKeys.includes(
+                      (hermesForm.hermesProviderKey.trim() === "" ||
+                        /^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          hermesForm.hermesProviderKey,
+                        )) && (
+                        <p className="text-xs text-fg-2">
+                          {isProviderKeyLocked
+                            ? t("hermes.form.providerKeyLockedHint", {
+                                defaultValue:
+                                  "This provider is in Hermes config; key is locked.",
+                              })
+                            : t("hermes.form.providerKeyHint", {
+                                defaultValue:
+                                  "Lowercase letters, numbers, and hyphens only. Used as the provider name in config.yaml.",
+                              })}
+                        </p>
+                      )}
+                  </div>
+                ) : appId === "zcode" ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="zcode-key">
+                      {t("zcode.providerKey", {
+                        defaultValue: "Provider Key",
+                      })}
+                      <span className="text-destructive ml-1">*</span>
+                    </Label>
+                    <ImeSafeInput
+                      id="zcode-key"
+                      value={zcodeForm.zcodeProviderKey}
+                      onValueChange={zcodeForm.setZcodeProviderKey}
+                      normalize={(v) => v.replace(/[^a-zA-Z0-9:_-]/g, "")}
+                      placeholder={t("zcode.providerKeyPlaceholder", {
+                        defaultValue: "my-provider",
+                      })}
+                      disabled={
+                        isProviderKeyLocked || isProviderKeyLockStateLoading
+                      }
+                      className={
+                        (additiveExistingProviderKeys.includes(
+                          zcodeForm.zcodeProviderKey,
+                        ) &&
+                          !isProviderKeyLocked) ||
+                        (zcodeForm.zcodeProviderKey.trim() !== "" &&
+                          !/^[a-zA-Z0-9:_-]+$/.test(zcodeForm.zcodeProviderKey))
+                          ? "border-destructive"
+                          : ""
+                      }
+                    />
+                    {additiveExistingProviderKeys.includes(
                       zcodeForm.zcodeProviderKey,
-                    ) && !isProviderKeyLocked
-                  ) &&
-                    (zcodeForm.zcodeProviderKey.trim() === "" ||
-                      /^[a-zA-Z0-9:_-]+$/.test(zcodeForm.zcodeProviderKey)) && (
-                      <p className="text-xs text-fg-2">
-                        {isProviderKeyLocked
-                          ? t("zcode.providerKeyLockedHint")
-                          : t("zcode.providerKeyHint")}
-                      </p>
-                    )}
-                </div>
-              ) : undefined
-            }
-          />
+                    ) &&
+                      !isProviderKeyLocked && (
+                        <p className="text-xs text-destructive">
+                          {t("zcode.providerKeyDuplicate")}
+                        </p>
+                      )}
+                    {zcodeForm.zcodeProviderKey.trim() !== "" &&
+                      !/^[a-zA-Z0-9:_-]+$/.test(zcodeForm.zcodeProviderKey) && (
+                        <p className="text-xs text-destructive">
+                          {t("zcode.providerKeyInvalid")}
+                        </p>
+                      )}
+                    {!(
+                      additiveExistingProviderKeys.includes(
+                        zcodeForm.zcodeProviderKey,
+                      ) && !isProviderKeyLocked
+                    ) &&
+                      (zcodeForm.zcodeProviderKey.trim() === "" ||
+                        /^[a-zA-Z0-9:_-]+$/.test(
+                          zcodeForm.zcodeProviderKey,
+                        )) && (
+                        <p className="text-xs text-fg-2">
+                          {isProviderKeyLocked
+                            ? t("zcode.providerKeyLockedHint")
+                            : t("zcode.providerKeyHint")}
+                        </p>
+                      )}
+                  </div>
+                ) : undefined
+              }
+            />
+          )}
 
           {appId === "claude" && (
             <ClaudeFormFields
@@ -3200,6 +3223,7 @@ function ProviderFormFull({
               }
               shouldShowSpeedTest={shouldShowSpeedTest}
               lockBaseUrl={isCodexUrlsLocked}
+              hideConnectionFields={shouldHideCodexIdentityAndCredentials}
               codexBaseUrl={codexBaseUrl}
               onBaseUrlChange={handleCodexBaseUrlChange}
               isFullUrl={localIsFullUrl}
@@ -3442,6 +3466,7 @@ function ProviderFormFull({
                 authError={codexAuthError}
                 configError={codexConfigError || codexLockedUrlError}
                 lockBaseUrl={isCodexUrlsLocked}
+                hideAuthSection={shouldHideCodexIdentityAndCredentials}
                 inactiveFields={inactiveFields}
               />
               {settingsConfigErrorField}

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Crown,
   ExternalLink,
   KeyRound,
@@ -27,11 +28,13 @@ import {
 } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { settingsApi } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
 import {
   DESKTOP_APP_NOT_INSTALLED_PREFIX,
   OIOI_ORIGIN_PRESETS,
   oioiAccountApi,
+  type OiOiAccountSummary,
   type OiOiBalanceSummary,
   type OiOiBootstrapView,
   type OiOiPortalTicketCategory,
@@ -65,6 +68,26 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 const OIOI_HOME_URL = "https://oioibot.com";
+
+export const QUOTA_AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+function mergeAccountSummary(
+  prev: OiOiAccountSummary,
+  next: OiOiAccountSummary,
+): OiOiAccountSummary {
+  return {
+    ...prev,
+    ...next,
+    id: next.id > 0 ? next.id : prev.id,
+    oioiUserId: next.oioiUserId > 0 ? next.oioiUserId : prev.oioiUserId,
+    newapiUserId: next.newapiUserId > 0 ? next.newapiUserId : prev.newapiUserId,
+    newapiUsername: next.newapiUsername || prev.newapiUsername,
+    currentGroup: next.currentGroup || prev.currentGroup,
+    activeTokenId:
+      next.activeTokenId > 0 ? next.activeTokenId : prev.activeTokenId,
+    status: next.status || prev.status,
+  };
+}
 
 const ACTION_PILL_CLASS =
   "inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-3.5 py-2 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] disabled:pointer-events-none disabled:opacity-50 dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]";
@@ -101,6 +124,24 @@ export function OiOiAccountPanel({
   const [envCheckOpen, setEnvCheckOpen] = useState(false);
   const [launchingApp, setLaunchingApp] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [copiedUserId, setCopiedUserId] = useState(false);
+
+  const copyTimerRef = useRef<number | null>(null);
+  const syncingRef = useRef(false);
+  const refreshingStatusRef = useRef(false);
+  const hasBootstrapRef = useRef(false);
+  const lastStatusRefreshAtRef = useRef(0);
+
+  syncingRef.current = syncing;
+  hasBootstrapRef.current = Boolean(bootstrap);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const effectiveCurrentModel =
     managedCurrentModel?.trim() || bootstrap?.currentModel || "";
@@ -123,10 +164,12 @@ export function OiOiAccountPanel({
 
   const loadBootstrap = useCallback(
     async (silent = false) => {
+      syncingRef.current = true;
       setSyncing(true);
       setSyncError(null);
       try {
         const data = await oioiAccountApi.bootstrap();
+        lastStatusRefreshAtRef.current = Date.now();
         setBootstrap(data);
         setSession({
           authenticated: true,
@@ -155,6 +198,7 @@ export function OiOiAccountPanel({
           onUnreadPortalCountChange?.(0);
         }
       } finally {
+        syncingRef.current = false;
         setSyncing(false);
       }
     },
@@ -197,6 +241,7 @@ export function OiOiAccountPanel({
       const data = await oioiAccountApi.login(
         import.meta.env.DEV ? originInput : undefined,
       );
+      lastStatusRefreshAtRef.current = Date.now();
       setBootstrap(data);
       setSession({
         authenticated: true,
@@ -234,37 +279,80 @@ export function OiOiAccountPanel({
     }
   }, [handleLogin, loggingIn, loginRequestNonce, session?.authenticated]);
 
-  const handleRefreshStatus = async () => {
-    if (refreshingStatus || syncing || !bootstrap) return;
-    setRefreshingStatus(true);
-    setSyncError(null);
-    try {
-      const next = await oioiAccountApi.status();
-      setBootstrap((prev) =>
-        prev
-          ? {
-              ...prev,
-              account: next.account,
-              balance: next.balance,
-              subscription: next.subscription ?? prev.subscription,
-              groups: next.groups,
-              unreadPortalCount:
-                next.unreadPortalCount ?? prev.unreadPortalCount,
-            }
-          : prev,
-      );
-      if (typeof next.unreadPortalCount === "number") {
-        onUnreadPortalCountChange?.(next.unreadPortalCount);
+  const refreshStatus = useCallback(
+    async (silent = false) => {
+      if (
+        refreshingStatusRef.current ||
+        syncingRef.current ||
+        !hasBootstrapRef.current
+      ) {
+        return;
       }
-      toast.success(t("oioiAccount.statusRefreshed"));
-    } catch (err) {
-      const msg = errorMessage(err, t("oioiAccount.statusRefreshFailed"));
-      setSyncError(msg);
-      toast.error(msg);
-    } finally {
-      setRefreshingStatus(false);
-    }
-  };
+      refreshingStatusRef.current = true;
+      setRefreshingStatus(true);
+      if (!silent) {
+        setSyncError(null);
+      }
+      try {
+        const next = await oioiAccountApi.status();
+        lastStatusRefreshAtRef.current = Date.now();
+        setBootstrap((prev) =>
+          prev
+            ? {
+                ...prev,
+                account: mergeAccountSummary(prev.account, next.account),
+                balance: next.balance,
+                subscription: next.subscription ?? prev.subscription,
+                groups: next.groups,
+                unreadPortalCount:
+                  next.unreadPortalCount ?? prev.unreadPortalCount,
+              }
+            : prev,
+        );
+        if (typeof next.unreadPortalCount === "number") {
+          onUnreadPortalCountChange?.(next.unreadPortalCount);
+        }
+        if (!silent) {
+          toast.success(t("oioiAccount.statusRefreshed"));
+        }
+      } catch (err) {
+        if (!silent) {
+          const msg = errorMessage(err, t("oioiAccount.statusRefreshFailed"));
+          setSyncError(msg);
+          toast.error(msg);
+        }
+      } finally {
+        refreshingStatusRef.current = false;
+        setRefreshingStatus(false);
+      }
+    },
+    [onUnreadPortalCountChange, t],
+  );
+
+  const isAuthenticated = Boolean(session?.authenticated);
+  const hasBootstrap = Boolean(bootstrap);
+
+  useEffect(() => {
+    if (!isAuthenticated || !hasBootstrap) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      void refreshStatus(true);
+    }, QUOTA_AUTO_REFRESH_INTERVAL_MS);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      if (
+        Date.now() - lastStatusRefreshAtRef.current >=
+        QUOTA_AUTO_REFRESH_INTERVAL_MS
+      ) {
+        void refreshStatus(true);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [hasBootstrap, isAuthenticated, refreshStatus]);
 
   const handleSwitchGroup = async (groupId: string) => {
     if (!bootstrap || groupId === bootstrap.account.currentGroup) return;
@@ -352,11 +440,12 @@ export function OiOiAccountPanel({
       void oioiAccountApi
         .status()
         .then((next) => {
+          lastStatusRefreshAtRef.current = Date.now();
           setBootstrap((prev) =>
             prev
               ? {
                   ...prev,
-                  account: next.account,
+                  account: mergeAccountSummary(prev.account, next.account),
                   balance: next.balance,
                   subscription: next.subscription ?? prev.subscription,
                   groups: next.groups,
@@ -575,6 +664,29 @@ export function OiOiAccountPanel({
     .filter(Boolean)
     .join(" · ");
 
+  const newapiUserId = bootstrap?.account.newapiUserId ?? 0;
+  const newapiUsername = bootstrap?.account.newapiUsername?.trim() || "";
+
+  const handleCopyUserId = async () => {
+    const userIdCopyValue =
+      newapiUserId > 0 ? String(newapiUserId) : newapiUsername;
+    if (!userIdCopyValue) return;
+    try {
+      await copyText(userIdCopyValue);
+      setCopiedUserId(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedUserId(false);
+        copyTimerRef.current = null;
+      }, 2000);
+      toast.success(t("oioiAccount.userIdCopied", { value: userIdCopyValue }));
+    } catch {
+      toast.error(t("oioiAccount.copyUserIdFailed"));
+    }
+  };
+
   return (
     <section className="space-y-6 rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-[0_6px_24px_-12px_rgba(0,0,0,0.06)] dark:border-white/[0.1] dark:bg-[#161616] sm:p-6">
       {/* Top Row: Account Identity & Quick Actions */}
@@ -583,16 +695,43 @@ export function OiOiAccountPanel({
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#0d0d0d] text-base font-semibold text-white dark:bg-white dark:text-[#0d0d0d]">
             {initialChar}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <span className="truncate text-base font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
-              {displayName}
-            </span>
-            <HoverTip content={readyTip || t("oioiAccount.codexReady")}>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                <Check className="h-3.5 w-3.5" strokeWidth={2.2} />
-                <span>{t("oioiAccount.codexReady")}</span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <span className="truncate text-base font-semibold tracking-tight text-[#0d0d0d] dark:text-white">
+                {displayName}
               </span>
-            </HoverTip>
+              <HoverTip content={readyTip || t("oioiAccount.codexReady")}>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  <Check className="h-3.5 w-3.5" strokeWidth={2.2} />
+                  <span>{t("oioiAccount.codexReady")}</span>
+                </span>
+              </HoverTip>
+            </div>
+            {newapiUserId > 0 || newapiUsername ? (
+              <div className="flex min-w-0 items-center">
+                <HoverTip content={t("oioiAccount.copyUserIdTip")}>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUserId()}
+                    className="group inline-flex max-w-full items-center gap-1.5 rounded-md font-mono text-xs text-[#6e6e6e] transition-colors hover:text-[#0d0d0d] dark:text-[#999] dark:hover:text-white"
+                  >
+                    <span className="truncate">
+                      {newapiUserId > 0
+                        ? t("oioiAccount.userIdLabel", { id: newapiUserId })
+                        : newapiUsername}
+                      {newapiUserId > 0 && newapiUsername
+                        ? ` · ${newapiUsername}`
+                        : ""}
+                    </span>
+                    {copiedUserId ? (
+                      <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
+                    )}
+                  </button>
+                </HoverTip>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -707,6 +846,7 @@ export function OiOiAccountPanel({
                 `${t("oioiAccount.nextResetPrefix")}${resetDateText}`,
               );
             }
+            tipParts.push(t("oioiAccount.autoRefreshQuotaHint"));
             tipParts.push(t("oioiAccount.refreshStatusTip"));
 
             return (
@@ -739,27 +879,32 @@ export function OiOiAccountPanel({
                       </Badge>
                     ) : null}
                   </span>
-                  <HoverTip content={tipParts.join(" · ")}>
-                    <button
-                      type="button"
-                      onClick={() => void handleRefreshStatus()}
-                      disabled={refreshingStatus || syncing}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[11px] transition-colors hover:bg-black/[0.05] hover:text-[#0d0d0d] disabled:opacity-50 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                    >
-                      {refreshingStatus && (
-                        <RefreshCw className="h-2.5 w-2.5 animate-spin" />
-                      )}
-                      <span>
-                        {hasSub
-                          ? formatRemainingDays(
-                              sub?.primaryEndTime,
-                              undefined,
-                              uiLang,
-                            )
-                          : t("oioiAccount.refreshStatusTip")}
-                      </span>
-                    </button>
-                  </HoverTip>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="hidden text-[11px] text-[#8a8a8a] dark:text-[#888] sm:inline">
+                      {t("oioiAccount.autoRefreshQuotaHint")}
+                    </span>
+                    <HoverTip content={tipParts.join(" · ")}>
+                      <button
+                        type="button"
+                        onClick={() => void refreshStatus(false)}
+                        disabled={refreshingStatus || syncing}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[11px] transition-colors hover:bg-black/[0.05] hover:text-[#0d0d0d] disabled:opacity-50 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                      >
+                        {refreshingStatus && (
+                          <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                        )}
+                        <span>
+                          {hasSub
+                            ? formatRemainingDays(
+                                sub?.primaryEndTime,
+                                undefined,
+                                uiLang,
+                              )
+                            : t("oioiAccount.refreshStatusTip")}
+                        </span>
+                      </button>
+                    </HoverTip>
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
@@ -847,9 +992,9 @@ export function OiOiAccountPanel({
           })()}
 
           {/* Card 2: Route Group & Default Codex Model */}
-          <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div className="min-w-0 space-y-2">
+          <div className="flex flex-col rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+            <div className="grid flex-1 grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="flex h-full min-w-0 flex-col justify-between gap-2">
                 <span
                   title={t("oioiAccount.routeGroupLabel")}
                   className="block truncate text-xs text-[#6e6e6e] dark:text-[#999]"
@@ -881,7 +1026,7 @@ export function OiOiAccountPanel({
                 </Select>
               </div>
 
-              <div className="min-w-0 space-y-2">
+              <div className="flex h-full min-w-0 flex-col justify-between gap-2">
                 <span
                   title={t("oioiAccount.defaultModelLabel")}
                   className="block truncate text-xs text-[#6e6e6e] dark:text-[#999]"
@@ -916,9 +1061,17 @@ export function OiOiAccountPanel({
 
           {/* Card 3: Environment Check & Launch Client */}
           <div className="flex flex-col justify-between gap-3 rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-4 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <span className="truncate text-xs text-[#6e6e6e] dark:text-[#999]">
-              {t("oioiAccount.launchCodexClientTip")}
-            </span>
+            <div className="min-w-0 space-y-1">
+              <span className="block truncate text-xs text-[#6e6e6e] dark:text-[#999]">
+                {t("oioiAccount.launchCodexClientTip")}
+              </span>
+              <p
+                title={t("oioiAccount.launchCodexClientDesc")}
+                className="truncate text-[11px] text-[#8a8a8a] dark:text-[#888]"
+              >
+                {t("oioiAccount.launchCodexClientDesc")}
+              </p>
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"

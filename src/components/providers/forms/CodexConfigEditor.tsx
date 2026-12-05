@@ -14,6 +14,8 @@ interface CodexConfigEditorProps {
 
   lockBaseUrl?: boolean;
 
+  hideAuthSection?: boolean;
+
   isProxyTakeover?: boolean;
 
   onAuthChange: (value: string) => void;
@@ -36,6 +38,7 @@ const CodexConfigEditor: React.FC<CodexConfigEditorProps> = ({
   providerName,
   showRemoteCompaction,
   lockBaseUrl = false,
+  hideAuthSection = false,
   isProxyTakeover = false,
   onAuthChange,
   onConfigChange,
@@ -57,13 +60,15 @@ const CodexConfigEditor: React.FC<CodexConfigEditorProps> = ({
       )}
 
       {/* Auth JSON Section */}
-      <CodexAuthSection
-        value={authValue}
-        onChange={onAuthChange}
-        onBlur={onAuthBlur}
-        error={authError}
-        isProxyTakeover={isProxyTakeover}
-      />
+      {!hideAuthSection && (
+        <CodexAuthSection
+          value={authValue}
+          onChange={onAuthChange}
+          onBlur={onAuthBlur}
+          error={authError}
+          isProxyTakeover={isProxyTakeover}
+        />
+      )}
 
       {/* Config TOML Section */}
       <CodexConfigSection

@@ -1,0 +1,25 @@
+{
+  "version": "0.4.7",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "精简算力模式设置页，隐藏名称、API Key 与 auth.json 等锁定项",
+      "en": "Simplified fixed Codex mode settings by hiding locked name, API key, URL, and auth.json fields"
+    },
+    {
+      "type": "new",
+      "zh": "账号区用户名下方展示对应用户 ID 与托管账号，支持点击一键复制",
+      "en": "Displayed managed user ID and account name beneath the username with one-click copy"
+    },
+    {
+      "type": "new",
+      "zh": "订阅与 Key 额度支持每 5 分钟自动静默刷新，切回窗口超时自动补刷",
+      "en": "Added silent 5-minute auto-refresh for subscription quota with automatic refresh on return"
+    },
+    {
+      "type": "improve",
+      "zh": "优化账号卡片排版：分组/模型下拉底部对齐，启动区补充快捷配置说明",
+      "en": "Polished account cards with bottom-aligned route/model selectors and launch subtitle"
+    }
+  ]
+}

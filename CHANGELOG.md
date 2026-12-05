@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.7] - 2026-12-05
+
+Displayed the New API user ID in the account header with one-click copy, added 5-minute silent quota auto-refresh, aligned the account panel cards, and streamlined fixed Codex mode Settings.
+
+### Added
+
+- **New API User ID & One-Click Copy**: Displayed the managed `newapiUserId` (with `newapiUsername` when present) directly below the display name in [OiOiAccountPanel](src/components/oioi/OiOiAccountPanel.tsx) with one-click copy feedback, and introduced `mergeAccountSummary` so status refreshes that omit `newapiUserId` preserve the initial ID.
+- **5-Minute Quota Auto-Refresh**: Added `QUOTA_AUTO_REFRESH_INTERVAL_MS` silent polling every 5 minutes (skipping hidden pages and refreshing on return when overdue) with an `Auto-refresh 5m` hint in the subscription card header.
+
+### Changed
+
+- **Simplified Fixed Codex Mode Settings**: Hid locked identity and credential fields (name, icon, notes, `websiteUrl`, API Key, API Request URL, and plaintext `auth.json` editor) for fixed `oioi-managed` and `codex-official` modes in [EditProviderDialog](src/components/providers/EditProviderDialog.tsx), [ProviderForm](src/components/providers/forms/ProviderForm.tsx), [CodexFormFields](src/components/providers/forms/CodexFormFields.tsx), and [CodexConfigEditor](src/components/providers/forms/CodexConfigEditor.tsx) while preserving original field values and model catalog / context / `config.toml` editing.
+- **Account Panel Card Layout**: Bottom-aligned the Route Group and Default Model selectors in Card 2 to match the Card 3 action buttons, and added the quick setup subtitle below the launch title in Card 3.
+
 ## [0.4.6] - 2026-12-05
 
 Fixed in-app update button state across tab switches, restored locked-URL Settings for both fixed Codex modes, and replaced the account panel terminal shortcut with a Visit Home button.

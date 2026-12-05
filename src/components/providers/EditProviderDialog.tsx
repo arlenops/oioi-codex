@@ -333,14 +333,20 @@ export function EditProviderDialog({
       const updatedProvider: Provider = {
         ...provider,
         id: nextProviderId,
-        name: values.name.trim(),
-        notes: values.notes?.trim() || undefined,
+        name: isLockedFixedCodexMode ? provider.name : values.name.trim(),
+        notes: isLockedFixedCodexMode
+          ? provider.notes
+          : values.notes?.trim() || undefined,
         websiteUrl: isLockedFixedCodexMode
           ? provider.websiteUrl
           : values.websiteUrl?.trim() || undefined,
         settingsConfig: parsedConfig,
-        icon: values.icon?.trim() || undefined,
-        iconColor: values.iconColor?.trim() || undefined,
+        icon: isLockedFixedCodexMode
+          ? provider.icon
+          : values.icon?.trim() || undefined,
+        iconColor: isLockedFixedCodexMode
+          ? provider.iconColor
+          : values.iconColor?.trim() || undefined,
         ...(values.presetCategory ? { category: values.presetCategory } : {}),
         // 保留或更新 meta 字段
         ...(values.meta ? { meta: values.meta } : {}),
@@ -464,6 +470,7 @@ export function EditProviderDialog({
           inactiveFields={editorView?.inactive}
           modeView={modeView}
           lockUrls={isLockedFixedCodexMode}
+          hideIdentityAndCredentials={isLockedFixedCodexMode}
           onStackLayoutChange={setStackLayout}
         />
       )}

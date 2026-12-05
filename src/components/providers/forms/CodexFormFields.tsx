@@ -198,6 +198,7 @@ interface CodexFormFieldsProps {
   // Base URL
   shouldShowSpeedTest: boolean;
   lockBaseUrl?: boolean;
+  hideConnectionFields?: boolean;
   codexBaseUrl: string;
   onBaseUrlChange: (url: string) => void;
   isFullUrl: boolean;
@@ -682,6 +683,7 @@ export function CodexFormFields({
   codexOauthRequireExplicitSelection,
   shouldShowSpeedTest,
   lockBaseUrl = false,
+  hideConnectionFields = false,
   codexBaseUrl,
   onBaseUrlChange,
   isFullUrl,
@@ -2029,51 +2031,59 @@ export function CodexFormFields({
 
   const apiKeySection = (
     <>
-      {/* Codex API Key 输入框（托管 OAuth 预设无需 Key） */}
-      {!isCopilotPreset && !isCodexOauthPreset && !isXaiOauthPreset && (
-        <ApiKeySection
-          id="codexApiKey"
-          label="API Key"
-          value={codexApiKey}
-          onChange={onApiKeyChange}
-          category={category}
-          required
-          shouldShowLink={shouldShowApiKeyLink}
-          websiteUrl={websiteUrl}
-          linkLabel={apiKeyLinkLabel}
-          hint={apiKeyHint}
-          isPartner={isPartner}
-          partnerPromotionKey={partnerPromotionKey}
-          placeholder={{
-            official: t("providerForm.codexOfficialNoApiKey", {
-              defaultValue: "官方供应商无需 API Key",
-            }),
-            thirdParty: t("providerForm.codexApiKeyAutoFill", {
-              defaultValue: "输入 API Key，将自动填充到配置",
-            }),
-          }}
-        />
-      )}
+      {/* Codex API Key 输入框（托管 OAuth 预设无需 Key；固定模式设置页隐藏） */}
+      {!hideConnectionFields &&
+        !isCopilotPreset &&
+        !isCodexOauthPreset &&
+        !isXaiOauthPreset && (
+          <ApiKeySection
+            id="codexApiKey"
+            label="API Key"
+            value={codexApiKey}
+            onChange={onApiKeyChange}
+            category={category}
+            required
+            shouldShowLink={shouldShowApiKeyLink}
+            websiteUrl={websiteUrl}
+            linkLabel={apiKeyLinkLabel}
+            hint={apiKeyHint}
+            isPartner={isPartner}
+            partnerPromotionKey={partnerPromotionKey}
+            placeholder={{
+              official: t("providerForm.codexOfficialNoApiKey", {
+                defaultValue: "官方供应商无需 API Key",
+              }),
+              thirdParty: t("providerForm.codexApiKeyAutoFill", {
+                defaultValue: "输入 API Key，将自动填充到配置",
+              }),
+            }}
+          />
+        )}
     </>
   );
 
   const endpointSection = (
     <>
-      {/* Codex Base URL 输入框（托管 OAuth 端点由 adapter 硬定向，不展示） */}
-      {shouldShowSpeedTest && !isCopilotPreset && !isXaiOauthPreset && (
-        <EndpointField
-          id="codexBaseUrl"
-          label={t("codexConfig.apiUrlLabel")}
-          value={codexBaseUrl}
-          onChange={onBaseUrlChange}
-          placeholder={t("providerForm.codexApiEndpointPlaceholder")}
-          help={t("providerForm.codexApiHint")}
-          disabled={lockBaseUrl}
-          showManageButton={!lockBaseUrl}
-          hint={lockBaseUrl ? t("providerForm.endpointLockedHint") : undefined}
-          onManageClick={() => onEndpointModalToggle(true)}
-        />
-      )}
+      {/* Codex Base URL 输入框（托管 OAuth 端点由 adapter 硬定向，不展示；固定模式设置页隐藏） */}
+      {!hideConnectionFields &&
+        shouldShowSpeedTest &&
+        !isCopilotPreset &&
+        !isXaiOauthPreset && (
+          <EndpointField
+            id="codexBaseUrl"
+            label={t("codexConfig.apiUrlLabel")}
+            value={codexBaseUrl}
+            onChange={onBaseUrlChange}
+            placeholder={t("providerForm.codexApiEndpointPlaceholder")}
+            help={t("providerForm.codexApiHint")}
+            disabled={lockBaseUrl}
+            showManageButton={!lockBaseUrl}
+            hint={
+              lockBaseUrl ? t("providerForm.endpointLockedHint") : undefined
+            }
+            onManageClick={() => onEndpointModalToggle(true)}
+          />
+        )}
     </>
   );
 
