@@ -5,6 +5,7 @@ import {
   formatShortQuotaUsd,
   formatSubscriptionDuration,
   formatUnixDate,
+  formatWeeklyResetCountdown,
   resolvePlanQuotaDisplay,
   resolveSubscriptionQuota,
   sortActiveSubscriptions,
@@ -299,5 +300,74 @@ describe("subscriptionFormat", () => {
       weeklyQuotaUsd: 0,
       displayTotalUsd: 7,
     });
+  });
+
+  it("formats 7-day weekly reset countdown in zh and en and handles boundary cases", () => {
+    const baseNow = 1800000000;
+    const multiDayReset = baseNow + 2 * 86400 + 3 * 3600 + 15 * 60;
+    expect(formatWeeklyResetCountdown(multiDayReset, baseNow, "zh")).toBe(
+      "2天03时15分钟后重置周限额",
+    );
+    expect(formatWeeklyResetCountdown(multiDayReset, baseNow, "en")).toBe(
+      "Resets weekly limit in 2d 03h 15m",
+    );
+
+    const underDayReset = baseNow + 5 * 3600 + 42 * 60;
+    expect(formatWeeklyResetCountdown(underDayReset, baseNow, "zh")).toBe(
+      "0天05时42分钟后重置周限额",
+    );
+
+    // 不足 1 分钟向上取整到 1 分钟
+    expect(formatWeeklyResetCountdown(baseNow + 25, baseNow, "zh")).toBe(
+      "0天00时01分钟后重置周限额",
+    );
+
+    // 整 7 天周期边界
+    expect(formatWeeklyResetCountdown(baseNow + 7 * 86400, baseNow, "zh")).toBe(
+      "7天00时00分钟后重置周限额",
+    );
+
+    // 已到重置时间
+    expect(formatWeeklyResetCountdown(baseNow, baseNow, "zh")).toBe(
+      "即将重置周限额",
+    );
+    expect(formatWeeklyResetCountdown(baseNow - 30, baseNow, "en")).toBe(
+      "Weekly limit resetting soon",
+    );
+
+    // 无效时间戳返回空串
+    expect(formatWeeklyResetCountdown(0, baseNow, "zh")).toBe("");
+    expect(formatWeeklyResetCountdown(undefined, baseNow, "en")).toBe("");
+  });
+
+  it("infers next 7-day reset timestamp from lastResetTime or startTime when nextResetTime is missing", () => {
+    const start = 1800000000;
+    const weekSecs = 7 * 86400;
+    const plan = makePlan();
+
+    const fromLastReset = resolveSubscriptionQuota(
+      makeSubItem({
+        startTime: start,
+        lastResetTime: start + weekSecs,
+        nextResetTime: 0,
+        endTime: start + 12 * weekSecs,
+      }),
+      plan,
+      start + weekSecs + 2 * 86400,
+    );
+    expect(fromLastReset.hasWeeklyLimit).toBe(true);
+    expect(fromLastReset.nextResetTime).toBe(start + 2 * weekSecs);
+
+    const fromStartTime = resolveSubscriptionQuota(
+      makeSubItem({
+        startTime: start,
+        lastResetTime: 0,
+        nextResetTime: 0,
+        endTime: start + 12 * weekSecs,
+      }),
+      plan,
+      start + 3 * 86400,
+    );
+    expect(fromStartTime.nextResetTime).toBe(start + weekSecs);
   });
 });

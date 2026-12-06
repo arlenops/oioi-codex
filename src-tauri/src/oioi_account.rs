@@ -613,22 +613,6 @@ pub struct OiOiConnectivityCheckView {
     pub subscription_summary: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OiOiRotateKeyResponse {
-    api_key: String,
-    token_id: i64,
-    group: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OiOiRotateKeyView {
-    pub masked_api_key: String,
-    pub token_id: i64,
-    pub group: String,
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OiOiBootstrapView {
@@ -1826,52 +1810,6 @@ pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Resu
     })
     .await
     .map_err(|e| format!("更新模型配置任务失败: {e}"))?
-}
-
-pub async fn rotate_key(app: &AppHandle, state: &AppState) -> Result<OiOiRotateKeyView, String> {
-    let (client, session) = get_authed_session().await?;
-    let url = format!("{}/api/codex/key/rotate", session.origin);
-    let resp = client
-        .post(&url)
-        .bearer_auth(&session.access_token)
-        .json(&json!({}))
-        .send()
-        .await
-        .map_err(|e| format!("重置 API 密钥失败: {e}"))?;
-    let rotated: OiOiRotateKeyResponse = parse_oioi_response(resp).await?;
-
-    let app_handle = app.clone();
-    let app_state = state.clone();
-    let new_key = rotated.api_key.clone();
-    tokio::task::spawn_blocking(move || {
-        if let Some(existing) = app_state
-            .db
-            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
-            .map_err(|e| e.to_string())?
-        {
-            let (base_url, site_url) = extract_provider_endpoints(&existing);
-            sync_provider_blocking(
-                &app_state,
-                &app_handle,
-                SyncProviderParams {
-                    base_url: &base_url,
-                    site_url: &site_url,
-                    api_key: &new_key,
-                    forced_model: None,
-                    fallback_model: "gpt-6-sol",
-                },
-            )?;
-        }
-        Ok::<(), String>(())
-    })
-    .await
-    .map_err(|e| format!("更新本地 API 密钥任务失败: {e}"))??;
-
-    Ok(OiOiRotateKeyView {
-        masked_api_key: mask_api_key(&rotated.api_key),
-        token_id: rotated.token_id,
-        group: rotated.group,
-    })
 }
 
 pub async fn logout() -> Result<(), String> {

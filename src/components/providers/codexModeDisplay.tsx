@@ -90,7 +90,7 @@ export function CodexModeIcon({ kind }: { kind: "mirror" | "official" }) {
         src={oioiLogo}
         alt=""
         aria-hidden="true"
-        className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-black/[0.06] dark:ring-white/10"
+        className="h-12 w-12 shrink-0 rounded-[14px] object-cover shadow-sm ring-1 ring-inset ring-black/5 dark:ring-white/10"
       />
     );
   }
@@ -98,10 +98,10 @@ export function CodexModeIcon({ kind }: { kind: "mirror" | "official" }) {
   return (
     <div
       aria-hidden="true"
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border border-emerald-200/70 bg-emerald-50/90 text-emerald-600 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400"
     >
       <svg
-        className="h-5 w-5"
+        className="h-6 w-6"
         viewBox="0 0 24 24"
         fill="currentColor"
         fillRule="evenodd"

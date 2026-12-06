@@ -688,7 +688,7 @@ export function SwitchModePanel({
       >
         <div
           className={cn(
-            oioiVisual && "mx-auto w-full max-w-[1160px] space-y-6",
+            oioiVisual && "mx-auto w-full max-w-[1160px] space-y-7",
           )}
         >
           {notices.length > 0 && (

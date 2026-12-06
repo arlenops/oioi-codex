@@ -116,48 +116,8 @@ export function ProviderCardActions({
     showDeleteItem;
   const hasMenuItems = menuItems.length > 0 || hasSecondaryItems;
 
-  return (
-    <div className="flex shrink-0 items-center gap-2">
-      {/* 主操作位定宽：图标按钮和「● 使用中」这类状态文字宽度不同，不定宽的话
-          切换后左边的用量会被推开、跟其他卡片对不齐。按最长的常见状态留宽，靠右对齐 */}
-      <div
-        className={cn(
-          "flex items-center justify-end gap-1",
-          !oioiVisual && "min-w-20",
-        )}
-      >
-        {status &&
-          (oioiVisual ? (
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0d0d0d] px-3 py-1 text-xs font-medium text-white dark:bg-white dark:text-[#0d0d0d]">
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  status.dot === "direct" ? "bg-emerald-400" : DOT[status.dot],
-                )}
-              />
-              {status.dot === "direct"
-                ? t("codexMode.currentMode")
-                : status.label}
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-body font-medium text-fg-1">
-              <span
-                aria-hidden="true"
-                className={cn("h-1.5 w-1.5 rounded-full", DOT[status.dot])}
-              />
-              {status.label}
-            </span>
-          ))}
-        {buttons.map((button) => (
-          <PrimaryButton
-            key={button.key}
-            button={button}
-            oioiVisual={oioiVisual}
-          />
-        ))}
-      </div>
-
+  const rightGroup = (
+    <>
       {move && (
         <div className="flex items-center">
           <HoverTip
@@ -226,13 +186,16 @@ export function ProviderCardActions({
           <Button
             variant="outline"
             size="sm"
-            className="h-8 rounded-full border-black/[0.12] bg-white px-3.5 text-xs font-medium text-[#0d0d0d] hover:bg-black/[0.05] dark:border-white/[0.16] dark:bg-[#1e1e1e] dark:text-white dark:hover:bg-white/10"
+            className="h-8 rounded-full border-zinc-200/90 bg-white px-3.5 text-[12.5px] font-medium text-zinc-700 transition-all duration-150 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 active:scale-[0.98] dark:border-white/[0.14] dark:bg-[#1e1e1e] dark:text-zinc-200 dark:hover:bg-white/10"
             aria-label={t("providerCard.action.settings", {
               name: providerName,
             })}
             onClick={onEdit}
           >
-            <Settings className="me-1.5 h-3.5 w-3.5" strokeWidth={1.8} />
+            <Settings
+              className="me-1.5 h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400"
+              strokeWidth={1.8}
+            />
             <span>{t("common.settings")}</span>
           </Button>
         </IconAction>
@@ -311,6 +274,61 @@ export function ProviderCardActions({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+    </>
+  );
+
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-2",
+        oioiVisual && "w-full justify-between",
+      )}
+    >
+      {/* 主操作位定宽：图标按钮和「● 使用中」这类状态文字宽度不同，不定宽的话
+          切换后左边的用量会被推开、跟其他卡片对不齐。按最长的常见状态留宽，靠右对齐 */}
+      <div
+        className={cn(
+          "flex items-center justify-end gap-1",
+          !oioiVisual && "min-w-20",
+        )}
+      >
+        {status &&
+          (oioiVisual ? (
+            <span className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-zinc-950 px-3.5 text-[12.5px] font-medium text-white dark:bg-white dark:text-zinc-950">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  status.dot === "direct" ? "bg-emerald-400" : DOT[status.dot],
+                )}
+              />
+              {status.dot === "direct"
+                ? t("codexMode.currentMode")
+                : status.label}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap px-1 text-body font-medium text-fg-1">
+              <span
+                aria-hidden="true"
+                className={cn("h-1.5 w-1.5 rounded-full", DOT[status.dot])}
+              />
+              {status.label}
+            </span>
+          ))}
+        {buttons.map((button) => (
+          <PrimaryButton
+            key={button.key}
+            button={button}
+            oioiVisual={oioiVisual}
+          />
+        ))}
+      </div>
+
+      {oioiVisual ? (
+        <div className="flex shrink-0 items-center gap-1.5">{rightGroup}</div>
+      ) : (
+        rightGroup
       )}
     </div>
   );
@@ -402,11 +420,14 @@ function PrimaryButton({
         <Button
           variant="outline"
           size="sm"
-          className="h-8 rounded-full border-black/[0.12] bg-white px-3.5 text-xs font-medium text-[#0d0d0d] hover:bg-black/[0.05] dark:border-white/[0.16] dark:bg-[#1e1e1e] dark:text-white dark:hover:bg-white/10"
+          className="h-8 rounded-full border-zinc-200/90 bg-zinc-50/70 px-3.5 text-[12.5px] font-medium text-zinc-700 transition-all duration-150 hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 active:scale-[0.98] dark:border-white/[0.14] dark:bg-white/[0.06] dark:text-zinc-200 dark:hover:bg-white/[0.12]"
           aria-label={labelText}
           onClick={button.onClick}
         >
-          <ArrowLeftRight className="me-1.5 h-3.5 w-3.5" strokeWidth={1.8} />
+          <ArrowLeftRight
+            className="me-1.5 h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400"
+            strokeWidth={1.8}
+          />
           <span>{labelText}</span>
         </Button>
       </IconAction>

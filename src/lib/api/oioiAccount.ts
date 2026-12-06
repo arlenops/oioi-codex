@@ -124,12 +124,6 @@ export interface OiOiSwitchGroupView {
   models: string[];
 }
 
-export interface OiOiRotateKeyView {
-  maskedApiKey: string;
-  tokenId: number;
-  group: string;
-}
-
 export interface OiOiCodexPlan {
   id: number;
   code: string;
@@ -466,9 +460,6 @@ export const oioiAccountApi = {
 
   setModel: (model: string): Promise<string> =>
     invoke("oioi_account_set_model", { model }),
-
-  rotateKey: (): Promise<OiOiRotateKeyView> =>
-    invoke("oioi_account_rotate_key"),
 
   logout: (): Promise<boolean> => invoke("oioi_account_logout"),
 

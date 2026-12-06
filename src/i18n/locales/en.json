@@ -5666,7 +5666,6 @@
     "enterHome": "Visit Home",
     "openHomeFailed": "Failed to open homepage",
     "resync": "Resync",
-    "resetKey": "Reset Key",
     "logout": "Sign Out",
     "retrySync": "Retry sync",
     "availableQuota": "Available Quota (USD)",
@@ -5848,12 +5847,11 @@
     "defaultModelLabel": "Default Codex Model",
     "defaultModelShort": "Default Model",
     "defaultModelPlaceholder": "Select default model",
+    "runtimeConfigTitle": "Runtime Config",
+    "effectiveImmediately": "Live",
     "envCheckAction": "Env Check",
     "provisioning": "Provisioning managed account and syncing ~/.codex...",
-    "notSyncedHint": "Managed configuration has not been synced yet. Click Resync above.",
-    "resetKeyTitle": "Reset OiOi Codex API Key?",
-    "resetKeyMessage": "A new API key will be issued and written to ~/.codex/auth.json immediately, and the old key will be disabled.",
-    "resetKeyConfirm": "Confirm Reset"
+    "notSyncedHint": "Managed configuration has not been synced yet. Click Resync above."
   },
   "updatePage": {
     "title": "Client Updates",

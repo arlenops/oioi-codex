@@ -133,7 +133,7 @@ export function CardChipBadge({
       title={chip.title}
       className={cn(
         oioiVisual
-          ? "inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-black/[0.06] px-2 py-0.5 text-[10px] font-medium text-[#5d5d5d] dark:bg-white/10 dark:text-[#cccccc]"
+          ? "inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 dark:bg-white/10 dark:text-zinc-300"
           : cn(
               "inline-flex h-[18px] shrink-0 items-center whitespace-nowrap rounded-full px-1.5 text-badge",
               CHIP_CLASS[chip.tone],
@@ -540,36 +540,349 @@ export function ProviderCard({
   );
   const oioiToneClass = presentation.tone
     ? presentation.tone === "direct"
-      ? "border-[#0d0d0d] bg-[#f4f6ff]/80 ring-1 ring-[#0d0d0d]/10 dark:border-white dark:bg-[#191d2b] dark:ring-white/15"
+      ? "border-[1.5px] border-zinc-950 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-12px_rgba(15,23,42,0.06)] dark:border-white dark:bg-[#161616] dark:shadow-none"
       : TONE_CLASS[presentation.tone]
-    : "border-black/[0.07] bg-white hover:border-black/20 dark:border-white/[0.1] dark:bg-[#161616] dark:hover:border-white/25";
+    : "border-zinc-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-zinc-300 dark:border-white/[0.1] dark:bg-[#161616] dark:shadow-none dark:hover:border-white/25";
 
   const hideQuotaForManaged =
     isOiOiCodexCard && provider.id === OIOI_MANAGED_PROVIDER_ID;
 
+  const iconNode =
+    codexModeDisplay && codexModeDisplay.kind !== "custom" ? (
+      <CodexModeIcon kind={codexModeDisplay.kind} />
+    ) : (
+      <ProviderIconBox
+        icon={resolveProviderIcon(appId, provider.icon, provider.iconColor)}
+        name={provider.name}
+        color={provider.iconColor}
+        className={cn(
+          isOiOiCodexCard
+            ? "h-12 w-12 rounded-[14px] border border-zinc-200/80 bg-zinc-100 text-zinc-950 dark:border-white/10 dark:bg-[#222222] dark:text-white"
+            : "bg-transparent text-fg-1",
+          presentation.dim && "opacity-60",
+        )}
+        fallbackClassName={
+          isOiOiCodexCard
+            ? "bg-transparent text-zinc-950 dark:text-white"
+            : "bg-transparent text-fg-2"
+        }
+      />
+    );
+
+  const subtitleNode =
+    isOiOiCodexCard && manualNote ? (
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+        {manualNote}
+      </p>
+    ) : isOiOiCodexCard && codexModeDisplay?.defaultDescription ? (
+      <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+        {codexModeDisplay.defaultDescription}
+      </p>
+    ) : isCodebuddyOfficial ? (
+      <CodebuddyOfficialAccountLine
+        provider={provider}
+        accountId={codebuddyAccountId}
+        manualNote={manualNote}
+        onEdit={onEdit}
+      />
+    ) : appId === "workbuddy" && isWorkBuddyOfficial(provider) ? (
+      <WorkBuddyOfficialAccountLine provider={provider} onEdit={onEdit} />
+    ) : codexOfficialIdentity === "native_login" ? (
+      <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
+        <span className="min-w-0 truncate" title={manualNote}>
+          {manualNote ??
+            t("codex.followCodexLoginDescription", {
+              defaultValue: "账号会随 Codex CLI 当前登录变化",
+            })}
+        </span>
+        {planSuffix()}
+      </div>
+    ) : isCodexOauth ? (
+      <CodexOauthAccountLine
+        provider={provider}
+        accountId={managedCodexAccountId}
+        manualNote={manualNote}
+        planSuffix={planSuffix()}
+        onEdit={onEdit}
+      />
+    ) : grokBoundAccountId ? (
+      <GrokBoundAccountLine
+        accountId={grokBoundAccountId}
+        providerName={provider.name}
+        note={manualNote}
+        plan={subtitlePlan}
+      />
+    ) : claudeBoundAccountId ? (
+      <ClaudeBoundAccountLine
+        accountId={claudeBoundAccountId}
+        providerName={provider.name}
+        note={manualNote}
+        showPlan={usageEnabled}
+      />
+    ) : canShowAgyAccount ? (
+      <AgyOfficialSubtitle
+        boundAccountId={agyBoundAccountId}
+        agyModel={agyModel}
+        planSuffix={planSuffix("-ms-0.5")}
+        fallback={oauthSubtitle}
+      />
+    ) : agyModel ? (
+      <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-fg-2">
+        <span className="min-w-0 truncate" title={agyModel}>
+          {agyModel}
+        </span>
+        {planSuffix("-ms-0.5")}
+      </div>
+    ) : (
+      oauthSubtitle
+    );
+
+  const quotaNode = !hideQuotaForManaged ? (
+    <>
+      {copilotCliQuotaEnabled ? (
+        <CopilotCliQuotaFooter meta={provider.meta} isCurrent={isCurrent} />
+      ) : isCopilot ? (
+        <CopilotQuotaFooter
+          meta={provider.meta}
+          inline={true}
+          isCurrent={isCurrent}
+        />
+      ) : isCodexOauth ? (
+        !isBoundCodexOfficial || usageEnabled ? (
+          <CodexOauthQuotaFooter
+            meta={provider.meta}
+            inline={true}
+            isCurrent={isCurrent}
+            autoQueryInterval={
+              isBoundCodexOfficial
+                ? (provider.meta?.usage_script?.autoQueryInterval ?? 5)
+                : undefined
+            }
+          />
+        ) : null
+      ) : isXaiOauth ? (
+        !grokBoundAccountId || usageEnabled ? (
+          <XaiOauthQuotaFooter
+            meta={provider.meta}
+            inline={true}
+            isCurrent={isCurrent}
+            autoQueryInterval={
+              grokBoundAccountId
+                ? (provider.meta?.usage_script?.autoQueryInterval ?? 5)
+                : undefined
+            }
+          />
+        ) : null
+      ) : appId === "workbuddy" && isWorkBuddyOfficial(provider) ? (
+        // 官方登录卡的额度按卡上绑定的账号查（只有 WorkBuddy 运行时当前账号能刷新）
+        <WorkBuddyQuotaFooter provider={provider} />
+      ) : isCodebuddyOfficial ? (
+        <CodebuddyOfficialQuota accountId={codebuddyAccountId} />
+      ) : appId === "kimi" && isOfficial ? (
+        // 每张 Kimi 官方卡就是授权中心里的一个账号，额度按卡上那个号查
+        <KimiAccountQuotaFooter
+          accountId={provider.id}
+          name={provider.name}
+          inline={true}
+          isCurrent={isCurrent}
+        />
+      ) : claudeBoundAccountId ? (
+        usageEnabled ? (
+          <ClaudeAccountQuotaFooter
+            accountId={claudeBoundAccountId}
+            inline={true}
+            isCurrent={isCurrent}
+            autoQueryInterval={
+              provider.meta?.usage_script?.autoQueryInterval ?? 5
+            }
+          />
+        ) : null
+      ) : isOfficial ? (
+        officialSubscriptionEnabled ? (
+          agyBoundAccountId ? (
+            <AgyAccountQuotaFooter
+              accountId={agyBoundAccountId}
+              inline={true}
+              isCurrent={isCurrent}
+              autoQueryInterval={
+                provider.meta?.usage_script?.autoQueryInterval ?? 0
+              }
+            />
+          ) : (
+            <SubscriptionQuotaFooter
+              appId={appId}
+              inline={true}
+              isCurrent={isCurrent}
+              autoQueryInterval={
+                provider.meta?.usage_script?.autoQueryInterval ?? 0
+              }
+            />
+          )
+        ) : null
+      ) : hasMultiplePlans ? (
+        <span className="text-caption text-fg-2">
+          {t("usage.multiplePlans", {
+            count: usage?.data?.length || 0,
+            defaultValue: `${usage?.data?.length || 0} 个套餐`,
+          })}
+        </span>
+      ) : (
+        <UsageFooter
+          provider={provider}
+          providerId={provider.id}
+          appId={appId}
+          usageEnabled={usageEnabled}
+          inline={true}
+        />
+      )}
+      {hasMultiplePlans && (
+        <HoverTip content={expandLabel}>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsExpanded(!isExpanded);
+            }}
+            className="shrink-0 rounded-control p-1 text-fg-3 transition-colors hover:bg-subtle hover:text-fg-1"
+            aria-label={expandLabel}
+            aria-expanded={isExpanded}
+          >
+            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+        </HoverTip>
+      )}
+    </>
+  ) : null;
+
+  const actionsNode = (
+    <ProviderCardActions
+      providerName={codexModeDisplay?.displayName ?? provider.name}
+      presentation={presentation}
+      oioiVisual={isOiOiCodexCard}
+      onEdit={() => onEdit(provider)}
+      onDelete={() => onDelete(provider)}
+      onDuplicate={
+        // CodeBuddy 的卡片 ID 就是 models.json 里的模型 id（发给上游的模型名），副本只能换一个
+        // 不存在的 id 且编辑时改不了；官方登录卡另建即可，所以 CodeBuddy 不提供复制；
+        // OiOi-Codex 只保留固定双模式，不产生副卡片
+        !isOiOiCodexCard &&
+        onDuplicate &&
+        !(appId === "kimi" && isOfficial) &&
+        appId !== "codebuddy"
+          ? () => onDuplicate(provider)
+          : undefined
+      }
+      onTest={
+        !isOiOiCodexCard && onTest && supportsConnectivityCheck(appId, provider)
+          ? () => onTest(provider)
+          : undefined
+      }
+      isTesting={isTesting}
+      onConfigureUsage={
+        isOiOiCodexCard ||
+        (isOfficial &&
+          !supportsOfficialSubscription &&
+          !isCopilotCliOfficial) ||
+        isCopilot ||
+        (isCodexOauth && !isBoundCodexOfficial) ||
+        (isXaiOauth && !grokBoundAccountId)
+          ? undefined
+          : () => onConfigureUsage(provider)
+      }
+      onOpenTerminal={
+        !isOiOiCodexCard &&
+        onOpenTerminal &&
+        terminalAvailable(provider, appId, isCurrent)
+          ? () => onOpenTerminal(provider)
+          : undefined
+      }
+      openTerminalIsolated={terminalIsIsolated(provider, appId)}
+      openTerminalDisabledReason={
+        terminalNeedsRoute(provider, appId)
+          ? t("provider.openTerminalNeedsRoute")
+          : // Copilot 自带模型卡要先写进 providers.json，终端才能用 --model 选到它
+            appId === "copilot" &&
+              !isOfficial &&
+              provider.meta?.liveConfigManaged !== true
+            ? t("copilot.terminalNeedsAdd")
+            : undefined
+      }
+    />
+  );
+
+  if (isOiOiCodexCard) {
+    return (
+      <article
+        className={cn(
+          "group relative flex h-full flex-col justify-between rounded-[18px] border transition-all duration-200",
+          oioiToneClass,
+          dragHandleProps?.isDragging && "cursor-grabbing shadow-v7-md",
+        )}
+      >
+        <div className="flex items-start gap-3.5 p-5 pb-0">
+          {iconNode}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <h3
+                  className="m-0 min-w-0 truncate text-[15px] font-semibold text-zinc-950 dark:text-white"
+                  title={codexModeDisplay?.displayName ?? provider.name}
+                >
+                  {codexModeDisplay?.displayName ?? provider.name}
+                </h3>
+                {presentation.chips.map((chip) => (
+                  <CardChipBadge key={chip.key} chip={chip} oioiVisual={true} />
+                ))}
+                {canShowAgyAccount && (
+                  <AgyInUseChip
+                    boundAccountId={agyBoundAccountId}
+                    renderChip={(chip) => (
+                      <CardChipBadge chip={chip} oioiVisual={true} />
+                    )}
+                  />
+                )}
+                {presentation.showHealth && health && (
+                  <HealthChip
+                    consecutiveFailures={health.consecutive_failures}
+                    isHealthy={health.is_healthy}
+                  />
+                )}
+              </div>
+              {presentation.tone === "direct" ? (
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-2 w-2 shrink-0 rounded-full bg-emerald-500 ring-4 ring-emerald-500/15"
+                />
+              ) : null}
+            </div>
+            {subtitleNode}
+          </div>
+        </div>
+
+        {quotaNode ? (
+          <div className="flex items-center justify-end gap-1 px-5 pt-3 text-end empty:hidden">
+            {quotaNode}
+          </div>
+        ) : null}
+
+        <div className="mx-5 mb-5 mt-5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3.5 dark:border-white/[0.08]">
+          {actionsNode}
+        </div>
+      </article>
+    );
+  }
+
   return (
     <div
       className={cn(
-        "group relative border transition-all duration-150",
-        isOiOiCodexCard
-          ? cn("rounded-2xl", oioiToneClass)
-          : cn(
-              "rounded-panel transition-[border-color,box-shadow,background-color]",
-              presentation.tone
-                ? TONE_CLASS[presentation.tone]
-                : "border-border bg-surface hover:border-border-strong hover:shadow-v7-sm",
-            ),
+        "group relative rounded-panel border transition-[border-color,box-shadow,background-color] duration-150",
+        presentation.tone
+          ? TONE_CLASS[presentation.tone]
+          : "border-border bg-surface hover:border-border-strong hover:shadow-v7-sm",
         dragHandleProps?.isDragging && "cursor-grabbing shadow-v7-md",
       )}
     >
-      <div
-        className={cn(
-          isOiOiCodexCard
-            ? "flex flex-col justify-between gap-4 p-4 sm:flex-row sm:items-center sm:px-5"
-            : "flex min-h-card items-center gap-3 py-card-y pe-3 ps-2",
-        )}
-      >
-        {isOiOiCodexCard ? null : dragHandleProps ? (
+      <div className="flex min-h-card items-center gap-3 py-card-y pe-3 ps-2">
+        {dragHandleProps ? (
           <button
             type="button"
             className={cn(
@@ -586,64 +899,28 @@ export function ProviderCard({
           <span className="w-4 shrink-0" />
         )}
 
-        <div
-          className={cn(
-            "flex min-w-0 flex-1 items-center",
-            isOiOiCodexCard ? "gap-3.5" : "gap-3",
-          )}
-        >
-          {codexModeDisplay && codexModeDisplay.kind !== "custom" ? (
-            <CodexModeIcon kind={codexModeDisplay.kind} />
-          ) : (
-            <ProviderIconBox
-              icon={resolveProviderIcon(
-                appId,
-                provider.icon,
-                provider.iconColor,
-              )}
-              name={provider.name}
-              color={provider.iconColor}
-              className={cn(
-                isOiOiCodexCard
-                  ? "h-10 w-10 rounded-xl border border-black/[0.06] bg-[#f4f4f2] text-[#0d0d0d] dark:border-white/10 dark:bg-[#222222] dark:text-white"
-                  : "bg-transparent text-fg-1",
-                presentation.dim && "opacity-60",
-              )}
-              fallbackClassName={
-                isOiOiCodexCard
-                  ? "bg-transparent text-[#0d0d0d] dark:text-white"
-                  : "bg-transparent text-fg-2"
-              }
-            />
-          )}
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {iconNode}
 
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <h3
                 className={cn(
-                  "m-0 min-w-0 truncate",
-                  isOiOiCodexCard
-                    ? "text-sm font-semibold text-[#0d0d0d] dark:text-white"
-                    : "text-strong",
-                  !isOiOiCodexCard &&
-                    (presentation.dim ? "text-fg-2" : "text-fg-1"),
+                  "m-0 min-w-0 truncate text-strong",
+                  presentation.dim ? "text-fg-2" : "text-fg-1",
                 )}
                 title={codexModeDisplay?.displayName ?? provider.name}
               >
                 {codexModeDisplay?.displayName ?? provider.name}
               </h3>
               {presentation.chips.map((chip) => (
-                <CardChipBadge
-                  key={chip.key}
-                  chip={chip}
-                  oioiVisual={isOiOiCodexCard}
-                />
+                <CardChipBadge key={chip.key} chip={chip} oioiVisual={false} />
               ))}
               {canShowAgyAccount && (
                 <AgyInUseChip
                   boundAccountId={agyBoundAccountId}
                   renderChip={(chip) => (
-                    <CardChipBadge chip={chip} oioiVisual={isOiOiCodexCard} />
+                    <CardChipBadge chip={chip} oioiVisual={false} />
                   )}
                 />
               )}
@@ -655,266 +932,20 @@ export function ProviderCard({
               )}
             </div>
 
-            {isOiOiCodexCard && manualNote ? (
-              <p className="mt-1 text-xs leading-relaxed text-[#6e6e6e] dark:text-[#999]">
-                {manualNote}
-              </p>
-            ) : isOiOiCodexCard && codexModeDisplay?.defaultDescription ? (
-              <p className="mt-1 text-xs leading-relaxed text-[#6e6e6e] dark:text-[#999]">
-                {codexModeDisplay.defaultDescription}
-              </p>
-            ) : isCodebuddyOfficial ? (
-              <CodebuddyOfficialAccountLine
-                provider={provider}
-                accountId={codebuddyAccountId}
-                manualNote={manualNote}
-                onEdit={onEdit}
-              />
-            ) : appId === "workbuddy" && isWorkBuddyOfficial(provider) ? (
-              <WorkBuddyOfficialAccountLine
-                provider={provider}
-                onEdit={onEdit}
-              />
-            ) : codexOfficialIdentity === "native_login" ? (
-              <div className="mt-0.5 flex min-w-0 items-center gap-2 text-caption text-fg-2">
-                <span className="min-w-0 truncate" title={manualNote}>
-                  {manualNote ??
-                    t("codex.followCodexLoginDescription", {
-                      defaultValue: "账号会随 Codex CLI 当前登录变化",
-                    })}
-                </span>
-                {planSuffix()}
-              </div>
-            ) : isCodexOauth ? (
-              <CodexOauthAccountLine
-                provider={provider}
-                accountId={managedCodexAccountId}
-                manualNote={manualNote}
-                planSuffix={planSuffix()}
-                onEdit={onEdit}
-              />
-            ) : grokBoundAccountId ? (
-              <GrokBoundAccountLine
-                accountId={grokBoundAccountId}
-                providerName={provider.name}
-                note={manualNote}
-                plan={subtitlePlan}
-              />
-            ) : claudeBoundAccountId ? (
-              <ClaudeBoundAccountLine
-                accountId={claudeBoundAccountId}
-                providerName={provider.name}
-                note={manualNote}
-                showPlan={usageEnabled}
-              />
-            ) : canShowAgyAccount ? (
-              <AgyOfficialSubtitle
-                boundAccountId={agyBoundAccountId}
-                agyModel={agyModel}
-                planSuffix={planSuffix("-ms-0.5")}
-                fallback={oauthSubtitle}
-              />
-            ) : agyModel ? (
-              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-fg-2">
-                <span className="min-w-0 truncate" title={agyModel}>
-                  {agyModel}
-                </span>
-                {planSuffix("-ms-0.5")}
-              </div>
-            ) : (
-              oauthSubtitle
-            )}
+            {subtitleNode}
           </div>
         </div>
 
-        <div
-          className={cn(
-            "flex shrink-0 items-center",
-            isOiOiCodexCard ? "justify-end gap-2" : "gap-3",
-          )}
-        >
+        <div className="flex shrink-0 items-center gap-3">
           {/* 额度列 136 宽，带重置倒计时时 194 宽（见 QuotaLines） */}
-          {!hideQuotaForManaged && (
+          {quotaNode ? (
             <div className="max-w-[208px] text-end">
               <div className="flex items-center justify-end gap-1">
-                {copilotCliQuotaEnabled ? (
-                  <CopilotCliQuotaFooter
-                    meta={provider.meta}
-                    isCurrent={isCurrent}
-                  />
-                ) : isCopilot ? (
-                  <CopilotQuotaFooter
-                    meta={provider.meta}
-                    inline={true}
-                    isCurrent={isCurrent}
-                  />
-                ) : isCodexOauth ? (
-                  !isBoundCodexOfficial || usageEnabled ? (
-                    <CodexOauthQuotaFooter
-                      meta={provider.meta}
-                      inline={true}
-                      isCurrent={isCurrent}
-                      autoQueryInterval={
-                        isBoundCodexOfficial
-                          ? (provider.meta?.usage_script?.autoQueryInterval ??
-                            5)
-                          : undefined
-                      }
-                    />
-                  ) : null
-                ) : isXaiOauth ? (
-                  !grokBoundAccountId || usageEnabled ? (
-                    <XaiOauthQuotaFooter
-                      meta={provider.meta}
-                      inline={true}
-                      isCurrent={isCurrent}
-                      autoQueryInterval={
-                        grokBoundAccountId
-                          ? (provider.meta?.usage_script?.autoQueryInterval ??
-                            5)
-                          : undefined
-                      }
-                    />
-                  ) : null
-                ) : appId === "workbuddy" && isWorkBuddyOfficial(provider) ? (
-                  // 官方登录卡的额度按卡上绑定的账号查（只有 WorkBuddy 运行时当前账号能刷新）
-                  <WorkBuddyQuotaFooter provider={provider} />
-                ) : isCodebuddyOfficial ? (
-                  <CodebuddyOfficialQuota accountId={codebuddyAccountId} />
-                ) : appId === "kimi" && isOfficial ? (
-                  // 每张 Kimi 官方卡就是授权中心里的一个账号，额度按卡上那个号查
-                  <KimiAccountQuotaFooter
-                    accountId={provider.id}
-                    name={provider.name}
-                    inline={true}
-                    isCurrent={isCurrent}
-                  />
-                ) : claudeBoundAccountId ? (
-                  usageEnabled ? (
-                    <ClaudeAccountQuotaFooter
-                      accountId={claudeBoundAccountId}
-                      inline={true}
-                      isCurrent={isCurrent}
-                      autoQueryInterval={
-                        provider.meta?.usage_script?.autoQueryInterval ?? 5
-                      }
-                    />
-                  ) : null
-                ) : isOfficial ? (
-                  officialSubscriptionEnabled ? (
-                    agyBoundAccountId ? (
-                      <AgyAccountQuotaFooter
-                        accountId={agyBoundAccountId}
-                        inline={true}
-                        isCurrent={isCurrent}
-                        autoQueryInterval={
-                          provider.meta?.usage_script?.autoQueryInterval ?? 0
-                        }
-                      />
-                    ) : (
-                      <SubscriptionQuotaFooter
-                        appId={appId}
-                        inline={true}
-                        isCurrent={isCurrent}
-                        autoQueryInterval={
-                          provider.meta?.usage_script?.autoQueryInterval ?? 0
-                        }
-                      />
-                    )
-                  ) : null
-                ) : hasMultiplePlans ? (
-                  <span className="text-caption text-fg-2">
-                    {t("usage.multiplePlans", {
-                      count: usage?.data?.length || 0,
-                      defaultValue: `${usage?.data?.length || 0} 个套餐`,
-                    })}
-                  </span>
-                ) : (
-                  <UsageFooter
-                    provider={provider}
-                    providerId={provider.id}
-                    appId={appId}
-                    usageEnabled={usageEnabled}
-                    inline={true}
-                  />
-                )}
-                {hasMultiplePlans && (
-                  <HoverTip content={expandLabel}>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setIsExpanded(!isExpanded);
-                      }}
-                      className="shrink-0 rounded-control p-1 text-fg-3 transition-colors hover:bg-subtle hover:text-fg-1"
-                      aria-label={expandLabel}
-                      aria-expanded={isExpanded}
-                    >
-                      {isExpanded ? (
-                        <ChevronUp size={14} />
-                      ) : (
-                        <ChevronDown size={14} />
-                      )}
-                    </button>
-                  </HoverTip>
-                )}
+                {quotaNode}
               </div>
             </div>
-          )}
-          <ProviderCardActions
-            providerName={codexModeDisplay?.displayName ?? provider.name}
-            presentation={presentation}
-            oioiVisual={isOiOiCodexCard}
-            onEdit={() => onEdit(provider)}
-            onDelete={() => onDelete(provider)}
-            onDuplicate={
-              // CodeBuddy 的卡片 ID 就是 models.json 里的模型 id（发给上游的模型名），副本只能换一个
-              // 不存在的 id 且编辑时改不了；官方登录卡另建即可，所以 CodeBuddy 不提供复制；
-              // OiOi-Codex 只保留固定双模式，不产生副卡片
-              !isOiOiCodexCard &&
-              onDuplicate &&
-              !(appId === "kimi" && isOfficial) &&
-              appId !== "codebuddy"
-                ? () => onDuplicate(provider)
-                : undefined
-            }
-            onTest={
-              !isOiOiCodexCard &&
-              onTest &&
-              supportsConnectivityCheck(appId, provider)
-                ? () => onTest(provider)
-                : undefined
-            }
-            isTesting={isTesting}
-            onConfigureUsage={
-              isOiOiCodexCard ||
-              (isOfficial &&
-                !supportsOfficialSubscription &&
-                !isCopilotCliOfficial) ||
-              isCopilot ||
-              (isCodexOauth && !isBoundCodexOfficial) ||
-              (isXaiOauth && !grokBoundAccountId)
-                ? undefined
-                : () => onConfigureUsage(provider)
-            }
-            onOpenTerminal={
-              !isOiOiCodexCard &&
-              onOpenTerminal &&
-              terminalAvailable(provider, appId, isCurrent)
-                ? () => onOpenTerminal(provider)
-                : undefined
-            }
-            openTerminalIsolated={terminalIsIsolated(provider, appId)}
-            openTerminalDisabledReason={
-              terminalNeedsRoute(provider, appId)
-                ? t("provider.openTerminalNeedsRoute")
-                : // Copilot 自带模型卡要先写进 providers.json，终端才能用 --model 选到它
-                  appId === "copilot" &&
-                    !isOfficial &&
-                    provider.meta?.liveConfigManaged !== true
-                  ? t("copilot.terminalNeedsAdd")
-                  : undefined
-            }
-          />
+          ) : null}
+          {actionsNode}
         </div>
       </div>
 

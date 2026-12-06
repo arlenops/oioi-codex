@@ -15,7 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Search, X } from "lucide-react";
+import { Info, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -775,24 +775,27 @@ export function ProviderList({
 
   // 卡片列表铺满主区域，和页头同宽
   return (
-    <div className={oioiVisual ? "space-y-3" : "space-y-4"}>
+    <div className={oioiVisual ? "space-y-3.5" : "space-y-4"}>
       {piStateErrorNotice}
       {liveConfigErrorNotice}
       {unreadableNotice}
       {searchSlot && searchField && createPortal(searchField, searchSlot)}
       {showOiOiModeHeader && (
-        <div className="flex flex-col justify-between gap-2 px-1 sm:flex-row sm:items-baseline">
-          <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-2.5">
-            <h2 className="m-0 shrink-0 text-xs font-semibold uppercase tracking-wider text-[#6e6e6e] dark:text-[#888]">
-              {t("codexMode.sectionTitle")}
-            </h2>
-            <p className="text-[11px] leading-relaxed text-[#7a7a7a] dark:text-[#999]">
-              {t("codexMode.historyIsolationHint")}
-            </p>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-2.5">
+              <h2 className="m-0 text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-white">
+                {t("codexMode.sectionTitle")}
+              </h2>
+              <span className="rounded-full border border-zinc-200/80 bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-zinc-500 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/10 dark:bg-[#161616] dark:text-zinc-400">
+                {t("codexMode.modeCount", { count: totalOiOiModes })}
+              </span>
+            </div>
           </div>
-          <span className="shrink-0 font-mono text-xs text-[#888]">
-            {t("codexMode.modeCount", { count: totalOiOiModes })}
-          </span>
+          <div className="flex items-start gap-2.5 rounded-xl border border-zinc-200/70 bg-white/75 px-3.5 py-2.5 text-[12px] leading-relaxed text-zinc-500 dark:border-white/[0.08] dark:bg-[#161616]/80 dark:text-zinc-400">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+            <p className="m-0">{t("codexMode.historyIsolationHint")}</p>
+          </div>
         </div>
       )}
       {!showOiOiModeHeader && showListHeader && (
@@ -844,7 +847,10 @@ export function ProviderList({
               {section.key === "added" &&
                 showDshAccountCard &&
                 dshAccountCard && <DshAccountCard status={dshAccountCard} />}
-              {index === 0 && showMirrorPlaceholder && mirrorPlaceholderCard}
+              {index === 0 &&
+                !isFixedOiOiCodexList &&
+                showMirrorPlaceholder &&
+                mirrorPlaceholderCard}
               {section.items.length === 0 &&
               section.emptyText &&
               !(section.key === "added" && showDshAccountCard) &&
@@ -857,7 +863,19 @@ export function ProviderList({
                   items={section.items.map((item) => item.provider.id)}
                   strategy={verticalListSortingStrategy}
                 >
-                  <div className={oioiVisual ? "space-y-3" : "space-y-2"}>
+                  <div
+                    className={
+                      isFixedOiOiCodexList
+                        ? "grid grid-cols-1 gap-4 md:grid-cols-2"
+                        : oioiVisual
+                          ? "space-y-3"
+                          : "space-y-2"
+                    }
+                  >
+                    {index === 0 &&
+                      isFixedOiOiCodexList &&
+                      showMirrorPlaceholder &&
+                      mirrorPlaceholderCard}
                     {section.items.map((item) =>
                       renderCard(item.provider, item.presentation),
                     )}
@@ -906,7 +924,11 @@ function SortableProviderCard(props: SortableProviderCardProps) {
   };
 
   return (
-    <div ref={setNodeRef} style={style}>
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={props.oioiVisual ? "h-full" : undefined}
+    >
       <ProviderCard
         {...props}
         dragHandleProps={{ attributes, listeners, isDragging }}

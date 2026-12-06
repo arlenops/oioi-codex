@@ -183,6 +183,29 @@ export function formatRemainingDays(
   return lang === "en" ? `${hours}h left` : `剩 ${hours} 小时`;
 }
 
+export function formatWeeklyResetCountdown(
+  nextResetUnixSeconds?: number,
+  nowUnixSeconds: number = Math.floor(Date.now() / 1000),
+  lang: UiLang = "zh",
+): string {
+  if (!nextResetUnixSeconds || nextResetUnixSeconds <= 0) {
+    return "";
+  }
+  const diff = nextResetUnixSeconds - nowUnixSeconds;
+  if (diff <= 0) {
+    return lang === "en" ? "Weekly limit resetting soon" : "即将重置周限额";
+  }
+  const totalMinutes = Math.max(1, Math.ceil(diff / 60));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  const hh = String(hours).padStart(2, "0");
+  const mm = String(minutes).padStart(2, "0");
+  return lang === "en"
+    ? `Resets weekly limit in ${days}d ${hh}h ${mm}m`
+    : `${days}天${hh}时${mm}分钟后重置周限额`;
+}
+
 function firstPositive(...values: Array<number | undefined>): number {
   for (const val of values) {
     if (typeof val === "number" && Number.isFinite(val) && val > 0) {
@@ -424,6 +447,24 @@ export function resolveSubscriptionQuota(
     totalPct = clampPct(totalRemainingUsd, totalCapUsd);
   }
 
+  let resolvedNextResetTime = 0;
+  if (hasWeeklyLimit) {
+    if (item.nextResetTime > 0) {
+      resolvedNextResetTime = item.nextResetTime;
+    } else {
+      const anchor =
+        item.lastResetTime > 0 ? item.lastResetTime : item.startTime;
+      if (anchor > 0) {
+        const elapsed = Math.max(0, nowUnixSeconds - anchor);
+        const cycles = Math.floor(elapsed / WEEK_SECONDS) + 1;
+        const candidate = anchor + cycles * WEEK_SECONDS;
+        if (item.endTime <= 0 || candidate < item.endTime) {
+          resolvedNextResetTime = candidate;
+        }
+      }
+    }
+  }
+
   return {
     hasWeeklyLimit,
     weeklyRemainingUsd,
@@ -434,7 +475,6 @@ export function resolveSubscriptionQuota(
     totalCapUsd,
     totalPct,
     usedUsd,
-    nextResetTime:
-      hasWeeklyLimit && item.nextResetTime > 0 ? item.nextResetTime : 0,
+    nextResetTime: resolvedNextResetTime,
   };
 }

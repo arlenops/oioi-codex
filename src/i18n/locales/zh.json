@@ -5666,7 +5666,6 @@
     "enterHome": "进入首页",
     "openHomeFailed": "打开首页失败",
     "resync": "重新同步",
-    "resetKey": "重置密钥",
     "logout": "退出",
     "retrySync": "重试同步",
     "availableQuota": "可用额度 (USD)",
@@ -5848,12 +5847,11 @@
     "defaultModelLabel": "默认 Codex 模型",
     "defaultModelShort": "默认模型",
     "defaultModelPlaceholder": "选择默认模型",
+    "runtimeConfigTitle": "运行配置",
+    "effectiveImmediately": "实时生效",
     "envCheckAction": "环境检测",
     "provisioning": "正在开通托管账号并同步 ~/.codex 配置...",
-    "notSyncedHint": "尚未完成托管配置同步，请点击右上角「重新同步」。",
-    "resetKeyTitle": "重置 OiOi Codex 密钥？",
-    "resetKeyMessage": "重置后会立即签发新密钥并更新本机 ~/.codex/auth.json，原有旧密钥会同步停用。",
-    "resetKeyConfirm": "确认重置"
+    "notSyncedHint": "尚未完成托管配置同步，请点击右上角「重新同步」。"
   },
   "updatePage": {
     "title": "客户端更新",

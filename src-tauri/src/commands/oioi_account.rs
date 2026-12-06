@@ -4,7 +4,7 @@ use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
     OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
     OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView, OiOiPortalInboxView,
-    OiOiPortalTicket, OiOiRotateKeyView, OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
+    OiOiPortalTicket, OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
 };
 use crate::store::AppState;
 
@@ -47,14 +47,6 @@ pub async fn oioi_account_set_model(
     model: String,
 ) -> Result<String, String> {
     oioi_account::set_model(&app, state.inner(), model).await
-}
-
-#[tauri::command(rename_all = "camelCase")]
-pub async fn oioi_account_rotate_key(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<OiOiRotateKeyView, String> {
-    oioi_account::rotate_key(&app, state.inner()).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

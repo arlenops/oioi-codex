@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  COUNTDOWN_TICK_INTERVAL_MS,
   OiOiAccountPanel,
   QUOTA_AUTO_REFRESH_INTERVAL_MS,
 } from "@/components/oioi/OiOiAccountPanel";
@@ -61,7 +62,6 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     logout: vi.fn(),
     switchGroup: vi.fn(),
     setModel: vi.fn(),
-    rotateKey: vi.fn(),
     openDesktopApp: vi.fn(),
   },
 }));
@@ -277,7 +277,7 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("$295.00")).toBeInTheDocument();
   });
 
-  it("renders bottom-aligned route/model controls, auto-refresh hint, launch subtitle, and clears timer on unmount", async () => {
+  it("renders Bento runtime config card, hides removed reset key action, and clears timer on unmount", async () => {
     const { unmount } = render(<OiOiAccountPanel />);
     await flushTimers();
 
@@ -290,21 +290,15 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.getByRole("button", { name: /oioiAccount\.enterHome/ }),
     ).toBeInTheDocument();
-
-    const routeGroupLabel = screen.getByText("oioiAccount.routeGroupShort");
-    const defaultModelLabel = screen.getByText("oioiAccount.defaultModelShort");
-    expect(routeGroupLabel.parentElement).toHaveClass(
-      "flex",
-      "h-full",
-      "flex-col",
-      "justify-between",
-    );
-    expect(defaultModelLabel.parentElement).toHaveClass(
-      "flex",
-      "h-full",
-      "flex-col",
-      "justify-between",
-    );
+    expect(
+      screen.getByText("oioiAccount.runtimeConfigTitle"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.effectiveImmediately"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /oioiAccount\.resetKey|重置密钥/i }),
+    ).not.toBeInTheDocument();
 
     unmount();
     await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
@@ -434,7 +428,7 @@ describe("OiOiAccountPanel", () => {
       paymentUnavailableReason: "",
     });
 
-    render(<OiOiAccountPanel />);
+    const { container } = render(<OiOiAccountPanel />);
     await flushTimers();
 
     // 多套餐徽标和切换 tab
@@ -446,7 +440,7 @@ describe("OiOiAccountPanel", () => {
     });
     expect(tablist).toBeInTheDocument();
 
-    // 默认优先选中周期更长的季卡，展示周限额（每周刷新）+ 总额度双进度条
+    // 默认优先选中周期更长的季卡，展示蓝(周限额)+绿(总额度)双进度条与 7 天倒计时
     expect(
       screen.getByText("oioiAccount.weeklyLimitLabel"),
     ).toBeInTheDocument();
@@ -458,11 +452,18 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("/ $300.00")).toBeInTheDocument();
     expect(screen.getByText("$3599.57")).toBeInTheDocument();
     expect(screen.getByText("/ $3600.00")).toBeInTheDocument();
-    expect(
-      screen.getByText(/oioiAccount\.nextResetPrefix/),
-    ).toBeInTheDocument();
+    expect(container.querySelector('[data-quota-bar="weekly"]')).toHaveClass(
+      "bg-blue-500",
+    );
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveClass(
+      "bg-emerald-500",
+    );
+    expect(screen.getByText("2天00时00分钟后重置周限额")).toBeInTheDocument();
 
-    // 切换到无周限制的周卡 7$：仅显示总额度进度，不显示周限额/每周刷新/下次重置
+    await flushTimers(COUNTDOWN_TICK_INTERVAL_MS);
+    expect(screen.getByText("1天23时59分钟后重置周限额")).toBeInTheDocument();
+
+    // 切换到无周限制的周卡 7$：仅显示绿色总额度进度，不显示周限额/每周刷新/倒计时
     const weekTab = screen.getByRole("tab", { name: "周卡 7$" });
     await act(async () => {
       fireEvent.click(weekTab);
@@ -475,9 +476,11 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.queryByText("oioiAccount.weeklyRefreshBadge"),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/oioiAccount\.nextResetPrefix/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/后重置周限额/)).not.toBeInTheDocument();
+    expect(container.querySelector('[data-quota-bar="weekly"]')).toBeNull();
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveClass(
+      "bg-emerald-500",
+    );
     expect(screen.getByText("oioiAccount.totalQuotaLabel")).toBeInTheDocument();
     expect(screen.getByText("$6.95")).toBeInTheDocument();
     expect(screen.getByText("/ $7.00")).toBeInTheDocument();
@@ -565,7 +568,7 @@ describe("OiOiAccountPanel", () => {
       paymentUnavailableReason: "",
     });
 
-    render(<OiOiAccountPanel />);
+    const { container } = render(<OiOiAccountPanel />);
     await flushTimers();
 
     expect(
@@ -579,8 +582,12 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("/ $300.00")).toBeInTheDocument();
     expect(screen.getByText("$3599.57")).toBeInTheDocument();
     expect(screen.getByText("/ $3600.00")).toBeInTheDocument();
-    expect(
-      screen.getByText(/oioiAccount\.nextResetPrefix/),
-    ).toBeInTheDocument();
+    expect(container.querySelector('[data-quota-bar="weekly"]')).toHaveClass(
+      "bg-blue-500",
+    );
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveClass(
+      "bg-emerald-500",
+    );
+    expect(screen.getByText("2天00时00分钟后重置周限额")).toBeInTheDocument();
   });
 });

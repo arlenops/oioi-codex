@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.10] - 2026-12-06
+
+### Changed
+
+- Refreshed the main account console into a 12-column Bento layout with dedicated Runtime Config and Launch Codex Client cards, and updated the compute mode selector to a symmetric two-column card grid with a dedicated local history notice banner ([OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), [ProviderList.tsx](src/components/providers/ProviderList.tsx), [ProviderCard.tsx](src/components/providers/ProviderCard.tsx), [ProviderCardActions.tsx](src/components/providers/ProviderCardActions.tsx), [codexModeDisplay.tsx](src/components/providers/codexModeDisplay.tsx), [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx), [App.tsx](src/App.tsx)).
+- Switched weekly limit and total quota progress bars to blue and green, and replaced the static weekly reset timestamp with a live 7-day countdown (`x天xx时xx分钟后重置周限额`) with 7-day fallback inference ([subscriptionFormat.ts](src/components/oioi/subscriptionFormat.ts), [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx)).
+
+### Removed
+
+- Removed the unused "Reset Key" action button, confirmation modal, `oioiAccountApi.rotateKey` wrapper, and `oioi_account_rotate_key` Tauri command ([OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), [oioiAccount.ts](src/lib/api/oioiAccount.ts), [oioi_account.rs](src-tauri/src/oioi_account.rs), [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), [lib.rs](src-tauri/src/lib.rs)).
+
 ## [0.4.9] - 2026-12-05
 
 ### Fixed

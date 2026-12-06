@@ -1717,30 +1717,30 @@ function App() {
     activeApp === "codex" &&
     oioiAuthenticated === false &&
     !providers[OIOI_MANAGED_PROVIDER_ID] ? (
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-black/[0.07] bg-white p-4 transition-all hover:border-black/20 dark:border-white/[0.1] dark:bg-[#161616] dark:hover:border-white/25 sm:flex-row sm:items-center sm:px-5">
-        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+      <article className="flex h-full flex-col justify-between rounded-[18px] border border-zinc-200/85 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-zinc-300 dark:border-white/[0.1] dark:bg-[#161616] dark:shadow-none dark:hover:border-white/25">
+        <div className="flex items-start gap-3.5">
           <CodexModeIcon kind="mirror" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="m-0 truncate text-sm font-semibold text-[#0d0d0d] dark:text-white">
+              <h3 className="m-0 truncate text-[15px] font-semibold text-zinc-950 dark:text-white">
                 {t("codexMode.mirrorName")}
               </h3>
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-[#6e6e6e] dark:text-[#999]">
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
               {t("codexMode.mirrorDesc")}
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center justify-end gap-2">
+        <div className="mt-5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3.5 dark:border-white/[0.08]">
           <button
             type="button"
             onClick={() => setOioiLoginRequestNonce((n) => n + 1)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0d0d0d] px-3.5 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-85 dark:bg-white dark:text-[#0d0d0d]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-zinc-950 px-3.5 text-[12.5px] font-medium text-white shadow-sm transition-all duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
           >
             {t("codexMode.loginToEnable")}
           </button>
         </div>
-      </div>
+      </article>
     ) : undefined;
 
   const renderProviderList = () => {

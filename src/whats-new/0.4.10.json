@@ -1,0 +1,20 @@
+{
+  "version": "0.4.10",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "全新 Bento 控制面板与双列对称算力模式卡片布局，提升信息层级与可读性",
+      "en": "Refreshed dashboard with a Bento layout and symmetric two-column compute mode cards"
+    },
+    {
+      "type": "improve",
+      "zh": "周限额与总额度进度条改用蓝绿配色，底部改为 7 天实时重置倒计时",
+      "en": "Updated weekly/total quota bars to blue & green with a live 7-day weekly reset countdown"
+    },
+    {
+      "type": "improve",
+      "zh": "移除顶部冗余的「重置密钥」入口及无用命令，减少误操作与异常风险",
+      "en": "Removed the unused Reset Key action and command to prevent accidental key rotation issues"
+    }
+  ]
+}
