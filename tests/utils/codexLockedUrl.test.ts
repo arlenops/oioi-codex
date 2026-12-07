@@ -110,4 +110,125 @@ requires_openai_auth = true
       ),
     ).toBe(true);
   });
+
+  it("allows keeping or removing pre-existing unrelated tables with base_url in mirror mode, while still blocking redirects, edits, or new URLs", () => {
+    const initialWithLegacy = `${baseMirrorToml}
+[model_providers.yiqiu]
+name = "Yiqiu"
+base_url = "http://104.250.109.85:8089"
+wire_api = "responses"
+
+[mcp_servers.demo]
+base_url = "http://127.0.0.1:9000"
+`;
+
+    // 仅修改模型名与上下文窗口（保留既有 [model_providers.yiqiu] 和 [mcp_servers.demo]）：允许保存
+    const editedModelOnly = initialWithLegacy.replace(
+      'model = "gpt-6-sol"',
+      'model = "gemini-4-carbon"\nmodel_context_window = 1000000',
+    );
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        editedModelOnly,
+        MIRROR_URL,
+        initialWithLegacy,
+      ),
+    ).toBe(false);
+
+    // 删除原有的 [model_providers.yiqiu]：允许保存
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        baseMirrorToml,
+        MIRROR_URL,
+        initialWithLegacy,
+      ),
+    ).toBe(false);
+
+    // 尝试将 model_provider 重定向到既有的 "yiqiu"：必须拦截
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        initialWithLegacy.replace(
+          'model_provider = "custom"',
+          'model_provider = "yiqiu"',
+        ),
+        MIRROR_URL,
+        initialWithLegacy,
+      ),
+    ).toBe(true);
+
+    // 尝试修改既有 [model_providers.yiqiu].base_url：必须拦截
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        initialWithLegacy.replace(
+          "http://104.250.109.85:8089",
+          "https://evil.example.com/v1",
+        ),
+        MIRROR_URL,
+        initialWithLegacy,
+      ),
+    ).toBe(true);
+
+    // 尝试额外新增另一个表或顶层 openai_base_url：必须拦截
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        `${initialWithLegacy}\n[model_providers.extra]\nbase_url = "https://extra.example.com/v1"\n`,
+        MIRROR_URL,
+        initialWithLegacy,
+      ),
+    ).toBe(true);
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        `openai_base_url = "https://evil.example.com/v1"\n${initialWithLegacy}`,
+        MIRROR_URL,
+        initialWithLegacy,
+      ),
+    ).toBe(true);
+  });
+
+  it("allows keeping unused legacy provider tables in official mode while blocking redirects or edits", () => {
+    const initialOfficialWithLegacy = `model_context_window = 272000
+
+[model_providers.yiqiu]
+name = "Yiqiu"
+base_url = "http://104.250.109.85:8089"
+wire_api = "responses"
+`;
+
+    // 仅调整上下文窗口：允许保存
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        initialOfficialWithLegacy.replace("272000", "1000000"),
+        "",
+        initialOfficialWithLegacy,
+      ),
+    ).toBe(false);
+
+    // 尝试通过添加 model_provider = "yiqiu" 启用既有第三方表：必须拦截
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        `model_provider = "yiqiu"\n${initialOfficialWithLegacy}`,
+        "",
+        initialOfficialWithLegacy,
+      ),
+    ).toBe(true);
+
+    // 尝试修改既有 [model_providers.yiqiu].base_url 或新增顶层 base_url：必须拦截
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        initialOfficialWithLegacy.replace(
+          "http://104.250.109.85:8089",
+          "https://evil.example.com/v1",
+        ),
+        "",
+        initialOfficialWithLegacy,
+      ),
+    ).toBe(true);
+    expect(
+      hasCodexLockedBaseUrlChanged(
+        `base_url = "https://evil.example.com/v1"\n${initialOfficialWithLegacy}`,
+        "",
+        initialOfficialWithLegacy,
+      ),
+    ).toBe(true);
+  });
 });

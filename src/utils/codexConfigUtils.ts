@@ -1576,13 +1576,41 @@ export const removeCodexTopLevelField = (
   return finalizeTomlText(lines);
 };
 
+const collectCodexUrlEntries = (
+  parsed: Record<string, unknown>,
+  normalizeUrl: (url: string) => string,
+): Map<string, string> => {
+  const entries = new Map<string, string>();
+  const visit = (node: unknown, path: (string | number)[]) => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => visit(item, [...path, index]));
+      return;
+    }
+    if (!isPlainObject(node)) return;
+    for (const [key, val] of Object.entries(node)) {
+      const nextPath = [...path, key];
+      if (key === "base_url" || key === "openai_base_url") {
+        const raw = typeof val === "string" ? val : String(val ?? "");
+        entries.set(JSON.stringify(nextPath), normalizeUrl(raw));
+      } else {
+        visit(val, nextPath);
+      }
+    }
+  };
+  visit(parsed, []);
+  return entries;
+};
+
 /**
  * 校验受锁定固定模式的 Codex config.toml 是否修改或新增了请求地址（base_url / openai_base_url）。
+ * 打开编辑器时原本就存在于其他无关表（如历史残留 [model_providers.*] 或 [mcp_servers.*]）中的
+ * 原样地址允许保留或移除，但禁止改动这些既有地址、新增其他地址，或把 model_provider 改指到它们。
  * 语法错误交由专门的 TOML 校验器报错，此处返回 false 避免误报。
  */
 export const hasCodexLockedBaseUrlChanged = (
   configText: string,
   lockedBaseUrl: string,
+  initialConfigText?: string,
 ): boolean => {
   const normalizeUrl = (url: string) => url.trim().replace(/\/+$/, "");
   const expected = normalizeUrl(lockedBaseUrl);
@@ -1599,32 +1627,29 @@ export const hasCodexLockedBaseUrlChanged = (
     return false;
   }
 
-  const foundUrls: string[] = [];
-  const visit = (node: unknown) => {
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
+  const normalizedInitial = normalizeTomlText(initialConfigText ?? "").trim();
+  let initialUrlEntries = new Map<string, string>();
+  if (normalizedInitial) {
+    try {
+      const initialParsed = parseToml(normalizedInitial) as Record<
+        string,
+        unknown
+      >;
+      initialUrlEntries = collectCodexUrlEntries(initialParsed, normalizeUrl);
+    } catch {
+      initialUrlEntries = new Map<string, string>();
     }
-    if (!isPlainObject(node)) return;
-    for (const [key, val] of Object.entries(node)) {
-      if (key === "base_url" || key === "openai_base_url") {
-        foundUrls.push(typeof val === "string" ? val : String(val ?? ""));
-      } else {
-        visit(val);
-      }
-    }
-  };
-  visit(parsed);
-
-  if (expected === "") {
-    return foundUrls.some((url) => normalizeUrl(url) !== "");
   }
 
-  if (foundUrls.length === 0) {
+  const currentUrlEntries = collectCodexUrlEntries(parsed, normalizeUrl);
+
+  for (const [pathKey, url] of currentUrlEntries.entries()) {
+    if (url === expected) continue;
+    if (initialUrlEntries.get(pathKey) === url) continue;
     return true;
   }
 
-  if (foundUrls.some((url) => normalizeUrl(url) !== expected)) {
+  if (expected !== "" && currentUrlEntries.size === 0) {
     return true;
   }
 

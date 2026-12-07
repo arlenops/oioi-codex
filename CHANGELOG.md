@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.11] - 2026-12-07
+
+### Fixed
+
+- Fixed a false-positive locked `base_url` validation failure when saving fixed Codex modes (`OiOi Codex` / `Codex Official`) while `~/.codex/config.toml` still contains unrelated legacy tables with pre-existing URLs (such as other `[model_providers.*]` or `[mcp_servers.*]`), while continuing to block redirects, URL edits, and newly added URLs ([codexConfigUtils.ts](src/utils/codexConfigUtils.ts), [ProviderForm.tsx](src/components/providers/forms/ProviderForm.tsx)).
+
+### Changed
+
+- Centered and enlarged the single-quota and unlimited-quota subscription cards in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), adding a remaining percentage pill and used-quota caption to eliminate bottom whitespace.
+- Replaced remaining user-visible and outgoing `cc-switch` identifiers in placeholders, export filenames, diagnostic logs (`oioi-codex.log`), OAuth prompts, and HTTP/MCP client headers while preserving MIT attribution and persisted compatibility keys.
+
 ## [0.4.10] - 2026-12-06
 
 ### Changed

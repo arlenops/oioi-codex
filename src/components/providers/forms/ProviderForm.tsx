@@ -846,13 +846,13 @@ function ProviderFormFull({
   const isCodexUrlsLocked = appId === "codex" && Boolean(lockUrls);
   const shouldHideCodexIdentityAndCredentials =
     appId === "codex" && Boolean(hideIdentityAndCredentials);
+  const initialCodexConfig =
+    typeof initialData?.settingsConfig?.config === "string"
+      ? initialData.settingsConfig.config
+      : "";
   const lockedCodexBaseUrl = useMemo(() => {
-    const cfg =
-      typeof initialData?.settingsConfig?.config === "string"
-        ? initialData.settingsConfig.config
-        : "";
-    return extractCodexBaseUrl(cfg) || "";
-  }, [initialData?.settingsConfig]);
+    return extractCodexBaseUrl(initialCodexConfig) || "";
+  }, [initialCodexConfig]);
 
   const {
     codexAuth,
@@ -941,10 +941,20 @@ function ProviderFormFull({
 
   const codexLockedUrlError = useMemo(() => {
     if (!isCodexUrlsLocked) return "";
-    return hasCodexLockedBaseUrlChanged(codexConfig, lockedCodexBaseUrl)
+    return hasCodexLockedBaseUrlChanged(
+      codexConfig,
+      lockedCodexBaseUrl,
+      initialCodexConfig,
+    )
       ? t("codexConfig.baseUrlLockedError")
       : "";
-  }, [isCodexUrlsLocked, codexConfig, lockedCodexBaseUrl, t]);
+  }, [
+    isCodexUrlsLocked,
+    codexConfig,
+    lockedCodexBaseUrl,
+    initialCodexConfig,
+    t,
+  ]);
 
   const handleCodexConfigChange = useCallback(
     (value: string) => {
@@ -1518,7 +1528,11 @@ function ProviderFormFull({
 
     if (
       isCodexUrlsLocked &&
-      hasCodexLockedBaseUrlChanged(codexConfig, lockedCodexBaseUrl)
+      hasCodexLockedBaseUrlChanged(
+        codexConfig,
+        lockedCodexBaseUrl,
+        initialCodexConfig,
+      )
     ) {
       toast.error(t("codexConfig.baseUrlLockedError"));
       return;
@@ -1957,7 +1971,11 @@ function ProviderFormFull({
 
     if (
       isCodexUrlsLocked &&
-      hasCodexLockedBaseUrlChanged(codexConfig, lockedCodexBaseUrl)
+      hasCodexLockedBaseUrlChanged(
+        codexConfig,
+        lockedCodexBaseUrl,
+        initialCodexConfig,
+      )
     ) {
       toast.error(t("codexConfig.baseUrlLockedError"));
       return;

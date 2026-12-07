@@ -72,6 +72,12 @@ function errorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function formatQuotaPercent(pct: number): string {
+  if (!Number.isFinite(pct) || pct <= 0) return "0%";
+  const rounded = Math.min(100, Math.round(pct * 10) / 10);
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`;
+}
+
 const OIOI_HOME_URL = "https://oioibot.com";
 
 export const QUOTA_AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
@@ -974,188 +980,161 @@ export function OiOiAccountPanel({
               </div>
             ) : null;
 
+            const quotaLayout =
+              hasSub && activeItem && resolved
+                ? resolved.hasWeeklyLimit
+                  ? "dual"
+                  : resolved.unlimitedTotal
+                    ? "unlimited"
+                    : "single"
+                : "empty";
+
             return (
               <div
-                className={cn(
-                  BENTO_CARD_CLASS,
-                  "flex flex-col justify-between lg:col-span-7",
-                )}
+                className={cn(BENTO_CARD_CLASS, "flex flex-col lg:col-span-7")}
               >
-                <div>
-                  {/* Card Header: Plan Title + Refresh Metadata */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className={cn(
-                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
-                          hasSub
-                            ? "bg-amber-100/80 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400"
-                            : "bg-zinc-200/70 text-zinc-500 dark:bg-white/10 dark:text-zinc-400",
-                        )}
-                      >
-                        <Crown className="h-3.5 w-3.5" strokeWidth={2} />
+                {/* Card Header: Plan Title + Refresh Metadata */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={cn(
+                        "flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
+                        hasSub
+                          ? "bg-amber-100/80 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400"
+                          : "bg-zinc-200/70 text-zinc-500 dark:bg-white/10 dark:text-zinc-400",
+                      )}
+                    >
+                      <Crown className="h-3.5 w-3.5" strokeWidth={2} />
+                    </span>
+                    <span className="truncate text-[15px] font-semibold text-zinc-900 dark:text-white">
+                      {hasSub && activeItem
+                        ? activeItem.planTitle ||
+                          t("oioiAccount.activeSubscriptionFallback")
+                        : subUnavailable
+                          ? t("oioiAccount.subscriptionUnavailable")
+                          : t("oioiAccount.currentSubscription")}
+                    </span>
+                    {hasSub && activeSubs.length > 1 ? (
+                      <span className="shrink-0 rounded-md border border-zinc-200/80 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-500 dark:border-white/10 dark:bg-[#141414] dark:text-zinc-400">
+                        {t("oioiAccount.activePlanCount", {
+                          count: activeSubs.length,
+                        })}
                       </span>
-                      <span className="truncate text-[15px] font-semibold text-zinc-900 dark:text-white">
-                        {hasSub && activeItem
-                          ? activeItem.planTitle ||
-                            t("oioiAccount.activeSubscriptionFallback")
-                          : subUnavailable
-                            ? t("oioiAccount.subscriptionUnavailable")
-                            : t("oioiAccount.currentSubscription")}
-                      </span>
-                      {hasSub && activeSubs.length > 1 ? (
-                        <span className="shrink-0 rounded-md border border-zinc-200/80 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-500 dark:border-white/10 dark:bg-[#141414] dark:text-zinc-400">
-                          {t("oioiAccount.activePlanCount", {
-                            count: activeSubs.length,
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-zinc-400 dark:text-zinc-400">
-                      <span className="hidden sm:inline">
-                        {t("oioiAccount.autoRefreshQuotaHint")}
-                      </span>
-                      <span className="hidden h-3 w-px bg-zinc-200 dark:bg-white/10 sm:inline-block" />
-                      <HoverTip content={tipParts.join(" · ")}>
-                        <button
-                          type="button"
-                          onClick={() => void refreshStatus(false)}
-                          disabled={refreshingStatus || syncing}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-mono text-[12px] font-medium text-zinc-600 ring-1 ring-inset ring-zinc-200/80 transition-colors hover:bg-zinc-50 hover:text-zinc-950 disabled:opacity-50 dark:bg-[#141414] dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                        >
-                          {refreshingStatus ? (
-                            <RefreshCw className="h-3 w-3 animate-spin text-zinc-400" />
-                          ) : (
-                            <Clock className="h-3 w-3 text-zinc-400" />
-                          )}
-                          <span>
-                            {hasSub
-                              ? formatRemainingDays(
-                                  activeEndTime,
-                                  nowUnixSeconds,
-                                  uiLang,
-                                )
-                              : t("oioiAccount.refreshStatusTip")}
-                          </span>
-                        </button>
-                      </HoverTip>
-                    </div>
+                    ) : null}
                   </div>
 
-                  {/* Multi-Plan Segmented Pill Control */}
-                  {hasSub && activeSubs.length > 1 && activeItem ? (
-                    <div
-                      role="tablist"
-                      aria-label={t("oioiAccount.activePlansTabList")}
-                      className="mt-4 inline-flex flex-wrap items-center gap-0.5 rounded-full border border-zinc-200/80 bg-zinc-100/90 p-0.5 dark:border-white/[0.08] dark:bg-white/[0.06]"
-                    >
-                      {activeSubs.map((item) => {
-                        const selected = item.id === activeItem.id;
-                        const count = titleCounts.get(item.planTitle) ?? 0;
-                        let tabLabel = item.planTitle;
-                        if (count > 1) {
-                          const nextIdx =
-                            (titleIndexes.get(item.planTitle) ?? 0) + 1;
-                          titleIndexes.set(item.planTitle, nextIdx);
-                          tabLabel = `${item.planTitle} #${nextIdx}`;
-                        }
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={selected}
-                            onClick={() => setSelectedSubId(item.id)}
-                            className={cn(
-                              "max-w-[140px] truncate rounded-full px-3.5 py-1 text-[12px] font-medium transition-all duration-150",
-                              selected
-                                ? "bg-zinc-950 text-white shadow-sm dark:bg-white dark:text-zinc-950"
-                                : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white",
-                            )}
-                          >
-                            {tabLabel}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
+                  <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-zinc-400 dark:text-zinc-400">
+                    <span className="hidden sm:inline">
+                      {t("oioiAccount.autoRefreshQuotaHint")}
+                    </span>
+                    <span className="hidden h-3 w-px bg-zinc-200 dark:bg-white/10 sm:inline-block" />
+                    <HoverTip content={tipParts.join(" · ")}>
+                      <button
+                        type="button"
+                        onClick={() => void refreshStatus(false)}
+                        disabled={refreshingStatus || syncing}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-mono text-[12px] font-medium text-zinc-600 ring-1 ring-inset ring-zinc-200/80 transition-colors hover:bg-zinc-50 hover:text-zinc-950 disabled:opacity-50 dark:bg-[#141414] dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                      >
+                        {refreshingStatus ? (
+                          <RefreshCw className="h-3 w-3 animate-spin text-zinc-400" />
+                        ) : (
+                          <Clock className="h-3 w-3 text-zinc-400" />
+                        )}
+                        <span>
+                          {hasSub
+                            ? formatRemainingDays(
+                                activeEndTime,
+                                nowUnixSeconds,
+                                uiLang,
+                              )
+                            : t("oioiAccount.refreshStatusTip")}
+                        </span>
+                      </button>
+                    </HoverTip>
+                  </div>
+                </div>
 
-                  {/* Inner White Quota Metrics Card */}
-                  <div className="mt-4 space-y-4 rounded-xl border border-zinc-200/70 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141414] dark:shadow-none">
-                    {hasSub && activeItem && resolved ? (
-                      resolved.hasWeeklyLimit ? (
-                        <>
-                          <div>
-                            <div className="flex items-baseline justify-between gap-2">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <span className="text-[13px] font-medium text-zinc-700 dark:text-zinc-200">
-                                  {t("oioiAccount.weeklyLimitLabel")}
-                                </span>
-                                <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 dark:bg-white/10 dark:text-zinc-300">
-                                  {t("oioiAccount.weeklyRefreshBadge")}
-                                </span>
-                              </div>
-                              <div className="flex shrink-0 items-baseline gap-1 font-mono text-[13px] tabular-nums">
-                                <span className="text-[15px] font-semibold text-zinc-950 dark:text-white">
-                                  {formatShortQuotaUsd(
-                                    resolved.weeklyRemainingUsd,
-                                  )}
-                                </span>
-                                <span className="text-zinc-400 dark:text-zinc-400">
-                                  /{" "}
-                                  {formatShortQuotaUsd(resolved.weeklyTotalUsd)}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-white/10">
-                              <div
-                                data-quota-bar="weekly"
-                                className="h-full rounded-full bg-blue-500 transition-all duration-500 ease-out dark:bg-blue-400"
-                                style={{ width: `${resolved.weeklyPct}%` }}
-                              />
-                            </div>
-                          </div>
+                {/* Multi-Plan Segmented Pill Control */}
+                {hasSub && activeSubs.length > 1 && activeItem ? (
+                  <div
+                    role="tablist"
+                    aria-label={t("oioiAccount.activePlansTabList")}
+                    className="mt-4 inline-flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-full border border-zinc-200/80 bg-zinc-100/90 p-0.5 dark:border-white/[0.08] dark:bg-white/[0.06]"
+                  >
+                    {activeSubs.map((item) => {
+                      const selected = item.id === activeItem.id;
+                      const count = titleCounts.get(item.planTitle) ?? 0;
+                      let tabLabel = item.planTitle;
+                      if (count > 1) {
+                        const nextIdx =
+                          (titleIndexes.get(item.planTitle) ?? 0) + 1;
+                        titleIndexes.set(item.planTitle, nextIdx);
+                        tabLabel = `${item.planTitle} #${nextIdx}`;
+                      }
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => setSelectedSubId(item.id)}
+                          className={cn(
+                            "max-w-[140px] truncate rounded-full px-3.5 py-1 text-[12px] font-medium transition-all duration-150",
+                            selected
+                              ? "bg-zinc-950 text-white shadow-sm dark:bg-white dark:text-zinc-950"
+                              : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white",
+                          )}
+                        >
+                          {tabLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
 
-                          <div className="h-px bg-zinc-100 dark:bg-white/[0.07]" />
-
-                          <div>
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span className="text-[13px] font-medium text-zinc-700 dark:text-zinc-200">
-                                {t("oioiAccount.totalQuotaLabel")}
-                              </span>
-                              <div className="flex shrink-0 items-baseline gap-1 font-mono text-[13px] tabular-nums">
-                                <span className="text-[15px] font-semibold text-zinc-950 dark:text-white">
-                                  {formatShortQuotaUsd(
-                                    resolved.totalRemainingUsd,
-                                  )}
-                                </span>
-                                <span className="text-zinc-400 dark:text-zinc-400">
-                                  / {formatShortQuotaUsd(resolved.totalCapUsd)}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-white/10">
-                              <div
-                                data-quota-bar="total"
-                                className="h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out dark:bg-emerald-400"
-                                style={{ width: `${resolved.totalPct}%` }}
-                              />
-                            </div>
-                          </div>
-                        </>
-                      ) : resolved.unlimitedTotal ? (
+                {/* Inner White Quota Metrics Card */}
+                <div
+                  data-quota-layout={quotaLayout}
+                  className={cn(
+                    "mt-4 flex flex-1 flex-col justify-center rounded-xl border border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141414] dark:shadow-none",
+                    quotaLayout === "dual" ? "space-y-4 p-4" : "px-5 py-5",
+                  )}
+                >
+                  {hasSub && activeItem && resolved ? (
+                    resolved.hasWeeklyLimit ? (
+                      <>
                         <div>
-                          <div className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-white">
-                            {t("oioiAccount.unlimitedQuota")}
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="text-[13px] font-medium text-zinc-700 dark:text-zinc-200">
+                                {t("oioiAccount.weeklyLimitLabel")}
+                              </span>
+                              <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-500 dark:bg-white/10 dark:text-zinc-300">
+                                {t("oioiAccount.weeklyRefreshBadge")}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-baseline gap-1 font-mono text-[13px] tabular-nums">
+                              <span className="text-[15px] font-semibold text-zinc-950 dark:text-white">
+                                {formatShortQuotaUsd(
+                                  resolved.weeklyRemainingUsd,
+                                )}
+                              </span>
+                              <span className="text-zinc-400 dark:text-zinc-400">
+                                / {formatShortQuotaUsd(resolved.weeklyTotalUsd)}
+                              </span>
+                            </div>
                           </div>
-                          <div className="mt-1 truncate text-[12px] text-zinc-500 dark:text-zinc-400">
-                            {t("oioiAccount.usedQuota", {
-                              value: formatShortQuotaUsd(resolved.usedUsd),
-                            })}
+                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-white/10">
+                            <div
+                              data-quota-bar="weekly"
+                              className="h-full rounded-full bg-blue-500 transition-all duration-500 ease-out dark:bg-blue-400"
+                              style={{ width: `${resolved.weeklyPct}%` }}
+                            />
                           </div>
                         </div>
-                      ) : (
+
+                        <div className="h-px bg-zinc-100 dark:bg-white/[0.07]" />
+
                         <div>
                           <div className="flex items-baseline justify-between gap-2">
                             <span className="text-[13px] font-medium text-zinc-700 dark:text-zinc-200">
@@ -1180,33 +1159,84 @@ export function OiOiAccountPanel({
                             />
                           </div>
                         </div>
-                      )
-                    ) : (
+                      </>
+                    ) : resolved.unlimitedTotal ? (
                       <div>
-                        <div
-                          className={cn(
-                            "text-[15px] font-semibold tracking-tight",
-                            subUnavailable
-                              ? "text-amber-600 dark:text-amber-400"
-                              : "text-zinc-950 dark:text-white",
-                          )}
-                        >
-                          {subUnavailable
-                            ? t("oioiAccount.subscriptionUnavailable")
-                            : t("oioiAccount.noActiveSubscription")}
+                        <div className="text-[24px] font-semibold leading-tight tracking-tight text-zinc-950 dark:text-white">
+                          {t("oioiAccount.unlimitedQuota")}
                         </div>
-                        <div className="mt-1 truncate text-[12px] text-zinc-500 dark:text-zinc-400">
-                          {subUnavailable
-                            ? t("oioiAccount.subscriptionUnavailableHint")
-                            : t("oioiAccount.noSubStartHint")}
+                        <div className="mt-1.5 truncate font-mono text-[13px] text-zinc-500 tabular-nums dark:text-zinc-400">
+                          {t("oioiAccount.usedQuota", {
+                            value: formatShortQuotaUsd(resolved.usedUsd),
+                          })}
                         </div>
                       </div>
-                    )}
-                  </div>
+                    ) : (
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-zinc-500 dark:text-zinc-400">
+                            {t("oioiAccount.totalQuotaLabel")}
+                          </span>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
+                              resolved.totalPct > 0
+                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                : "bg-zinc-100 text-zinc-500 dark:bg-white/10 dark:text-zinc-400",
+                            )}
+                          >
+                            {formatQuotaPercent(resolved.totalPct)}
+                          </span>
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <div className="flex shrink-0 items-baseline gap-1.5 font-mono tabular-nums">
+                            <span className="text-[28px] font-semibold leading-none tracking-tight text-zinc-950 dark:text-white">
+                              {formatShortQuotaUsd(resolved.totalRemainingUsd)}
+                            </span>
+                            <span className="text-[14px] font-medium text-zinc-400 dark:text-zinc-400">
+                              / {formatShortQuotaUsd(resolved.totalCapUsd)}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[12px] text-zinc-400 tabular-nums dark:text-zinc-400">
+                            {t("oioiAccount.usedQuota", {
+                              value: formatShortQuotaUsd(resolved.usedUsd),
+                            })}
+                          </span>
+                        </div>
+                        <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-white/10">
+                          <div
+                            data-quota-bar="total"
+                            className="h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out dark:bg-emerald-400"
+                            style={{ width: `${resolved.totalPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  ) : (
+                    <div>
+                      <div
+                        className={cn(
+                          "text-[15px] font-semibold tracking-tight",
+                          subUnavailable
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-zinc-950 dark:text-white",
+                        )}
+                      >
+                        {subUnavailable
+                          ? t("oioiAccount.subscriptionUnavailable")
+                          : t("oioiAccount.noActiveSubscription")}
+                      </div>
+                      <div className="mt-1 truncate text-[12px] text-zinc-500 dark:text-zinc-400">
+                        {subUnavailable
+                          ? t("oioiAccount.subscriptionUnavailableHint")
+                          : t("oioiAccount.noSubStartHint")}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Card Footer: 7-Day Weekly Reset Countdown / Expiration + Renew/Upgrade Button */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="min-w-0 flex-1">
                     {hasSub && resolved ? (
                       resolved.hasWeeklyLimit && countdownNode ? (

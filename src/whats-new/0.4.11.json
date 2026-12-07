@@ -1,0 +1,20 @@
+{
+  "version": "0.4.11",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复固定模式下因历史无关表触发的地址锁定误报，可正常保存模型列表",
+      "en": "Fixed false-positive locked-URL errors from unrelated legacy tables when saving settings"
+    },
+    {
+      "type": "improve",
+      "zh": "优化无周限额订阅卡片排版，总额度放大居中展示并补充剩余百分比与已用额度",
+      "en": "Centered and enlarged single-quota subscription cards with remaining percentage and used quota"
+    },
+    {
+      "type": "improve",
+      "zh": "清理界面占位符、导出文件名、诊断日志及请求头中的历史品牌标识残留",
+      "en": "Replaced remaining cc-switch branding in placeholders, logs, export names, and request headers"
+    }
+  ]
+}

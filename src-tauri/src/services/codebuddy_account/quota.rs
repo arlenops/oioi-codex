@@ -333,7 +333,7 @@ async fn post(
         .header(reqwest::header::ACCEPT_LANGUAGE, lang)
         .header(
             reqwest::header::USER_AGENT,
-            format!("cc-switch/{}", env!("CARGO_PKG_VERSION")),
+            format!("oioi-codex/{}", env!("CARGO_PKG_VERSION")),
         )
         .json(body);
     if let Some(domain) = creds.domain.as_deref() {

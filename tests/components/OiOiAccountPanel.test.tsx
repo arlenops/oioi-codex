@@ -452,6 +452,11 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("/ $300.00")).toBeInTheDocument();
     expect(screen.getByText("$3599.57")).toBeInTheDocument();
     expect(screen.getByText("/ $3600.00")).toBeInTheDocument();
+    expect(container.querySelector('[data-quota-layout="dual"]')).toHaveClass(
+      "flex-1",
+      "justify-center",
+    );
+    expect(tablist).toHaveClass("self-start");
     expect(container.querySelector('[data-quota-bar="weekly"]')).toHaveClass(
       "bg-blue-500",
     );
@@ -463,7 +468,7 @@ describe("OiOiAccountPanel", () => {
     await flushTimers(COUNTDOWN_TICK_INTERVAL_MS);
     expect(screen.getByText("1天23时59分钟后重置周限额")).toBeInTheDocument();
 
-    // 切换到无周限制的周卡 7$：仅显示绿色总额度进度，不显示周限额/每周刷新/倒计时
+    // 切换到无周限制的周卡 7$：仅显示绿色总额度进度，不显示周限额/每周刷新/倒计时，且内层白卡撑满居中并展示剩余百分比与已用额度
     const weekTab = screen.getByRole("tab", { name: "周卡 7$" });
     await act(async () => {
       fireEvent.click(weekTab);
@@ -478,12 +483,20 @@ describe("OiOiAccountPanel", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/后重置周限额/)).not.toBeInTheDocument();
     expect(container.querySelector('[data-quota-bar="weekly"]')).toBeNull();
+    expect(container.querySelector('[data-quota-layout="single"]')).toHaveClass(
+      "flex-1",
+      "justify-center",
+    );
     expect(container.querySelector('[data-quota-bar="total"]')).toHaveClass(
       "bg-emerald-500",
     );
     expect(screen.getByText("oioiAccount.totalQuotaLabel")).toBeInTheDocument();
+    expect(screen.getByText("99.3%")).toBeInTheDocument();
     expect(screen.getByText("$6.95")).toBeInTheDocument();
     expect(screen.getByText("/ $7.00")).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.usedQuota:$0.0500"),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/oioiAccount\.expiresAtPrefix/),
     ).toBeInTheDocument();
