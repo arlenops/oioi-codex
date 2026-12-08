@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
@@ -13,6 +13,7 @@ import {
   LogOut,
   Play,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Terminal,
 } from "lucide-react";
@@ -44,7 +45,10 @@ import {
   type OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
+import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
+import type { CodexCatalogModel } from "@/types";
+import type { AppMode } from "@/types/proxy";
 import {
   formatRemainingDays,
   formatShortQuotaUsd,
@@ -59,6 +63,9 @@ import { cn } from "@/lib/utils";
 interface OiOiAccountPanelProps {
   managedCurrentModel?: string;
   managedCatalogModels?: string[];
+  managedCatalogEntries?: CodexCatalogModel[];
+  managedBaseUrl?: string;
+  codexAppMode?: AppMode;
   onProvidersMutated?: () => void;
   onAuthStateChange?: (authenticated: boolean) => void;
   onUnreadPortalCountChange?: (count: number) => void;
@@ -126,6 +133,9 @@ const PRIMARY_PILL_CLASS =
 export function OiOiAccountPanel({
   managedCurrentModel,
   managedCatalogModels,
+  managedCatalogEntries,
+  managedBaseUrl,
+  codexAppMode = "direct",
   onProvidersMutated,
   onAuthStateChange,
   onUnreadPortalCountChange,
@@ -148,7 +158,7 @@ export function OiOiAccountPanel({
   const [syncing, setSyncing] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [switchingGroup, setSwitchingGroup] = useState(false);
-  const [settingModel, setSettingModel] = useState(false);
+  const [modelConfigOpen, setModelConfigOpen] = useState(false);
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [envCheckOpen, setEnvCheckOpen] = useState(false);
   const [launchingApp, setLaunchingApp] = useState(false);
@@ -183,22 +193,8 @@ export function OiOiAccountPanel({
 
   const effectiveCurrentModel =
     managedCurrentModel?.trim() || bootstrap?.currentModel || "";
-  const modelList = useMemo(() => {
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const modelName of [
-      ...(bootstrap?.models ?? []),
-      ...(managedCatalogModels ?? []),
-      effectiveCurrentModel,
-    ]) {
-      const trimmed = modelName?.trim();
-      if (trimmed && !seen.has(trimmed)) {
-        seen.add(trimmed);
-        out.push(trimmed);
-      }
-    }
-    return out;
-  }, [bootstrap?.models, managedCatalogModels, effectiveCurrentModel]);
+  const configuredCatalogCount =
+    managedCatalogEntries?.length ?? managedCatalogModels?.length ?? 0;
 
   const loadBootstrap = useCallback(
     async (silent = false) => {
@@ -468,21 +464,6 @@ export function OiOiAccountPanel({
       toast.error(errorMessage(err, "切换分组失败"));
     } finally {
       setSwitchingGroup(false);
-    }
-  };
-
-  const handleSetModel = async (model: string) => {
-    if (!bootstrap || model === effectiveCurrentModel) return;
-    setSettingModel(true);
-    try {
-      const saved = await oioiAccountApi.setModel(model);
-      setBootstrap((prev) => (prev ? { ...prev, currentModel: saved } : prev));
-      onProvidersMutated?.();
-      toast.success(`默认模型已切换为 ${saved}`);
-    } catch (err) {
-      toast.error(errorMessage(err, "切换默认模型失败"));
-    } finally {
-      setSettingModel(false);
     }
   };
 
@@ -1297,7 +1278,7 @@ export function OiOiAccountPanel({
                   </span>
                 </div>
                 <span className="font-mono text-[11px] text-zinc-400 dark:text-zinc-500">
-                  {t("oioiAccount.effectiveImmediately")}
+                  {t("oioiAccount.runtimeConfigHint")}
                 </span>
               </div>
 
@@ -1336,33 +1317,34 @@ export function OiOiAccountPanel({
 
                 <div className="min-w-0">
                   <label
-                    title={t("oioiAccount.defaultModelLabel")}
+                    title={t("oioiAccount.modelConfigLabel")}
                     className="mb-1.5 block truncate text-[12px] font-medium text-zinc-500 dark:text-zinc-400"
                   >
-                    {t("oioiAccount.defaultModelShort")}
+                    {t("oioiAccount.modelConfigShort")}
                   </label>
-                  <Select
-                    value={effectiveCurrentModel}
-                    onValueChange={(value) => void handleSetModel(value)}
-                    disabled={settingModel || modelList.length === 0}
+                  <button
+                    type="button"
+                    onClick={() => setModelConfigOpen(true)}
+                    className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-zinc-200/90 bg-white px-3 text-left text-zinc-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-zinc-300 dark:border-white/[0.12] dark:bg-[#141414] dark:text-white dark:shadow-none dark:hover:border-white/25"
                   >
-                    <SelectTrigger className="h-10 w-full rounded-xl border-zinc-200/90 bg-white px-3 font-mono text-[13px] text-zinc-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-zinc-300 dark:border-white/[0.12] dark:bg-[#141414] dark:text-white dark:shadow-none">
-                      <SelectValue
-                        placeholder={t("oioiAccount.defaultModelPlaceholder")}
+                    <span className="min-w-0 truncate font-mono text-[13px]">
+                      {effectiveCurrentModel ||
+                        t("oioiAccount.defaultModelPlaceholder")}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-white/[0.08] dark:text-zinc-300">
+                        {configuredCatalogCount > 0
+                          ? t("oioiAccount.modelConfigCount", {
+                              count: configuredCatalogCount,
+                            })
+                          : t("oioiAccount.modelConfigDefaultBadge")}
+                      </span>
+                      <SlidersHorizontal
+                        className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500"
+                        strokeWidth={2}
                       />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {modelList.map((model) => (
-                        <SelectItem
-                          key={model}
-                          value={model}
-                          className="font-mono text-xs"
-                        >
-                          {model}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -1452,6 +1434,24 @@ export function OiOiAccountPanel({
         authenticated={true}
         onResyncConfig={() => loadBootstrap(false)}
         onOpenTopUp={() => setTopUpOpen(true)}
+      />
+
+      <OiOiModelConfigDialog
+        open={modelConfigOpen}
+        onOpenChange={setModelConfigOpen}
+        currentGroup={bootstrap?.account.currentGroup ?? ""}
+        currentModel={effectiveCurrentModel}
+        bootstrapDefaultModel={bootstrap?.defaultModel ?? ""}
+        bootstrapModels={bootstrap?.models ?? []}
+        managedCatalogEntries={managedCatalogEntries}
+        managedBaseUrl={managedBaseUrl ?? bootstrap?.baseUrl}
+        appMode={codexAppMode}
+        onSaved={(res) => {
+          setBootstrap((prev) =>
+            prev ? { ...prev, currentModel: res.currentModel } : prev,
+          );
+          onProvidersMutated?.();
+        }}
       />
     </section>
   );

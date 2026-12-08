@@ -62,6 +62,8 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     logout: vi.fn(),
     switchGroup: vi.fn(),
     setModel: vi.fn(),
+    fetchModels: vi.fn(),
+    saveModelConfig: vi.fn(),
     openDesktopApp: vi.fn(),
   },
 }));
@@ -94,6 +96,11 @@ vi.mock("@/components/oioi/OiOiTopUpDialog", () => ({
 
 vi.mock("@/components/oioi/OiOiEnvCheckDialog", () => ({
   OiOiEnvCheckDialog: () => null,
+}));
+
+vi.mock("@/components/oioi/OiOiModelConfigDialog", () => ({
+  OiOiModelConfigDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="oioi-model-config-dialog" /> : null,
 }));
 
 function makeBootstrap(
@@ -294,15 +301,44 @@ describe("OiOiAccountPanel", () => {
       screen.getByText("oioiAccount.runtimeConfigTitle"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("oioiAccount.effectiveImmediately"),
+      screen.getByText("oioiAccount.runtimeConfigHint"),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /oioiAccount\.resetKey|重置密钥/i }),
     ).not.toBeInTheDocument();
 
+    const modelConfigButton = screen.getByRole("button", {
+      name: /gpt-6-sol/,
+    });
+    expect(modelConfigButton).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.modelConfigDefaultBadge"),
+    ).toBeInTheDocument();
+    fireEvent.click(modelConfigButton);
+    expect(screen.getByTestId("oioi-model-config-dialog")).toBeInTheDocument();
+
     unmount();
     await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
     expect(mocks.status).not.toHaveBeenCalled();
+
+    const { unmount: unmountCatalog } = render(
+      <OiOiAccountPanel
+        managedCurrentModel="gemini-4-carbon"
+        managedCatalogModels={[
+          "gemini-4-carbon",
+          "claude-opus-5-5",
+          "gpt-6-astra",
+        ]}
+      />,
+    );
+    await flushTimers();
+    expect(
+      screen.getByRole("button", { name: /gemini-4-carbon/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.modelConfigCount:3"),
+    ).toBeInTheDocument();
+    unmountCatalog();
   });
 
   it("renders dual weekly and total quota bars when plan resets weekly, and switches cleanly between multiple plans", async () => {

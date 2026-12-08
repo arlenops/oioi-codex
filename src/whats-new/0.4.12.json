@@ -1,0 +1,20 @@
+{
+  "version": "0.4.12",
+  "items": [
+    {
+      "type": "new",
+      "zh": "首页运行配置新增「模型配置」弹窗，支持按分组多选模型并指定默认模型",
+      "en": "Added Model Config dialog on Home to pick models by group and set the default model"
+    },
+    {
+      "type": "new",
+      "zh": "默认仅启用 Codex 系列；勾选扩展模型保存后自动开启路由并同步目录",
+      "en": "Auto-enables Routing mode and syncs model catalog when saving non-Codex extended models"
+    },
+    {
+      "type": "fix",
+      "zh": "自动过滤生图/向量等非对话模型，并修复路由模式下环境检测连通性误判",
+      "en": "Filtered non-chat models and fixed Env Check connectivity probe in Routing mode"
+    }
+  ]
+}

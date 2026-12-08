@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.12] - 2026-12-08
+
+### Added
+
+- Replaced the Home "Default Model" selector in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) with a "Model Config" dialog ([OiOiModelConfigDialog.tsx](src/components/oioi/OiOiModelConfigDialog.tsx), [modelConfigUtils.ts](src/components/oioi/modelConfigUtils.ts)), defaulting to Codex-series models (combining naming rules and `bootstrap.models`), filtering non-chat models (such as image/embedding/speech/video), auto-filling model metadata, and automatically enabling Routing mode (`wire_api = "responses"`) when saving non-Codex extended models (with explicit restore-to-default & exit-routing support).
+- Added Tauri commands `oioi_account_fetch_models` and `oioi_account_save_model_config` in [oioi_account.rs](src-tauri/src/oioi_account.rs), [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), [lib.rs](src-tauri/src/lib.rs), and [oioiAccount.ts](src/lib/api/oioiAccount.ts), synchronizing routing and provider query caches in [App.tsx](src/App.tsx).
+
+### Fixed
+
+- Fixed `read_codex_gateway_target_blocking` and `check_codex_live_config_blocking` in [oioi_account.rs](src-tauri/src/oioi_account.rs) to fall back to the `oioi-managed` provider's upstream `base_url` and `OPENAI_API_KEY` from SQLite when Codex is in proxy mode or live config points to loopback / `PROXY_MANAGED`.
+
 ## [0.4.11] - 2026-12-07
 
 ### Fixed

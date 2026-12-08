@@ -265,6 +265,31 @@ pub struct OiOiSwitchGroupView {
     pub models: Vec<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiSaveModelConfigRequest {
+    pub default_model: String,
+    #[serde(default)]
+    pub catalog_models: Option<Vec<Value>>,
+    #[serde(default)]
+    pub enable_routing: bool,
+    #[serde(default)]
+    pub exit_routing: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiSaveModelConfigView {
+    pub current_model: String,
+    pub catalog_models: Vec<String>,
+    pub mode: String,
+    pub routing_auto_enabled: bool,
+    pub routing_exited: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routing_error: Option<String>,
+    pub catalog_changed: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OiOiCodexPlan {
@@ -1812,6 +1837,348 @@ pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Resu
     .map_err(|e| format!("更新模型配置任务失败: {e}"))?
 }
 
+const ALLOWED_MODEL_CATALOG_KEYS: &[&str] = &[
+    "model",
+    "displayName",
+    "display_name",
+    "contextWindow",
+    "context_window",
+    "supportsParallelToolCalls",
+    "supports_parallel_tool_calls",
+    "inputModalities",
+    "input_modalities",
+    "baseInstructions",
+    "base_instructions",
+    "reasoningLevels",
+    "reasoning_levels",
+    "defaultReasoningLevel",
+    "default_reasoning_level",
+];
+
+fn is_loopback_gateway_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Ok(parsed) = Url::parse(trimmed) else {
+        return false;
+    };
+    match parsed.host() {
+        Some(Host::Domain(domain)) => {
+            let lower = domain.trim_end_matches('.').to_ascii_lowercase();
+            lower == "localhost" || lower.ends_with(".localhost")
+        }
+        Some(Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        None => false,
+    }
+}
+
+fn is_proxy_placeholder_key(key: &str) -> bool {
+    key.trim().contains("PROXY_MANAGED")
+}
+
+fn read_managed_provider_credentials_blocking(
+    state: &AppState,
+) -> Result<(String, String, String), String> {
+    let existing = state
+        .db
+        .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "尚未同步 OiOi Codex 托管配置，请先点击刷新或重新同步".to_string())?;
+    let api_key = existing
+        .settings_config
+        .pointer("/auth/OPENAI_API_KEY")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    let (base_url, site_url) = extract_provider_endpoints(&existing);
+    Ok((base_url, site_url, api_key))
+}
+
+fn apply_model_catalog_to_settings(
+    settings_config: &mut Value,
+    default_model: &str,
+    catalog_models: Option<Vec<Value>>,
+) -> Result<(Vec<String>, bool), String> {
+    if !settings_config.is_object() {
+        *settings_config = json!({});
+    }
+    let prev_models = settings_config
+        .get("modelCatalog")
+        .and_then(|cat| cat.get("models"))
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .cloned();
+
+    let mut sanitized_items: Vec<Value> = match catalog_models {
+        None => Vec::new(),
+        Some(items) => {
+            let mut seen = std::collections::HashSet::new();
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let obj = item
+                    .as_object()
+                    .ok_or_else(|| "模型列表条目格式无效".to_string())?;
+                let raw_model = obj
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "模型列表条目缺少模型 ID".to_string())?;
+                let valid_model = validate_codex_model_name(raw_model)?;
+                if !seen.insert(valid_model.clone()) {
+                    continue;
+                }
+                let mut filtered = serde_json::Map::new();
+                for (key, value) in obj {
+                    if ALLOWED_MODEL_CATALOG_KEYS.contains(&key.as_str()) {
+                        if key == "model" {
+                            filtered.insert(key.clone(), Value::String(valid_model.clone()));
+                        } else {
+                            filtered.insert(key.clone(), value.clone());
+                        }
+                    }
+                }
+                out.push(Value::Object(filtered));
+            }
+            out
+        }
+    };
+
+    let root = settings_config
+        .as_object_mut()
+        .ok_or_else(|| "托管配置格式无效".to_string())?;
+
+    if sanitized_items.is_empty() {
+        if let Some(catalog_obj) = root.get_mut("modelCatalog").and_then(Value::as_object_mut) {
+            catalog_obj.remove("models");
+            if catalog_obj.is_empty() {
+                root.remove("modelCatalog");
+            }
+        }
+        return Ok((Vec::new(), prev_models.is_some()));
+    }
+
+    if let Some(pos) = sanitized_items
+        .iter()
+        .position(|item| item.get("model").and_then(Value::as_str) == Some(default_model))
+    {
+        if pos > 0 {
+            let entry = sanitized_items.remove(pos);
+            sanitized_items.insert(0, entry);
+        }
+    } else {
+        sanitized_items.insert(
+            0,
+            json!({
+                "model": default_model,
+                "displayName": default_model,
+            }),
+        );
+    }
+
+    let model_ids: Vec<String> = sanitized_items
+        .iter()
+        .filter_map(|item| {
+            item.get("model")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    let changed = prev_models.as_deref() != Some(sanitized_items.as_slice());
+
+    if !root.get("modelCatalog").is_some_and(Value::is_object) {
+        root.insert("modelCatalog".to_string(), json!({}));
+    }
+    if let Some(catalog_obj) = root.get_mut("modelCatalog").and_then(Value::as_object_mut) {
+        catalog_obj.insert("models".to_string(), Value::Array(sanitized_items));
+    }
+
+    Ok((model_ids, changed))
+}
+
+pub async fn fetch_upstream_models(state: &AppState) -> Result<Vec<String>, String> {
+    let app_state = state.clone();
+    let (base_url, _site_url, api_key) =
+        tokio::task::spawn_blocking(move || read_managed_provider_credentials_blocking(&app_state))
+            .await
+            .map_err(|e| format!("读取托管网关配置任务失败: {e}"))??;
+
+    if api_key.trim().is_empty() {
+        return Err("尚未同步 OiOi Codex 托管配置，请先点击「重新同步」".to_string());
+    }
+
+    let fetched = crate::services::model_fetch::fetch_models(
+        &base_url, &api_key, false, None, None, None, None,
+    )
+    .await?;
+
+    let mut seen = std::collections::HashSet::new();
+    let mut models = Vec::with_capacity(fetched.len());
+    for item in fetched {
+        let trimmed = item.id.trim().to_string();
+        if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+            models.push(trimmed);
+        }
+    }
+    Ok(models)
+}
+
+pub async fn save_model_config(
+    app: &AppHandle,
+    state: &AppState,
+    request: OiOiSaveModelConfigRequest,
+) -> Result<OiOiSaveModelConfigView, String> {
+    if request.enable_routing && request.exit_routing {
+        return Err("不能同时请求开启路由和退出路由".to_string());
+    }
+    let default_model = validate_codex_model_name(&request.default_model)?;
+    let mode_before = crate::mode::current::mode_state(&AppType::Codex);
+    let catalog_models_input = request.catalog_models;
+
+    let app_handle = app.clone();
+    let app_state = state.clone();
+    let (chosen_model, resulting_catalog_models, catalog_changed) =
+        tokio::task::spawn_blocking(move || -> Result<(String, Vec<String>, bool), String> {
+            let existing = app_state
+                .db
+                .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| {
+                    "尚未同步 OiOi Codex 托管配置，请先点击刷新或重新同步".to_string()
+                })?;
+            let api_key = existing
+                .settings_config
+                .pointer("/auth/OPENAI_API_KEY")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let (base_url, site_url) = extract_provider_endpoints(&existing);
+
+            let (mut provider, chosen_model) = build_oioi_codex_provider(
+                Some(&existing),
+                &base_url,
+                &site_url,
+                &api_key,
+                Some(&default_model),
+                &default_model,
+            )?;
+
+            let (catalog_ids, changed) = apply_model_catalog_to_settings(
+                &mut provider.settings_config,
+                &chosen_model,
+                catalog_models_input,
+            )?;
+
+            ProviderService::update(
+                &app_state,
+                AppType::Codex,
+                Some(OIOI_MANAGED_PROVIDER_ID),
+                provider,
+            )
+            .map_err(|e| e.to_string())?;
+
+            let current =
+                ProviderService::current(&app_state, AppType::Codex).map_err(|e| e.to_string())?;
+            if current != OIOI_MANAGED_PROVIDER_ID {
+                ProviderService::switch(&app_state, AppType::Codex, OIOI_MANAGED_PROVIDER_ID)
+                    .map_err(|e| e.to_string())?;
+                let _ = app_handle.emit(
+                    "provider-switched",
+                    json!({
+                        "appType": "codex",
+                        "providerId": OIOI_MANAGED_PROVIDER_ID,
+                    }),
+                );
+            }
+
+            Ok((chosen_model, catalog_ids, changed))
+        })
+        .await
+        .map_err(|e| format!("保存模型配置任务失败: {e}"))??;
+
+    let mut routing_auto_enabled = false;
+    let mut routing_exited = false;
+    let mut routing_error = None;
+
+    if request.enable_routing && !mode_before.is_proxy() {
+        match crate::mode::controller::enter_with_route(
+            state,
+            &AppType::Codex,
+            false,
+            Some(OIOI_MANAGED_PROVIDER_ID),
+        )
+        .await
+        {
+            Ok(()) => {
+                routing_auto_enabled = true;
+                crate::tray::refresh_tray_menu(app);
+            }
+            Err(err) => {
+                routing_error = Some(err);
+            }
+        }
+    } else if request.exit_routing && mode_before.is_proxy() {
+        match crate::mode::controller::exit(state, &AppType::Codex).await {
+            Ok(()) => {
+                let app_handle = app.clone();
+                let app_state = state.clone();
+                let switch_res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+                    let current = ProviderService::current(&app_state, AppType::Codex)
+                        .map_err(|e| e.to_string())?;
+                    if current != OIOI_MANAGED_PROVIDER_ID {
+                        ProviderService::switch(
+                            &app_state,
+                            AppType::Codex,
+                            OIOI_MANAGED_PROVIDER_ID,
+                        )
+                        .map_err(|e| e.to_string())?;
+                        let _ = app_handle.emit(
+                            "provider-switched",
+                            json!({
+                                "appType": "codex",
+                                "providerId": OIOI_MANAGED_PROVIDER_ID,
+                            }),
+                        );
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(|e| format!("切回托管直连配置失败: {e}"))?;
+
+                if let Err(err) = switch_res {
+                    routing_error = Some(err);
+                } else {
+                    routing_exited = true;
+                }
+                crate::tray::refresh_tray_menu(app);
+            }
+            Err(err) => {
+                routing_error = Some(err);
+            }
+        }
+    }
+
+    let app_state = state.clone();
+    let mode = tokio::task::spawn_blocking(move || {
+        crate::mode::controller::app_mode_view(&app_state, &AppType::Codex)
+            .map(|view| view.mode.to_string())
+            .unwrap_or_else(|_| "direct".to_string())
+    })
+    .await
+    .unwrap_or_else(|_| "direct".to_string());
+
+    Ok(OiOiSaveModelConfigView {
+        current_model: chosen_model,
+        catalog_models: resulting_catalog_models,
+        mode,
+        routing_auto_enabled,
+        routing_exited,
+        routing_error,
+        catalog_changed,
+    })
+}
+
 pub async fn logout() -> Result<(), String> {
     let _guard = OIOI_SESSION_LOCK.lock().await;
     if let Some(session) = load_session_from_disk() {
@@ -2107,6 +2474,7 @@ fn check_codex_live_config_blocking(state: &AppState) -> OiOiCodexConfigCheck {
 
     let mut has_api_key = false;
     let mut masked_api_key = String::new();
+    let mut key_is_placeholder = false;
     if auth_json_exists {
         match std::fs::read_to_string(&auth_path) {
             Ok(raw) => match serde_json::from_str::<Value>(&raw) {
@@ -2117,8 +2485,12 @@ fn check_codex_live_config_blocking(state: &AppState) -> OiOiCodexConfigCheck {
                         .map(str::trim)
                         .filter(|k| !k.is_empty())
                     {
-                        has_api_key = true;
-                        masked_api_key = mask_api_key(key);
+                        if is_proxy_placeholder_key(key) {
+                            key_is_placeholder = true;
+                        } else {
+                            has_api_key = true;
+                            masked_api_key = mask_api_key(key);
+                        }
                     }
                 }
                 Err(err) => errors.push(format!("auth.json 格式无效: {err}")),
@@ -2127,9 +2499,49 @@ fn check_codex_live_config_blocking(state: &AppState) -> OiOiCodexConfigCheck {
         }
     }
 
-    let is_oioi_managed_active = ProviderService::current(state, AppType::Codex)
-        .map(|id| id == OIOI_MANAGED_PROVIDER_ID)
-        .unwrap_or(false);
+    let is_oioi_managed_active = crate::mode::current::provider_in_use(&state.db, &AppType::Codex)
+        .ok()
+        .flatten()
+        .map(|provider| provider.id == OIOI_MANAGED_PROVIDER_ID)
+        .unwrap_or_else(|| {
+            ProviderService::current(state, AppType::Codex)
+                .map(|id| id == OIOI_MANAGED_PROVIDER_ID)
+                .unwrap_or(false)
+        });
+
+    if crate::mode::current::is_proxy(&AppType::Codex) && is_oioi_managed_active {
+        let needs_base = base_url.as_deref().is_none_or(is_loopback_gateway_url);
+        let needs_key = !has_api_key || key_is_placeholder;
+        if needs_base || needs_key {
+            if let Ok(Some(provider)) = state
+                .db
+                .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            {
+                if needs_base {
+                    if let Some(real_url) = provider
+                        .settings_config
+                        .get("config")
+                        .and_then(Value::as_str)
+                        .and_then(crate::codex_config::extract_codex_base_url)
+                    {
+                        base_url = Some(real_url);
+                    }
+                }
+                if needs_key {
+                    if let Some(real_key) = provider
+                        .settings_config
+                        .pointer("/auth/OPENAI_API_KEY")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|k| !k.is_empty() && !is_proxy_placeholder_key(k))
+                    {
+                        has_api_key = true;
+                        masked_api_key = mask_api_key(real_key);
+                    }
+                }
+            }
+        }
+    }
 
     OiOiCodexConfigCheck {
         config_toml_exists,
@@ -3320,10 +3732,10 @@ pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckV
 }
 
 fn read_codex_gateway_target_blocking(state: &AppState) -> (Option<String>, Option<String>) {
-    let mut base_url = std::fs::read_to_string(crate::codex_config::get_codex_config_path())
+    let live_base_url = std::fs::read_to_string(crate::codex_config::get_codex_config_path())
         .ok()
         .and_then(|text| crate::codex_config::extract_codex_base_url(&text));
-    let mut api_key = std::fs::read_to_string(crate::codex_config::get_codex_auth_path())
+    let live_api_key = std::fs::read_to_string(crate::codex_config::get_codex_auth_path())
         .ok()
         .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
         .and_then(|v| {
@@ -3333,12 +3745,26 @@ fn read_codex_gateway_target_blocking(state: &AppState) -> (Option<String>, Opti
         })
         .filter(|s| !s.is_empty());
 
-    if (base_url.is_none() || api_key.is_none())
-        && state
-            .db
-            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
-            .is_ok()
-    {
+    let in_proxy = crate::mode::current::is_proxy(&AppType::Codex);
+    let base_is_loopback = live_base_url
+        .as_deref()
+        .is_some_and(is_loopback_gateway_url);
+    let key_is_placeholder = live_api_key
+        .as_deref()
+        .is_some_and(is_proxy_placeholder_key);
+
+    let mut base_url = if in_proxy || base_is_loopback {
+        None
+    } else {
+        live_base_url
+    };
+    let mut api_key = if in_proxy || key_is_placeholder {
+        None
+    } else {
+        live_api_key
+    };
+
+    if base_url.is_none() || api_key.is_none() {
         if let Ok(Some(provider)) = state
             .db
             .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
@@ -3356,7 +3782,7 @@ fn read_codex_gateway_target_blocking(state: &AppState) -> (Option<String>, Opti
                     .pointer("/auth/OPENAI_API_KEY")
                     .and_then(Value::as_str)
                     .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
+                    .filter(|s| !s.is_empty() && !is_proxy_placeholder_key(s));
             }
         }
     }
@@ -4777,5 +5203,127 @@ mod tests {
             select_desktop_installer_info(&too_small_manifest, "macos", "aarch64", r2_base)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn apply_model_catalog_to_settings_places_default_first_and_preserves_siblings() {
+        let mut settings = json!({
+            "auth": { "OPENAI_API_KEY": "sk-test" },
+            "modelCatalog": {
+                "officialSpeedTiers": true,
+                "autoReviewModel": "gpt-5.3-codex",
+                "models": [
+                    { "model": "gpt-6-astra" }
+                ]
+            }
+        });
+
+        let (ids, changed) = apply_model_catalog_to_settings(
+            &mut settings,
+            "gemini-4-carbon",
+            Some(vec![
+                json!({
+                    "model": "gpt-6-astra",
+                    "displayName": "gpt-6-astra",
+                    "contextWindow": 272000,
+                    "rowId": "view-only-row-1"
+                }),
+                json!({
+                    "model": "gemini-4-carbon",
+                    "displayName": "Gemini 4 Carbon",
+                    "contextWindow": 1048576,
+                    "reasoningLevels": ["low", "medium", "high"],
+                    "extraNoise": "drop-me"
+                }),
+                json!({
+                    "model": "gpt-6-astra",
+                    "displayName": "duplicate-ignored"
+                }),
+            ]),
+        )
+        .expect("apply non-empty catalog");
+
+        assert!(changed);
+        assert_eq!(ids, vec!["gemini-4-carbon", "gpt-6-astra"]);
+        assert_eq!(settings["modelCatalog"]["officialSpeedTiers"], json!(true));
+        assert_eq!(
+            settings["modelCatalog"]["autoReviewModel"],
+            json!("gpt-5.3-codex")
+        );
+        let models = settings["modelCatalog"]["models"].as_array().unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0]["model"], json!("gemini-4-carbon"));
+        assert!(models[0].get("extraNoise").is_none());
+        assert_eq!(models[1]["model"], json!("gpt-6-astra"));
+        assert!(models[1].get("rowId").is_none());
+
+        // Same payload again should report changed = false
+        let (_, changed_again) = apply_model_catalog_to_settings(
+            &mut settings,
+            "gemini-4-carbon",
+            Some(vec![
+                json!({
+                    "model": "gemini-4-carbon",
+                    "displayName": "Gemini 4 Carbon",
+                    "contextWindow": 1048576,
+                    "reasoningLevels": ["low", "medium", "high"]
+                }),
+                json!({
+                    "model": "gpt-6-astra",
+                    "displayName": "gpt-6-astra",
+                    "contextWindow": 272000
+                }),
+            ]),
+        )
+        .expect("reapply same catalog");
+        assert!(!changed_again);
+
+        // Clearing models preserves non-models keys
+        let (cleared_ids, cleared_changed) =
+            apply_model_catalog_to_settings(&mut settings, "gpt-6-astra", None)
+                .expect("clear catalog");
+        assert!(cleared_ids.is_empty());
+        assert!(cleared_changed);
+        assert!(settings["modelCatalog"].get("models").is_none());
+        assert_eq!(settings["modelCatalog"]["officialSpeedTiers"], json!(true));
+
+        // When only models existed, clearing removes empty modelCatalog object
+        let mut minimal = json!({
+            "modelCatalog": {
+                "models": [{ "model": "gpt-6-astra" }]
+            }
+        });
+        let (_, minimal_changed) =
+            apply_model_catalog_to_settings(&mut minimal, "gpt-6-astra", Some(vec![]))
+                .expect("clear empty wrapper");
+        assert!(minimal_changed);
+        assert!(minimal.get("modelCatalog").is_none());
+    }
+
+    #[test]
+    fn apply_model_catalog_inserts_missing_default_at_index_zero() {
+        let mut settings = json!({});
+        let (ids, changed) = apply_model_catalog_to_settings(
+            &mut settings,
+            "claude-opus-5-5",
+            Some(vec![json!({ "model": "gpt-6-astra" })]),
+        )
+        .expect("apply catalog with missing default");
+        assert!(changed);
+        assert_eq!(ids, vec!["claude-opus-5-5", "gpt-6-astra"]);
+    }
+
+    #[test]
+    fn loopback_and_proxy_placeholder_helpers_cover_edge_cases() {
+        assert!(is_loopback_gateway_url("http://127.0.0.1:15721/v1"));
+        assert!(is_loopback_gateway_url("http://localhost:15721/v1"));
+        assert!(is_loopback_gateway_url("http://[::1]:15721/v1"));
+        assert!(is_loopback_gateway_url("http://app.localhost:8080/v1"));
+        assert!(!is_loopback_gateway_url("https://api.oioibot.com/v1"));
+        assert!(!is_loopback_gateway_url(""));
+
+        assert!(is_proxy_placeholder_key("PROXY_MANAGED"));
+        assert!(is_proxy_placeholder_key("sk-PROXY_MANAGED"));
+        assert!(!is_proxy_placeholder_key("sk-realkey123456"));
     }
 }

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { CodexCatalogModel } from "@/types";
 
 export interface OiOiUserSummary {
   id: number;
@@ -122,6 +123,23 @@ export interface OiOiSwitchGroupView {
   groups: OiOiGroupOption[];
   defaultModel: string;
   models: string[];
+}
+
+export interface OiOiSaveModelConfigRequest {
+  defaultModel: string;
+  catalogModels?: CodexCatalogModel[] | null;
+  enableRouting?: boolean;
+  exitRouting?: boolean;
+}
+
+export interface OiOiSaveModelConfigView {
+  currentModel: string;
+  catalogModels: string[];
+  mode: string;
+  routingAutoEnabled: boolean;
+  routingExited: boolean;
+  routingError?: string | null;
+  catalogChanged: boolean;
 }
 
 export interface OiOiCodexPlan {
@@ -460,6 +478,13 @@ export const oioiAccountApi = {
 
   setModel: (model: string): Promise<string> =>
     invoke("oioi_account_set_model", { model }),
+
+  fetchModels: (): Promise<string[]> => invoke("oioi_account_fetch_models"),
+
+  saveModelConfig: (
+    request: OiOiSaveModelConfigRequest,
+  ): Promise<OiOiSaveModelConfigView> =>
+    invoke("oioi_account_save_model_config", { request }),
 
   logout: (): Promise<boolean> => invoke("oioi_account_logout"),
 

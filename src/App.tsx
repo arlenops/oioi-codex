@@ -20,14 +20,14 @@ import {
   Search,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Provider, VisibleApps } from "@/types";
+import type { CodexCatalogModel, Provider, VisibleApps } from "@/types";
 import { KNOWN_APP_TYPES, type AppTypeFilter } from "@/types/usage";
 import type { EnvConflict } from "@/types/env";
 import type { SubscriptionQuota } from "@/types/subscription";
 import { invalidateGrokCliLoginCaches } from "@/lib/query/subscription";
 import { providersQueryOptions, useProvidersQuery } from "@/lib/query/queries";
 import { useSettingsQuery } from "@/lib/query/settings";
-import { proxyKeys } from "@/lib/query/proxy";
+import { proxyKeys, useAppMode } from "@/lib/query/proxy";
 import { piApi } from "@/lib/api/pi";
 import { providersApi } from "@/lib/api/providers";
 import { settingsApi } from "@/lib/api/settings";
@@ -93,7 +93,10 @@ import {
   CodexModeIcon,
   OIOI_MANAGED_PROVIDER_ID,
 } from "@/components/providers/codexModeDisplay";
-import { extractCodexModelName } from "@/utils/codexConfigUtils";
+import {
+  extractCodexBaseUrl,
+  extractCodexModelName,
+} from "@/utils/codexConfigUtils";
 import {
   hasOpencodeDefinition,
   isNativeOpencodeConfig,
@@ -245,6 +248,7 @@ function App() {
 
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp = sharedFeatureAppOf(activeApp);
+  const { data: codexAppModeView } = useAppMode("codex", activeApp === "codex");
   const [currentView, setCurrentView] = useState<View>(readStoredView);
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection>("general");
@@ -1661,7 +1665,11 @@ function App() {
   };
 
   const handleOiOiProvidersMutated = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ["providers", "codex"] });
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["providers", "codex"] }),
+      queryClient.invalidateQueries({ queryKey: proxyKeys.status }),
+      queryClient.invalidateQueries({ queryKey: proxyKeys.takeoverStatus }),
+    ]);
   }, [queryClient]);
 
   const listCallbacks = {
@@ -1686,32 +1694,44 @@ function App() {
   };
 
   const managedCodexProvider =
-    modeAppId === "codex" ? providers[OIOI_MANAGED_PROVIDER_ID] : undefined;
+    activeApp === "codex" ? providers[OIOI_MANAGED_PROVIDER_ID] : undefined;
   const managedCurrentModel = useMemo(() => {
     const cfg = managedCodexProvider?.settingsConfig?.config;
     return typeof cfg === "string"
       ? (extractCodexModelName(cfg) ?? "").trim() || undefined
       : undefined;
   }, [managedCodexProvider]);
-  const managedCatalogModels = useMemo(() => {
+  const managedBaseUrl = useMemo(() => {
+    const cfg = managedCodexProvider?.settingsConfig?.config;
+    return typeof cfg === "string"
+      ? extractCodexBaseUrl(cfg)?.trim() || undefined
+      : undefined;
+  }, [managedCodexProvider]);
+  const managedCatalogEntries = useMemo(() => {
     const rawModels = (
       managedCodexProvider?.settingsConfig as
-        | { modelCatalog?: { models?: Array<{ model?: unknown }> } }
+        | { modelCatalog?: { models?: CodexCatalogModel[] } }
         | undefined
     )?.modelCatalog?.models;
-    if (!Array.isArray(rawModels)) return undefined;
+    if (!Array.isArray(rawModels) || rawModels.length === 0) return undefined;
+    const entries = rawModels.filter((item): item is CodexCatalogModel =>
+      Boolean(item && typeof item.model === "string" && item.model.trim()),
+    );
+    return entries.length > 0 ? entries : undefined;
+  }, [managedCodexProvider]);
+  const managedCatalogModels = useMemo(() => {
+    if (!managedCatalogEntries) return undefined;
     const seen = new Set<string>();
     const list: string[] = [];
-    for (const item of rawModels) {
-      const modelName =
-        typeof item?.model === "string" ? item.model.trim() : "";
+    for (const item of managedCatalogEntries) {
+      const modelName = item.model.trim();
       if (modelName && !seen.has(modelName)) {
         seen.add(modelName);
         list.push(modelName);
       }
     }
     return list;
-  }, [managedCodexProvider]);
+  }, [managedCatalogEntries]);
 
   const mirrorPlaceholderCard =
     activeApp === "codex" &&
@@ -1764,6 +1784,9 @@ function App() {
               <OiOiAccountPanel
                 managedCurrentModel={managedCurrentModel}
                 managedCatalogModels={managedCatalogModels}
+                managedCatalogEntries={managedCatalogEntries}
+                managedBaseUrl={managedBaseUrl}
+                codexAppMode={codexAppModeView?.mode ?? "direct"}
                 onProvidersMutated={handleOiOiProvidersMutated}
                 onAuthStateChange={setOioiAuthenticated}
                 onUnreadPortalCountChange={setUnreadPortalCount}
@@ -1803,6 +1826,11 @@ function App() {
         <div className="space-y-4">
           {activeApp === "codex" ? (
             <OiOiAccountPanel
+              managedCurrentModel={managedCurrentModel}
+              managedCatalogModels={managedCatalogModels}
+              managedCatalogEntries={managedCatalogEntries}
+              managedBaseUrl={managedBaseUrl}
+              codexAppMode={codexAppModeView?.mode ?? "direct"}
               onProvidersMutated={handleOiOiProvidersMutated}
               onAuthStateChange={setOioiAuthenticated}
               onUnreadPortalCountChange={setUnreadPortalCount}

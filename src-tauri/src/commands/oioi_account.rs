@@ -4,7 +4,8 @@ use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
     OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
     OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView, OiOiPortalInboxView,
-    OiOiPortalTicket, OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
+    OiOiPortalTicket, OiOiSaveModelConfigRequest, OiOiSaveModelConfigView, OiOiSessionView,
+    OiOiStatusView, OiOiSwitchGroupView,
 };
 use crate::store::AppState;
 
@@ -47,6 +48,20 @@ pub async fn oioi_account_set_model(
     model: String,
 ) -> Result<String, String> {
     oioi_account::set_model(&app, state.inner(), model).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_fetch_models(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    oioi_account::fetch_upstream_models(state.inner()).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_save_model_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: OiOiSaveModelConfigRequest,
+) -> Result<OiOiSaveModelConfigView, String> {
+    oioi_account::save_model_config(&app, state.inner(), request).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
