@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.13] - 2026-12-08
+
+### Changed
+
+- Hid all user-facing Aggregation (`stack`) mode entries, help items, and `StackSettingsSheet` in the OiOi Codex view ([SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx)), keeping Direct / Routing mode switching, `Codex Official` / `Codex Mirror` compute modes, and `staleClients` catalog-restart notices intact.
+- Automatically downgraded any legacy `stack` mode state to `route` (preserving `proxy_route`) both during app startup ([lib.rs](src-tauri/src/lib.rs)) and when mounting [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx).
+- Cleaned Aggregation wording from top-nav menu items, privacy filter hints, pause-official-login descriptions, and routing settings ([zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)).
+
 ## [0.4.12] - 2026-12-08
 
 ### Added

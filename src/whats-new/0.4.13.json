@@ -1,0 +1,20 @@
+{
+  "version": "0.4.13",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "隐藏聚合模式入口，模式切换精简为直连 / 路由，保留官方与镜像双模式",
+      "en": "Hid Aggregation mode entries; kept Direct / Routing and Official / Mirror switching"
+    },
+    {
+      "type": "improve",
+      "zh": "历史停留在聚合模式的配置将在启动或进入页面时自动平滑降级为路由模式",
+      "en": "Automatically downgrades legacy Aggregation mode states to Routing on startup"
+    },
+    {
+      "type": "improve",
+      "zh": "同步清理顶栏菜单与设置说明中的聚合模式文案，保留模型目录重启提醒",
+      "en": "Cleaned Aggregation copy in menus and settings while keeping stale-catalog restart notices"
+    }
+  ]
+}

@@ -534,7 +534,7 @@
       },
       "privacyFilter": {
         "title": "Privacy Filter",
-        "description": "When on, the proxy replaces personal data (email, phone number, national ID, bank card, IP) and secrets (API keys, tokens, passwords, private keys) in user input and system prompts with placeholders such as [EMAIL] and [SECRET] before forwarding. When off, requests are forwarded unchanged. Placeholders follow the interface language. This is a local, rule-based filter and replacements can't be undone. It applies in Routing and Aggregation modes; in Direct mode, requests don't pass through OiOi-Codex and aren't filtered. Model replies, thinking blocks, tool-call arguments, and images are left unchanged; tool results are left unchanged by default and can be included with the switch below. Loopback addresses such as 127.0.0.1 don't count as IPs. Ported from packyme/privacy-filter.",
+        "description": "When on, the proxy replaces personal data (email, phone number, national ID, bank card, IP) and secrets (API keys, tokens, passwords, private keys) in user input and system prompts with placeholders such as [EMAIL] and [SECRET] before forwarding. When off, requests are forwarded unchanged. Placeholders follow the interface language. This is a local, rule-based filter and replacements can't be undone. It applies in Routing mode; in Direct mode, requests don't pass through OiOi-Codex and aren't filtered. Model replies, thinking blocks, tool-call arguments, and images are left unchanged; tool results are left unchanged by default and can be included with the switch below. Loopback addresses such as 127.0.0.1 don't count as IPs. Ported from packyme/privacy-filter.",
         "enabled": "Enable privacy filter",
         "filterToolResults": "Also filter tool results",
         "filterToolResultsDescription": "Tool results such as file contents and command output are replaced too. The model then sees only placeholders: Edit / apply_patch can fail because they no longer match the original text, and a full-file rewrite can write placeholders into your real files. Turn this on only if you accept that."
@@ -945,8 +945,8 @@
     },
     "codexPauseOfficialLogin": {
       "title": "Pause the official login",
-      "description": "Turn this on when the official quota is used up and Codex has locked the send button; third-party models in Aggregation and Routing keep working. Fully quit and reopen Codex after turning it on or off.",
-      "help": "Turn this on when the official quota is used up and Codex has locked the send button (even third-party models can't be sent). Codex then stops using the official login, so it no longer locks the send button over the official quota, and third-party models in Aggregation and Routing keep working. The login stays saved on this computer; you are not signed out. Applies only in Routing or Aggregation mode; Direct is unaffected. While it's on: official models can't be used and you'll be asked to pick a third-party model; Codex hides account and usage info and may show its onboarding questions on the first launch; your existing threads under Projects in the sidebar are hidden for now (not lost; they come back when you turn this off); new sessions are recorded under the custom group and become view-only after you switch back to official. Turn it off once the official quota is back. Fully quit and reopen Codex after turning it on or off.",
+      "description": "Turn this on when the official quota is used up and Codex has locked the send button; third-party models in Routing keep working. Fully quit and reopen Codex after turning it on or off.",
+      "help": "Turn this on when the official quota is used up and Codex has locked the send button (even third-party models can't be sent). Codex then stops using the official login, so it no longer locks the send button over the official quota, and third-party models in Routing keep working. The login stays saved on this computer; you are not signed out. Applies only in Routing mode; Direct is unaffected. While it's on: official models can't be used and you'll be asked to pick a third-party model; Codex hides account and usage info and may show its onboarding questions on the first launch; your existing threads under Projects in the sidebar are hidden for now (not lost; they come back when you turn this off); new sessions are recorded under the custom group and become view-only after you switch back to official. Turn it off once the official quota is back. Fully quit and reopen Codex after turning it on or off.",
       "pausedToast": "Official login paused. Fully quit and reopen Codex for it to take effect",
       "resumedToast": "Official login resumed. Fully quit and reopen Codex for it to take effect",
       "saveFailed": "Failed to save: {{error}}"
@@ -4674,7 +4674,7 @@
   "routingSettings": {
     "service": "Service",
     "serviceName": "Routing service",
-    "serviceHelp": "In routing and Aggregation modes, requests go through the routing service on this machine before reaching the provider. It starts automatically when an app enters either mode.",
+    "serviceHelp": "In Routing mode, requests go through the routing service on this machine before reaching the provider. It starts automatically when an app enters Routing mode.",
     "runningFor": "Running · up {{uptime}}",
     "uptimeHours": "{{hours}} h {{minutes}} min",
     "uptimeMinutes": "{{minutes}} min",
@@ -4697,13 +4697,13 @@
     "logging": "Record request usage",
     "loggingHelp": "When off, Usage has no per-request details for routed requests.",
     "usingApps": "Apps using routing · {{count}}",
-    "noApps": "No app is using routing. Enter it from the Routing or Aggregation tab on an app's page.",
+    "noApps": "No app is using routing. Enter it from the Routing tab on an app's page.",
     "routeDetail": "Routing to {{name}}",
     "stackDetail": "Default {{name}}",
     "goTo": "Open",
     "exitAll": "Switch all back to direct",
     "exitAllTitle": "Switch every app back to direct?",
-    "exitAllMessage": "Apps in routing or Aggregation mode get their direct config written back, then the routing service stops. Route targets, queues and aggregation lists are kept.",
+    "exitAllMessage": "Apps in Routing mode get their direct config written back, then the routing service stops. Route targets and queues are kept.",
     "exitAllConfirm": "Switch all back to direct",
     "failoverHelp": "Tune each app's timeouts, retries and circuit breaker here. Queues are managed on each app's Routing tab."
   },
@@ -5617,8 +5617,8 @@
     "toggleTheme": "Toggle appearance",
     "moreOptions": "More options",
     "addProvider": "Add custom provider",
-    "showAdvancedModes": "Show routing / aggregation modes",
-    "hideAdvancedModes": "Hide routing / aggregation modes",
+    "showAdvancedModes": "Show direct / routing modes",
+    "hideAdvancedModes": "Hide direct / routing modes",
     "configDirectory": "Config directory",
     "checkUpdates": "Check for updates",
     "openAccountLogin": "Sign in with OiOi",

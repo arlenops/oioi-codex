@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { badgeVariants } from "@/components/ui/badge";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { cn } from "@/lib/utils";
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -98,9 +98,14 @@ interface SwitchModePanelProps extends ListCallbacks {
   onViewChange?: (app: AppIdWith<"routeMode">, view: AppMode) => void;
 }
 
-/** Gemini CLI、Grok Build、Claude Desktop 没有聚合模式（Q6）：那一格隐藏，前两格位置不变。 */
-const modesFor = (app: AppIdWith<"routeMode">): AppMode[] =>
-  appHas(app, "stack") ? ["direct", "route", "stack"] : ["direct", "route"];
+/** Gemini CLI、Grok Build、Claude Desktop 与 OiOi 视图没有聚合模式：仅保留直连与路由两格。 */
+const modesFor = (
+  app: AppIdWith<"routeMode">,
+  oioiVisual: boolean,
+): AppMode[] =>
+  !oioiVisual && appHas(app, "stack")
+    ? ["direct", "route", "stack"]
+    : ["direct", "route"];
 
 /**
  * 切换式应用的供应商页（v7 S1–S3）：模式行 → 通知槽 → 按查看的模式分区的列表。
@@ -132,13 +137,43 @@ export function SwitchModePanel({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const appName = APP_DISPLAY_NAME[app];
-  const modes = modesFor(app);
+  const modes = modesFor(app, oioiVisual);
 
   const { data: modeView } = useAppMode(app);
-  const active: AppMode =
-    modeView && modes.includes(modeView.mode) ? modeView.mode : "direct";
+  const isHiddenStackActive = oioiVisual && modeView?.mode === "stack";
+  const active: AppMode = isHiddenStackActive
+    ? "route"
+    : modeView && modes.includes(modeView.mode)
+      ? modeView.mode
+      : "direct";
   const directId = modeView?.directProviderId ?? null;
   const routeId = modeView?.routeProviderId ?? null;
+
+  const downgradedStackKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isHiddenStackActive) return;
+    const key = `${app}:${routeId ?? ""}`;
+    if (downgradedStackKeyRef.current === key) return;
+    downgradedStackKeyRef.current = key;
+
+    void proxyApi
+      .setProxyTakeoverForApp(app, true, false, routeId)
+      .then(async () => {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: proxyKeys.status }),
+          queryClient.invalidateQueries({ queryKey: proxyKeys.takeoverStatus }),
+          queryClient.invalidateQueries({ queryKey: ["providers", app] }),
+        ]);
+        providersApi.updateTrayMenu().catch(() => undefined);
+      })
+      .catch((error) => {
+        downgradedStackKeyRef.current = null;
+        console.error(
+          "[SwitchModePanel] Failed to downgrade hidden stack mode:",
+          error,
+        );
+      });
+  }, [app, isHiddenStackActive, queryClient, routeId]);
 
   // 离开页面再回来、或生效的模式变了，一律落在生效的那格（「查看中」不持久化）
   const [view, setView] = useState<AppMode>(active);
@@ -442,13 +477,14 @@ export function SwitchModePanel({
     );
   }
   if (startupFailure) {
+    const failureMode = !oioiVisual && startupFailure.stack ? "stack" : "route";
     notices.push(
       <Notice
         key="startup"
         tone="warning"
         title={t("mode.notice.attachFailed", {
           app: appName,
-          mode: t(`mode.names.${startupFailure.stack ? "stack" : "route"}`),
+          mode: t(`mode.names.${failureMode}`),
         })}
         onDismiss={onDismissStartupFailure}
         dismissLabel={t("common.close")}
@@ -458,11 +494,7 @@ export function SwitchModePanel({
             size="compact"
             onClick={() =>
               void modeActions
-                .enter(
-                  startupFailure.stack ? "stack" : "route",
-                  routeId,
-                  nameOf(routeId),
-                )
+                .enter(failureMode, routeId, nameOf(routeId))
                 .then(() => onDismissStartupFailure?.())
                 .catch((error) =>
                   toast.error(
@@ -764,7 +796,7 @@ export function SwitchModePanel({
         />
       )}
 
-      {app === "codex" && (
+      {app === "codex" && !oioiVisual && (
         <StackSettingsSheet
           open={stackSettingsOpen}
           onOpenChange={setStackSettingsOpen}

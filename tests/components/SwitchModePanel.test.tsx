@@ -85,6 +85,7 @@ function renderPanel(
   app: AppIdWith<"routeMode">,
   providers: Record<string, Provider>,
   onSwitch = vi.fn(),
+  options: { oioiVisual?: boolean } = {},
 ) {
   const queryClient = createTestQueryClient();
   const statusSlot = document.createElement("div");
@@ -98,6 +99,7 @@ function renderPanel(
       />
       <SwitchModePanel
         app={app}
+        oioiVisual={options.oioiVisual}
         statusSlot={statusSlot}
         providers={providers}
         currentProviderId={Object.keys(providers)[0] ?? ""}
@@ -1006,5 +1008,88 @@ describe("SwitchModePanel — pause the Codex official login", () => {
     expect(
       screen.queryByRole("switch", { name: TOGGLE }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("SwitchModePanel — OiOi visual hides aggregation", () => {
+  it("hides the Aggregation tab and help entry while preserving stale-clients notice", async () => {
+    const user = userEvent.setup();
+    mockMode("route", "oioi-managed");
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_proxy_stack`, () =>
+        HttpResponse.json({
+          active: false,
+          members: [],
+          staleClients: { daemon: false, others: true },
+          staleRevision: "r1",
+        }),
+      ),
+    );
+
+    renderPanel(
+      "codex",
+      { "oioi-managed": provider("oioi-managed") },
+      vi.fn(),
+      { oioiVisual: true },
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /mode\.names\.direct/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /mode\.names\.route/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /mode\.names\.stack/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("proxy.stackMode.codexStale.title"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "mode.help.title" }));
+    expect(
+      (await screen.findAllByText("mode.help.direct")).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("mode.help.route").length).toBeGreaterThan(0);
+    expect(screen.queryByText("mode.help.stack")).not.toBeInTheDocument();
+  });
+
+  it("treats legacy stack mode as route and silently downgrades to route once", async () => {
+    mockMode("stack", "oioi-managed");
+    const calls: unknown[] = [];
+    server.use(
+      http.post(
+        `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
+        async ({ request }) => {
+          calls.push(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+    );
+
+    renderPanel(
+      "codex",
+      { "oioi-managed": provider("oioi-managed") },
+      vi.fn(),
+      { oioiVisual: true },
+    );
+
+    expect(
+      await screen.findByLabelText("mode.status.routeLead oioi-managed"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /mode\.names\.stack/ }),
+    ).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(calls).toEqual([
+        {
+          appType: "codex",
+          enabled: true,
+          stack: false,
+          route: "oioi-managed",
+        },
+      ]);
+    });
   });
 });

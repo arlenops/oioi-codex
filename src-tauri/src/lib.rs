@@ -1432,6 +1432,26 @@ pub fn run() {
                 // 定下各应用的直连 / 代理模式（处理旧版遗留的接管状态），再把代理模式的
                 // 应用接上。要排在通用配置片段的自动提取之后：它读的是直连的 live。
                 crate::mode::controller::startup(&state).await;
+                if let Ok(view) = crate::mode::controller::app_mode_view(
+                    &state,
+                    &crate::app_config::AppType::Codex,
+                ) {
+                    if view.mode == "stack" {
+                        log::info!(
+                            "[MODE] OiOi-Codex 已隐藏聚合模式，启动时自动将 Codex 降级为路由模式"
+                        );
+                        if let Err(err) = crate::mode::controller::enter_with_route(
+                            &state,
+                            &crate::app_config::AppType::Codex,
+                            false,
+                            view.route_provider_id.as_deref(),
+                        )
+                        .await
+                        {
+                            log::warn!("[MODE] 自动将 Codex 从聚合降级为路由失败: {err}");
+                        }
+                    }
+                }
                 // #8268 测试版给 agy 装过包装脚本、改过 shell 启动文件，撤掉带标记的部分。
                 if let Err(e) =
                     crate::services::provider::agy_direct::migrate_legacy_launcher(&state.db)
