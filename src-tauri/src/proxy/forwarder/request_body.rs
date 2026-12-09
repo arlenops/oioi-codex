@@ -10,6 +10,7 @@ pub struct ForwardBody {
     first: Option<Value>,
     bytes: Bytes,
     model: Option<Value>,
+    raw_passthrough: bool,
     #[cfg(test)]
     pub(super) replay_count: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -21,6 +22,19 @@ impl ForwardBody {
             first: Some(body),
             bytes,
             model,
+            raw_passthrough: false,
+            #[cfg(test)]
+            replay_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+
+    pub fn from_raw(metadata_body: Value, bytes: Bytes) -> Self {
+        let model = metadata_body.get("model").cloned();
+        Self {
+            first: Some(metadata_body),
+            bytes,
+            model,
+            raw_passthrough: true,
             #[cfg(test)]
             replay_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
@@ -30,10 +44,21 @@ impl ForwardBody {
         self.first.as_ref().expect("initial body has not been sent")
     }
 
+    pub(super) fn raw_passthrough_bytes(&self) -> Option<&Bytes> {
+        self.raw_passthrough.then_some(&self.bytes)
+    }
+
     pub(super) fn replay(&self) -> Result<Value, ProxyError> {
         #[cfg(test)]
         self.replay_count
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if self.raw_passthrough {
+            let mut body = serde_json::Map::new();
+            if let Some(model) = &self.model {
+                body.insert("model".to_string(), model.clone());
+            }
+            return Ok(Value::Object(body));
+        }
         let mut body: Value = if self.bytes.is_empty() {
             Value::Null
         } else {

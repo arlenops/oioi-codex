@@ -4994,7 +4994,24 @@
       "sourceButton": "来源：{{source}}"
     },
     "source": {
+      "builtin": "OiOi 内置",
       "local": "本地"
+    },
+    "builtin": {
+      "sectionTitle": "OiOi 内置技能",
+      "sectionHint": "随客户端内置，离线可用，一键安装到 Codex",
+      "badge": "内置",
+      "install": "一键安装",
+      "installing": "安装中…",
+      "update": "更新",
+      "updating": "更新中…",
+      "enableCodex": "启用到 Codex",
+      "enabled": "已启用",
+      "locate": "定位",
+      "toastInstalled": "已安装 {{name}} 并启用到 Codex",
+      "toastUpdated": "已更新 {{name}}",
+      "toastEnabled": "已将 {{name}} 启用到 Codex",
+      "toastFailed": "安装内置 Skill 失败"
     },
     "bulk": {
       "selected": "已选 {{count}}",

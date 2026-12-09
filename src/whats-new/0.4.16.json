@@ -1,0 +1,20 @@
+{
+  "version": "0.4.16",
+  "items": [
+    {
+      "type": "new",
+      "zh": "内置 chatgpt-image 生图 Skill，支持一键安装",
+      "en": "Bundled the chatgpt-image generate/edit Skill with one-click install to Codex"
+    },
+    {
+      "type": "new",
+      "zh": "自动读取 Codex 配置与密钥，免配 Key 双模式可用",
+      "en": "Auto-reads Codex config and key for zero-setup image generation in both modes"
+    },
+    {
+      "type": "improve",
+      "zh": "本地代理支持 /images/edits 表单透传，路由模式可直接改图",
+      "en": "Added multipart/form-data passthrough for /images/edits in More Models mode"
+    }
+  ]
+}

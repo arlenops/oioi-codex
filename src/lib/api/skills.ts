@@ -67,6 +67,21 @@ export interface InstalledSkill {
   updatedAt: number;
 }
 
+/** OiOi-Codex 客户端内置技能条目 */
+export interface BuiltinSkillInfo {
+  id: string;
+  name: string;
+  description: string;
+  directory: string;
+  version: string;
+  model: string;
+  contentHash: string;
+  installed: boolean;
+  installedId?: string;
+  enabledInCodex: boolean;
+  updateAvailable: boolean;
+}
+
 export interface SkillUninstallResult {
   backupPath?: string;
   preservedPiPath?: string;
@@ -208,6 +223,16 @@ export const skillsApi = {
   /** 获取所有已安装的 Skills */
   async getInstalled(): Promise<InstalledSkill[]> {
     return await invoke("get_installed_skills");
+  },
+
+  /** 获取客户端内置的一键安装 Skills */
+  async getBuiltin(): Promise<BuiltinSkillInfo[]> {
+    return await invoke("get_builtin_skills");
+  },
+
+  /** 安装或更新客户端内置 Skill，并启用到指定应用 */
+  async installBuiltin(id: string, currentApp: AppId): Promise<InstalledSkill> {
+    return await invoke("install_builtin_skill", { id, currentApp });
   },
 
   /** 刷新本地 Skill 的过期元数据，返回实际更新的数量 */

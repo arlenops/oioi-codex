@@ -7,6 +7,7 @@ import en from "@/i18n/locales/en.json";
 import UnifiedSkillsPanel from "@/components/skills/UnifiedSkillsPanel";
 import { settingsApi, skillsApi } from "@/lib/api";
 import type {
+  BuiltinSkillInfo,
   InstalledSkill,
   SkillBackupEntry,
   SkillRepoFailure,
@@ -20,6 +21,7 @@ const m = vi.hoisted(() => ({
   bulkToggle: vi.fn(),
   uninstall: vi.fn(),
   importSkills: vi.fn(),
+  installBuiltin: vi.fn(),
   installFromZip: vi.fn(),
   deleteBackup: vi.fn(),
   restoreBackup: vi.fn(),
@@ -31,6 +33,7 @@ const m = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastWarning: vi.fn(),
   toastInfo: vi.fn(),
+  builtin: [] as BuiltinSkillInfo[],
   installed: [] as InstalledSkill[],
   backups: [] as SkillBackupEntry[],
   updates: [] as SkillUpdateInfo[],
@@ -64,6 +67,13 @@ vi.mock("@/hooks/useSkills", () => ({
     isLoading: false,
     isError: false,
     refetch: vi.fn(),
+  }),
+  useBuiltinSkills: () => ({
+    data: m.builtin,
+  }),
+  useInstallBuiltinSkill: () => ({
+    mutateAsync: m.installBuiltin,
+    isPending: false,
   }),
   useRefreshLocalSkillMetadata: () => ({}),
   useSkillBackups: () => ({
@@ -176,13 +186,42 @@ async function openMenu(trigger: string, item: string) {
 }
 
 describe("UnifiedSkillsPanel", () => {
+  const makeBuiltin = (
+    overrides: Partial<BuiltinSkillInfo> = {},
+  ): BuiltinSkillInfo => ({
+    id: "builtin:chatgpt-image",
+    name: "chatgpt-image",
+    description: "Built-in chatgpt-image drawing skill",
+    directory: "chatgpt-image",
+    version: "1.0.0",
+    model: "chatgpt-image",
+    contentHash: "hash-v1",
+    installed: false,
+    enabledInCodex: false,
+    updateAvailable: false,
+    ...overrides,
+  });
+
   beforeEach(() => {
+    m.builtin = [];
     m.installed = [];
     m.backups = [];
     m.updates = [];
     m.repoFailures = [];
     m.checking = false;
     m.visibleApps = ["claude", "codex", "pi"];
+    m.installBuiltin.mockReset().mockImplementation(async ({ id }) =>
+      makeSkill({
+        id,
+        name: "chatgpt-image",
+        directory: "chatgpt-image",
+        repoOwner: undefined,
+        repoName: undefined,
+        repoBranch: undefined,
+        contentHash: "hash-v1",
+        apps: { codex: true },
+      }),
+    );
     m.scanUnmanaged.mockReset().mockResolvedValue({
       data: [
         {
@@ -1063,5 +1102,114 @@ describe("UnifiedSkillsPanel", () => {
     );
     expect(m.toastError).not.toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
+  });
+
+  it("renders built-in chatgpt-image card and supports one-click install to Codex", async () => {
+    m.builtin = [makeBuiltin()];
+    renderPanel();
+
+    const section = screen.getByTestId("builtin-skills-section");
+    expect(
+      within(section).getByTestId("builtin-skill-row-chatgpt-image"),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getAllByText("chatgpt-image").length,
+    ).toBeGreaterThanOrEqual(1);
+    await userEvent.click(
+      within(section).getByRole("button", {
+        name: "skillsPage.builtin.install",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(m.installBuiltin).toHaveBeenCalledWith({
+        id: "builtin:chatgpt-image",
+        currentApp: "codex",
+      }),
+    );
+    expect(m.toastSuccess).toHaveBeenCalledWith(
+      "skillsPage.builtin.toastInstalled",
+      { closeButton: true },
+    );
+  });
+
+  it("shows enabled badge and built-in source label when installed in Codex", () => {
+    m.builtin = [
+      makeBuiltin({
+        installed: true,
+        installedId: "builtin:chatgpt-image",
+        enabledInCodex: true,
+      }),
+    ];
+    m.installed = [
+      makeSkill({
+        id: "builtin:chatgpt-image",
+        name: "chatgpt-image",
+        directory: "chatgpt-image",
+        repoOwner: undefined,
+        repoName: undefined,
+        repoBranch: undefined,
+        contentHash: "hash-v1",
+        apps: { codex: true },
+      }),
+    ];
+    renderPanel();
+
+    const section = screen.getByTestId("builtin-skills-section");
+    expect(
+      within(section).getByText("skillsPage.builtin.enabled"),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByRole("button", {
+        name: "skillsPage.builtin.locate",
+      }),
+    ).toBeInTheDocument();
+
+    const matrix = screen.getByTestId("skills-matrix");
+    expect(
+      within(matrix).getByText("skillsPage.source.builtin"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows update button when installed hash differs from bundled skill", async () => {
+    m.builtin = [
+      makeBuiltin({
+        installed: true,
+        installedId: "builtin:chatgpt-image",
+        enabledInCodex: true,
+        updateAvailable: true,
+        contentHash: "hash-v2",
+      }),
+    ];
+    m.installed = [
+      makeSkill({
+        id: "builtin:chatgpt-image",
+        name: "chatgpt-image",
+        directory: "chatgpt-image",
+        repoOwner: undefined,
+        repoName: undefined,
+        repoBranch: undefined,
+        contentHash: "hash-v1",
+        apps: { codex: true },
+      }),
+    ];
+    renderPanel();
+
+    const section = screen.getByTestId("builtin-skills-section");
+    await userEvent.click(
+      within(section).getByRole("button", {
+        name: "skillsPage.builtin.update",
+      }),
+    );
+    await waitFor(() =>
+      expect(m.installBuiltin).toHaveBeenCalledWith({
+        id: "builtin:chatgpt-image",
+        currentApp: "codex",
+      }),
+    );
+    expect(m.toastSuccess).toHaveBeenCalledWith(
+      "skillsPage.builtin.toastUpdated",
+      { closeButton: true },
+    );
   });
 });

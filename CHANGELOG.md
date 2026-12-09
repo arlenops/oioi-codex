@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.16] - 2026-12-10
+
+### Added
+
+- Bundled the `chatgpt-image` Codex Skill ([SKILL.md](src-tauri/builtin-skills/chatgpt-image/SKILL.md) + zero-dependency Node.js runner [chatgpt_image.mjs](src-tauri/builtin-skills/chatgpt-image/scripts/chatgpt_image.mjs)) supporting OpenAI Images API (`/v1/images/generations` and `/v1/images/edits`) with automatic Codex `config.toml` / `auth.json` credential resolution, non-destructive output saving, and secret redaction.
+- Added built-in Skills catalog, hash-based update detection, and one-click install/update to Codex in the backend ([builtin.rs](src-tauri/src/services/skill/builtin.rs), [skill.rs](src-tauri/src/commands/skill.rs), [lib.rs](src-tauri/src/lib.rs)) and Skills page ([BuiltinSkillsSection.tsx](src/components/skills/BuiltinSkillsSection.tsx), [UnifiedSkillsPanel.tsx](src/components/skills/UnifiedSkillsPanel.tsx), [skills.ts](src/lib/api/skills.ts), [useSkills.ts](src/hooks/useSkills.ts), [zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)).
+- Added binary-safe `multipart/form-data` passthrough for `/images/edits` in the local proxy ([request_body.rs](src-tauri/src/proxy/forwarder/request_body.rs), [forwarder.rs](src-tauri/src/proxy/forwarder.rs), [handlers.rs](src-tauri/src/proxy/handlers.rs)) so image editing works seamlessly in both Official Native and More Models modes.
+
 ## [0.4.15] - 2026-12-09
 
 ### Changed

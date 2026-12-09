@@ -1502,6 +1502,155 @@ data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\
     }
 
     #[tokio::test]
+    async fn codex_images_edit_multipart_form_data_passes_through_untouched() {
+        const UPSTREAM_BODY: &str = r#"{"created":1,"data":[{"b64_json":"bXVsdGlwYXJ0"}]}"#;
+        const BOUNDARY: &str = "----oioiCodexMultipartBoundary987654";
+
+        let captured = Arc::new(Mutex::new(Vec::<(
+            String,
+            Option<String>,
+            Option<String>,
+            Vec<u8>,
+        )>::new()));
+        let mock_app = Router::new().route(
+            "/v1/images/edits",
+            post({
+                let captured = captured.clone();
+                move |request: axum::extract::Request| {
+                    let captured = captured.clone();
+                    async move {
+                        let (parts, body) = request.into_parts();
+                        let body = axum::body::to_bytes(body, 1024 * 1024)
+                            .await
+                            .expect("read mock multipart body");
+                        let path_and_query = parts
+                            .uri
+                            .path_and_query()
+                            .map(|value| value.as_str().to_string())
+                            .unwrap_or_else(|| parts.uri.path().to_string());
+                        let authorization = parts
+                            .headers
+                            .get(header::AUTHORIZATION)
+                            .and_then(|value| value.to_str().ok())
+                            .map(ToString::to_string);
+                        let content_type = parts
+                            .headers
+                            .get(header::CONTENT_TYPE)
+                            .and_then(|value| value.to_str().ok())
+                            .map(ToString::to_string);
+                        captured.lock().await.push((
+                            path_and_query,
+                            authorization,
+                            content_type,
+                            body.to_vec(),
+                        ));
+
+                        (
+                            StatusCode::OK,
+                            [(header::CONTENT_TYPE, "application/json")],
+                            UPSTREAM_BODY,
+                        )
+                    }
+                }
+            }),
+        );
+        let mock_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind mock upstream");
+        let mock_addr = mock_listener.local_addr().expect("mock upstream address");
+        let mock_handle = tokio::spawn(async move {
+            axum::serve(mock_listener, mock_app)
+                .await
+                .expect("serve mock upstream");
+        });
+
+        let db = Arc::new(Database::memory().expect("memory database"));
+        let provider = Provider::with_id(
+            "images-edit-multipart".to_string(),
+            "Images Edit Multipart".to_string(),
+            json!({
+                "base_url": format!("http://{mock_addr}/v1"),
+                "auth": {"OPENAI_API_KEY": "upstream-multipart-secret"}
+            }),
+            None,
+        );
+        db.save_provider(&AppType::Codex, &provider)
+            .expect("save test provider");
+        db.set_current_provider(&AppType::Codex, &provider.id)
+            .expect("select test provider");
+
+        let proxy = ProxyServer::new(
+            ProxyConfig {
+                listen_port: 0,
+                enable_logging: true,
+                ..ProxyConfig::default()
+            },
+            db.clone(),
+            None,
+        );
+        let proxy_info = proxy.start().await.expect("start test proxy");
+
+        let mut multipart_bytes = Vec::new();
+        multipart_bytes.extend_from_slice(
+            format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nchatgpt-image\r\n")
+                .as_bytes(),
+        );
+        multipart_bytes.extend_from_slice(
+            format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\nreplace background\r\n")
+                .as_bytes(),
+        );
+        multipart_bytes.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"input.png\"\r\nContent-Type: image/png\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        multipart_bytes
+            .extend_from_slice(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe]);
+        multipart_bytes.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+        let expected_content_type = format!("multipart/form-data; boundary={BOUNDARY}");
+
+        let client = reqwest::Client::new();
+        let response = client
+            .post(format!(
+                "http://127.0.0.1:{}/v1/images/edits",
+                proxy_info.port
+            ))
+            .header(header::AUTHORIZATION, "Bearer client-secret")
+            .header(header::CONTENT_TYPE, &expected_content_type)
+            .body(multipart_bytes.clone())
+            .send()
+            .await
+            .expect("send multipart images edit request");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .text()
+                .await
+                .expect("read multipart images edit response"),
+            UPSTREAM_BODY
+        );
+
+        let captured = captured.lock().await;
+        assert_eq!(captured.len(), 1);
+        let (path_and_query, authorization, content_type, upstream_bytes) = &captured[0];
+        assert_eq!(path_and_query, "/v1/images/edits");
+        assert_eq!(
+            authorization.as_deref(),
+            Some("Bearer upstream-multipart-secret")
+        );
+        assert_eq!(
+            content_type.as_deref(),
+            Some(expected_content_type.as_str())
+        );
+        assert_eq!(upstream_bytes, &multipart_bytes);
+
+        proxy.stop().await.expect("stop test proxy");
+        mock_handle.abort();
+    }
+
+    #[tokio::test]
     async fn alpha_search_routes_forward_to_canonical_upstream() {
         if !crate::sync_utils::in_isolated_process(
             "proxy::server::tests::alpha_search_routes_forward_to_canonical_upstream",

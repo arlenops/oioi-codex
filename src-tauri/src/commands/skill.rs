@@ -8,9 +8,10 @@ use super::run_db_task;
 use crate::app_config::{AppType, InstalledSkill, UnmanagedSkill};
 use crate::error::AppError;
 use crate::services::skill::{
-    DiscoverableSkill, ImportSkillSelection, MigrationResult, SkillAppSyncOutcome,
-    SkillBackupEntry, SkillDiscoveryResult, SkillRepo, SkillService, SkillStorageLocation,
-    SkillUninstallResult, SkillUpdateCheckResult, SkillsShSearchResult, ZipInstallResult,
+    BuiltinSkillInfo, DiscoverableSkill, ImportSkillSelection, MigrationResult,
+    SkillAppSyncOutcome, SkillBackupEntry, SkillDiscoveryResult, SkillRepo, SkillService,
+    SkillStorageLocation, SkillUninstallResult, SkillUpdateCheckResult, SkillsShSearchResult,
+    ZipInstallResult,
 };
 use crate::services::skill_repo_tokens::RepoTokenList;
 use crate::store::AppState;
@@ -38,6 +39,31 @@ pub async fn get_installed_skills(
 ) -> Result<Vec<InstalledSkill>, String> {
     run_db_task(&app_state, |state| {
         SkillService::get_all_installed(&state.db).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// 列出客户端内置的可一键安装 Skills 及当前状态
+#[tauri::command]
+pub async fn get_builtin_skills(
+    app_state: State<'_, AppState>,
+) -> Result<Vec<BuiltinSkillInfo>, String> {
+    run_db_task(&app_state, |state| {
+        SkillService::list_builtin(&state.db).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// 安装或更新客户端内置 Skill，并启用到指定应用
+#[tauri::command]
+pub async fn install_builtin_skill(
+    id: String,
+    current_app: String,
+    app_state: State<'_, AppState>,
+) -> Result<InstalledSkill, String> {
+    let app_type = parse_app_type(&current_app)?;
+    run_db_task(&app_state, move |state| {
+        SkillService::install_builtin(&state.db, &id, &app_type).map_err(|e| e.to_string())
     })
     .await
 }

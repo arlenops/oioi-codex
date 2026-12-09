@@ -1466,10 +1466,12 @@ impl RequestForwarder {
                 }))
         .then(|| body.clone());
         let mut retry_auto = false;
+        let raw_passthrough_bytes = original_body.and_then(ForwardBody::raw_passthrough_bytes);
         let result = self
             .forward_once(
                 attempt,
                 body,
+                raw_passthrough_bytes,
                 codex_upstream_format_out,
                 started,
                 &mut retry_auto,
@@ -1489,6 +1491,7 @@ impl RequestForwarder {
             self.forward_once(
                 attempt,
                 body,
+                raw_passthrough_bytes,
                 codex_upstream_format_out,
                 started,
                 &mut false,
@@ -1503,6 +1506,7 @@ impl RequestForwarder {
         &self,
         attempt: &Attempt<'_>,
         body: Value,
+        raw_passthrough_bytes: Option<&Bytes>,
         codex_upstream_format_out: &mut Option<CodexUpstreamFormat>,
         attempt_started: tokio::time::Instant,
         retry_auto: &mut bool,
@@ -2547,6 +2551,8 @@ impl RequestForwarder {
         // 强行附带 JSON body 会让某些上游（如 Google Gemini 的 models.list）拒绝请求。
         let body_bytes = if matches!(method, &http::Method::GET | &http::Method::HEAD) {
             Vec::new()
+        } else if let Some(raw_bytes) = raw_passthrough_bytes {
+            raw_bytes.to_vec()
         } else {
             serde_json::to_vec(&filtered_body).map_err(|e| {
                 ProxyError::Internal(format!("Failed to serialize request body: {e}"))

@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-query";
 import {
   skillsApi,
+  type BuiltinSkillInfo,
   type SkillBackupEntry,
   type DiscoverableSkill,
   type SkillRepo,
@@ -38,6 +39,45 @@ export function useInstalledSkills() {
     queryFn: () => skillsApi.getInstalled(),
     staleTime: Infinity,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** 查询客户端内置 Skills（随安装包分发、可一键安装到 Codex） */
+export function useBuiltinSkills() {
+  return useQuery({
+    queryKey: ["skills", "builtin"],
+    queryFn: () => skillsApi.getBuiltin(),
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** 安装或更新客户端内置 Skill */
+export function useInstallBuiltinSkill() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, currentApp }: { id: string; currentApp: AppId }) =>
+      skillsApi.installBuiltin(id, currentApp),
+    onSuccess: (installedSkill) => {
+      queryClient.setQueryData<InstalledSkill[]>(
+        ["skills", "installed"],
+        (oldData) => {
+          const filtered = oldData?.filter(
+            (item) =>
+              item.id === installedSkill.id ||
+              item.directory.toLowerCase() !==
+                installedSkill.directory.toLowerCase(),
+          );
+          return mergeImportedSkills(filtered, [installedSkill]);
+        },
+      );
+    },
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
+        queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+        queryClient.invalidateQueries({ queryKey: ["skills", "unmanaged"] }),
+      ]),
   });
 }
 
@@ -672,6 +712,7 @@ export function useSearchSkillsSh(
 // ========== 辅助类型 ==========
 
 export type {
+  BuiltinSkillInfo,
   InstalledSkill,
   DiscoverableSkill,
   ImportSkillSelection,

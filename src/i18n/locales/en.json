@@ -4994,7 +4994,24 @@
       "sourceButton": "Source: {{source}}"
     },
     "source": {
+      "builtin": "OiOi Built-in",
       "local": "Local"
+    },
+    "builtin": {
+      "sectionTitle": "OiOi Built-in Skills",
+      "sectionHint": "Bundled locally for offline setup, one-click install to Codex",
+      "badge": "Built-in",
+      "install": "One-Click Install",
+      "installing": "Installing…",
+      "update": "Update",
+      "updating": "Updating…",
+      "enableCodex": "Enable in Codex",
+      "enabled": "Enabled",
+      "locate": "Locate",
+      "toastInstalled": "Installed {{name}} and enabled it in Codex",
+      "toastUpdated": "Updated {{name}}",
+      "toastEnabled": "Enabled {{name}} in Codex",
+      "toastFailed": "Failed to install built-in Skill"
     },
     "bulk": {
       "selected": "{{count}} selected",

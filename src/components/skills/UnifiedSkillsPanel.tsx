@@ -29,16 +29,19 @@ import { AppPageHeader } from "@/components/shell/AppPageHeader";
 import { AppGlyph, APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { SkillsIcon } from "@/components/BrandIcons";
 import {
+  type BuiltinSkillInfo,
   type ImportSkillSelection,
   type InstalledSkill,
   type SkillBackupEntry,
   type SkillUpdateInfo,
   useBulkToggleSkillApp,
+  useBuiltinSkills,
   useCheckSkillUpdates,
   useDeleteSkillBackup,
   useDiscoverableSkills,
   useDiscoverableSkillsFailures,
   useImportSkillsFromApps,
+  useInstallBuiltinSkill,
   useInstallSkillsFromZip,
   useInstalledSkills,
   useRefreshLocalSkillMetadata,
@@ -69,6 +72,7 @@ import {
 } from "@/components/mcp/AppMatrix";
 import { V7ConfirmDialog } from "@/components/mcp/formBits";
 import { useVisibleAppIds } from "@/components/mcp/useVisibleAppIds";
+import { BuiltinSkillsSection } from "./BuiltinSkillsSection";
 import { SkillsPage, useSkillRepoActions } from "./SkillsPage";
 import { RepoManagerPanel } from "./RepoManagerPanel";
 import { SkillImportDialog } from "./SkillImportDialog";
@@ -182,6 +186,8 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
     error: loadError,
     refetch,
   } = useInstalledSkills();
+  const { data: builtinSkills = [] } = useBuiltinSkills();
+  const installBuiltinMutation = useInstallBuiltinSkill();
   // 列表先用数据库快照渲染；本地元数据在后台线程刷新，有新结果时才刷新列表。
   // 独立 query 让开关/安装引起的列表失效不再重复扫描 SSOT 目录（issue #7848）。
   useRefreshLocalSkillMetadata();
@@ -218,6 +224,7 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
     uninstallMutation.isPending ||
     restoreBackupMutation.isPending ||
     importMutation.isPending ||
+    installBuiltinMutation.isPending ||
     installFromZipMutation.isPending ||
     updateSkillMutation.isPending ||
     isUpdatingMany;
@@ -301,12 +308,18 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
 
   // ─── 来源 / 筛选 ────────────────────────────────────────────────────
   const sourceKey = (skill: InstalledSkill) =>
-    skill.repoOwner && skill.repoName
-      ? `repo:${skill.repoOwner}/${skill.repoName}`
-      : "local";
+    skill.id.startsWith("builtin:")
+      ? "builtin"
+      : skill.repoOwner && skill.repoName
+        ? `repo:${skill.repoOwner}/${skill.repoName}`
+        : "local";
 
   const sourceLabel = (key: string) =>
-    key === "local" ? t("skillsPage.source.local") : key.slice(5);
+    key === "builtin"
+      ? t("skillsPage.source.builtin")
+      : key === "local"
+        ? t("skillsPage.source.local")
+        : key.slice(5);
 
   const sourceOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -315,6 +328,8 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return [...counts.entries()].sort(([a], [b]) => {
+      if (a === "builtin") return -1;
+      if (b === "builtin") return 1;
       if (a === "local") return 1;
       if (b === "local") return -1;
       return a.localeCompare(b);
@@ -787,6 +802,42 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
       reportEnableFailures(failures);
     } catch (error) {
       toast.error(t("skills.installFailed"), { description: String(error) });
+    } finally {
+      endWrite();
+    }
+  };
+
+  const handleInstallBuiltin = async (skill: BuiltinSkillInfo) => {
+    if (!beginWrite()) return;
+    const matched = installedSkills.find(
+      (item) =>
+        item.id === skill.id ||
+        item.directory.toLowerCase() === skill.directory.toLowerCase(),
+    );
+    const isInstalled = Boolean(matched);
+    const hasUpdate = Boolean(
+      matched &&
+        (matched.contentHash
+          ? matched.contentHash !== skill.contentHash
+          : skill.updateAvailable),
+    );
+    try {
+      const installed = await installBuiltinMutation.mutateAsync({
+        id: skill.id,
+        currentApp: "codex",
+      });
+      const messageKey = !isInstalled
+        ? "skillsPage.builtin.toastInstalled"
+        : hasUpdate
+          ? "skillsPage.builtin.toastUpdated"
+          : "skillsPage.builtin.toastEnabled";
+      toast.success(t(messageKey, { name: installed.name }), {
+        closeButton: true,
+      });
+    } catch (error) {
+      toast.error(t("skillsPage.builtin.toastFailed"), {
+        description: extractErrorMessage(error),
+      });
     } finally {
       endWrite();
     }
@@ -1295,9 +1346,11 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
                     fails={fails}
                     disabled={controlsDisabled}
                     sourceText={
-                      skill.repoOwner && skill.repoName
-                        ? `${skill.repoOwner}/${skill.repoName}`
-                        : t("skillsPage.source.local")
+                      skill.id.startsWith("builtin:")
+                        ? t("skillsPage.source.builtin")
+                        : skill.repoOwner && skill.repoName
+                          ? `${skill.repoOwner}/${skill.repoName}`
+                          : t("skillsPage.source.local")
                     }
                     onPick={(checked) =>
                       setSelected((prev) => {
@@ -1437,7 +1490,7 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
                     ...sourceOptions.map(([key, count]) => ({
                       key,
                       label: sourceLabel(key),
-                      mono: key !== "local",
+                      mono: key !== "local" && key !== "builtin",
                       count,
                       checked: sourceFilter === key,
                       onSelect: () => setSourceFilter(key),
@@ -1642,6 +1695,21 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
               !showInstalledToolbar && !showNotices && "pt-3",
             )}
           >
+            {loadOk && builtinSkills.length > 0 && (
+              <BuiltinSkillsSection
+                builtinSkills={builtinSkills}
+                installedSkills={installedSkills}
+                installingId={
+                  installBuiltinMutation.isPending
+                    ? (installBuiltinMutation.variables?.id ?? null)
+                    : null
+                }
+                disabled={controlsDisabled}
+                searchQuery={searchQuery}
+                onInstall={(skill) => void handleInstallBuiltin(skill)}
+                onLocate={showInstalled}
+              />
+            )}
             {renderInstalledBody()}
           </div>
         </div>

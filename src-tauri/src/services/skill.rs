@@ -24,6 +24,7 @@ use crate::error::format_skill_error;
 use crate::services::skill_repo_tokens::{RepoTokenList, RepoTokenStore};
 
 mod backup;
+mod builtin;
 mod discovery;
 mod download;
 mod repo;
@@ -31,6 +32,8 @@ mod skills_sh;
 mod sync;
 mod update;
 mod zip_install;
+
+pub use builtin::BuiltinSkillInfo;
 
 // ========== Skills state coordination ==========
 

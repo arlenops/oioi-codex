@@ -1502,6 +1502,163 @@ pub async fn handle_images_edits(
     handle_codex_standalone_passthrough(state, request, "/images/edits").await
 }
 
+fn is_multipart_form_data(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|media_type| {
+            media_type
+                .trim()
+                .eq_ignore_ascii_case("multipart/form-data")
+        })
+}
+
+fn extract_multipart_boundary(content_type: &str) -> Option<String> {
+    let (_, params) = content_type.split_once(';')?;
+    let mut rest = params;
+    while !rest.is_empty() {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ';');
+        if rest.is_empty() {
+            break;
+        }
+        let (key, after_eq) = rest.split_once('=')?;
+        let key = key.trim();
+        let after_eq = after_eq.trim_start();
+        let (value, next_rest) = if let Some(quoted) = after_eq.strip_prefix('"') {
+            let end = quoted.find('"')?;
+            (&quoted[..end], &quoted[end + 1..])
+        } else if let Some((val, tail)) = after_eq.split_once(';') {
+            (val.trim(), tail)
+        } else {
+            (after_eq.trim(), "")
+        };
+        if key.eq_ignore_ascii_case("boundary") && !value.is_empty() {
+            return Some(value.to_string());
+        }
+        rest = next_rest;
+    }
+    None
+}
+
+fn find_line_delimiter(haystack: &[u8], delim: &[u8], from: usize) -> Option<usize> {
+    let mut idx = from;
+    while idx + delim.len() <= haystack.len() {
+        let rel = haystack[idx..]
+            .windows(delim.len())
+            .position(|w| w == delim)?;
+        let abs = idx + rel;
+        let line_start_ok = abs == 0 || haystack[abs - 1] == b'\n';
+        let after = abs + delim.len();
+        let suffix_ok = haystack[after..].starts_with(b"\r\n")
+            || haystack[after..].starts_with(b"\n")
+            || haystack[after..].starts_with(b"--");
+        if line_start_ok && suffix_ok {
+            return Some(abs);
+        }
+        idx = abs + 1;
+    }
+    None
+}
+
+fn content_disposition_matches_field(headers_str: &str, field_name: &str) -> bool {
+    for line in headers_str.lines() {
+        let trimmed = line.trim();
+        let Some((header_name, header_val)) = trimmed.split_once(':') else {
+            continue;
+        };
+        if !header_name
+            .trim()
+            .eq_ignore_ascii_case("content-disposition")
+        {
+            continue;
+        }
+        let mut matched_name = false;
+        for param in header_val.split(';').skip(1) {
+            let Some((raw_k, raw_v)) = param.split_once('=') else {
+                continue;
+            };
+            let key = raw_k.trim();
+            if key.eq_ignore_ascii_case("filename") || key.eq_ignore_ascii_case("filename*") {
+                return false;
+            }
+            if key.eq_ignore_ascii_case("name") {
+                let unquoted = raw_v.trim().trim_matches('"').trim_matches('\'').trim();
+                matched_name = unquoted == field_name;
+            }
+        }
+        return matched_name;
+    }
+    false
+}
+
+/// Binary-safe extraction of a text field from `multipart/form-data`.
+/// Never UTF-8 decodes non-matching binary parts such as uploaded images.
+fn extract_multipart_form_field(
+    body: &[u8],
+    content_type: &str,
+    field_name: &str,
+) -> Option<String> {
+    let boundary = extract_multipart_boundary(content_type)?;
+    let delimiter = format!("--{boundary}");
+    let delim_bytes = delimiter.as_bytes();
+    let mut part_delim_pos = find_line_delimiter(body, delim_bytes, 0)?;
+
+    loop {
+        let after_delim = part_delim_pos + delim_bytes.len();
+        if body[after_delim..].starts_with(b"--") {
+            break;
+        }
+        let headers_start = if body[after_delim..].starts_with(b"\r\n") {
+            after_delim + 2
+        } else if body[after_delim..].starts_with(b"\n") {
+            after_delim + 1
+        } else {
+            break;
+        };
+
+        let rest = &body[headers_start..];
+        let crlf_end = rest
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|p| (p, p + 4));
+        let lf_end = rest
+            .windows(2)
+            .position(|w| w == b"\n\n")
+            .map(|p| (p, p + 2));
+        let Some((hdr_len, body_rel)) = (match (crlf_end, lf_end) {
+            (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }) else {
+            break;
+        };
+
+        let value_start = headers_start + body_rel;
+        let next_delim_pos = find_line_delimiter(body, delim_bytes, value_start)?;
+        if let Ok(headers_str) = std::str::from_utf8(&rest[..hdr_len]) {
+            if content_disposition_matches_field(headers_str, field_name) {
+                let mut value_bytes = &body[value_start..next_delim_pos];
+                if let Some(stripped) = value_bytes.strip_suffix(b"\r\n") {
+                    value_bytes = stripped;
+                } else if let Some(stripped) = value_bytes.strip_suffix(b"\n") {
+                    value_bytes = stripped;
+                }
+                if let Ok(value) = std::str::from_utf8(value_bytes) {
+                    let trimmed = value.trim();
+                    if !trimmed.is_empty() {
+                        return Some(trimmed.to_string());
+                    }
+                }
+            }
+        }
+        part_delim_pos = next_delim_pos;
+    }
+
+    None
+}
+
 async fn handle_codex_standalone_passthrough(
     state: ProxyState,
     request: axum::extract::Request,
@@ -1514,8 +1671,27 @@ async fn handle_codex_standalone_passthrough(
     let extensions = parts.extensions;
     let body_bytes = read_request_body_limited(req_body, MAX_REQUEST_BODY_BYTES).await?;
     let body_bytes = decode_codex_request_body(&mut headers, body_bytes)?;
-    let mut body: Value = serde_json::from_slice(&body_bytes)
-        .map_err(|e| ProxyError::InvalidRequest(format!("Failed to parse request body: {e}")))?;
+    let (mut body, forward_body) =
+        if canonical_endpoint == "/images/edits" && is_multipart_form_data(&headers) {
+            let content_type = headers
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default();
+            let model = extract_multipart_form_field(&body_bytes, content_type, "model");
+            let metadata_body = match model {
+                Some(model) => serde_json::json!({ "model": model }),
+                None => serde_json::json!({}),
+            };
+            let forward_body =
+                super::forwarder::ForwardBody::from_raw(metadata_body.clone(), body_bytes);
+            (metadata_body, forward_body)
+        } else {
+            let body: Value = serde_json::from_slice(&body_bytes).map_err(|e| {
+                ProxyError::InvalidRequest(format!("Failed to parse request body: {e}"))
+            })?;
+            let forward_body = super::forwarder::ForwardBody::from_parsed(body.clone(), body_bytes);
+            (body, forward_body)
+        };
 
     let stack = if canonical_endpoint == "/alpha/search" {
         match resolve_stack_target(&state, &AppType::Codex, &mut body) {
@@ -1544,7 +1720,7 @@ async fn handle_codex_standalone_passthrough(
             &AppType::Codex,
             method,
             &endpoint,
-            super::forwarder::ForwardBody::from_parsed(body, body_bytes),
+            forward_body,
             headers,
             extensions,
             ctx.get_providers(),
@@ -5914,5 +6090,41 @@ mod stack_tests {
                 .expect_err("decompression bomb must be rejected");
         assert!(matches!(err, ProxyError::RequestBodyTooLarge(65536)));
         assert_eq!(err.into_response().status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[test]
+    fn extract_multipart_form_field_reads_model_across_binary_parts() {
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            b"--oioi-boundary\r\nContent-Disposition: form-data; name=\"image\"; filename=\"sample.png\"\r\nContent-Type: image/png\r\n\r\n",
+        );
+        // Binary PNG header + non-UTF-8 bytes must never break extraction
+        body.extend_from_slice(&[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x80,
+        ]);
+        body.extend_from_slice(
+            b"\r\n--oioi-boundary\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nchatgpt-image\r\n--oioi-boundary--\r\n",
+        );
+
+        let extracted = extract_multipart_form_field(
+            &body,
+            "multipart/form-data; boundary=\"oioi-boundary\"; charset=utf-8",
+            "model",
+        );
+        assert_eq!(extracted.as_deref(), Some("chatgpt-image"));
+    }
+
+    #[test]
+    fn extract_multipart_form_field_handles_lf_and_ignores_file_named_model() {
+        let body = b"--b123\nContent-Disposition: form-data; name=\"model\"; filename=\"model.txt\"\n\nfake-file\n--b123\nContent-Disposition: form-data; name=\"prompt\"\n\ndraw a cat\n--b123--\n";
+        assert_eq!(
+            extract_multipart_form_field(body, "multipart/form-data; boundary=b123", "model"),
+            None
+        );
+        assert_eq!(
+            extract_multipart_form_field(body, "multipart/form-data; boundary=b123", "prompt")
+                .as_deref(),
+            Some("draw a cat")
+        );
     }
 }
