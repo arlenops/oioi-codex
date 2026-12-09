@@ -75,6 +75,7 @@ interface OiOiAccountPanelProps {
   onUnreadPortalCountChange?: (count: number) => void;
   onOpenTickets?: (category?: OiOiPortalTicketCategory) => void;
   loginRequestNonce?: number;
+  modeTabsSlotRef?: (node: HTMLDivElement | null) => void;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -145,6 +146,7 @@ export function OiOiAccountPanel({
   onUnreadPortalCountChange,
   onOpenTickets,
   loginRequestNonce = 0,
+  modeTabsSlotRef,
 }: OiOiAccountPanelProps) {
   const { t, i18n } = useTranslation();
   const uiLang = resolveUiLang(i18n.language);
@@ -788,9 +790,9 @@ export function OiOiAccountPanel({
 
   return (
     <section className={PANEL_SHELL_CLASS}>
-      {/* 1. Top Row: Account Identity & Quick Actions */}
-      <header className="flex flex-col gap-4 border-b border-zinc-100 px-5 py-4 dark:border-white/[0.08] sm:px-7 sm:py-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3.5">
+      {/* 1. Top Row: Account Identity, Mode Switcher & Quick Actions */}
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-zinc-100 px-5 py-4 dark:border-white/[0.08] sm:px-7 sm:py-5">
+        <div className="flex min-w-0 items-center gap-3.5">
           <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-zinc-950 text-[15px] font-semibold text-white shadow-sm ring-4 ring-zinc-100 dark:bg-white dark:text-zinc-950 dark:ring-white/[0.08]">
             {initialChar}
             <span
@@ -841,7 +843,14 @@ export function OiOiAccountPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {modeTabsSlotRef ? (
+          <div
+            ref={modeTabsSlotRef}
+            className="order-3 flex w-full flex-wrap items-center justify-center gap-1.5 empty:hidden lg:order-2 lg:w-auto"
+          />
+        ) : null}
+
+        <div className="order-2 flex flex-wrap items-center gap-2 lg:order-3">
           <button
             type="button"
             className={PRIMARY_PILL_CLASS}

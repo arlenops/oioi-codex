@@ -196,12 +196,9 @@ describe("WhatsNewNotice", () => {
     );
     expect(screen.getByText("v4.0.1")).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "whatsNew.versionDetails" })[0],
-    );
-    expect(mocks.openExternal).toHaveBeenCalledWith(
-      "https://github.com/arlenops/oioi-codex/releases/tag/v4.0.4",
-    );
+    expect(
+      screen.queryByRole("button", { name: "whatsNew.versionDetails" }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "whatsNew.viewFull" }));
     expect(mocks.openExternal).toHaveBeenLastCalledWith(

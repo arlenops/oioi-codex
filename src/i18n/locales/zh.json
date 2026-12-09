@@ -4493,8 +4493,8 @@
   "mode": {
     "tabsLabel": "连接模式",
     "names": {
-      "direct": "直连",
-      "route": "路由",
+      "direct": "原生官网模式",
+      "route": "接入更多模型",
       "stack": "聚合"
     },
     "active": "生效中",
@@ -4525,33 +4525,33 @@
     },
     "queueMoved": "{{name}} 移到第 {{position}} 位。",
     "status": {
-      "directLead": "直连生效中 · 直接连接",
-      "routeLead": "路由生效中",
+      "directLead": "原生官网模式生效中 · 直接连接",
+      "routeLead": "接入更多模型生效中",
       "byQueue": "按队列",
       "stackLead": "聚合生效中 · 默认",
       "stackValue": "{{name}} · 另有 {{count}} 家共 {{models}} 个模型"
     },
     "activate": {
-      "viewing": "你在查看「{{view}}」，{{app}} 目前是{{active}}。",
-      "route": "开始路由",
+      "viewing": "你在查看「{{view}}」，{{app}} 目前是「{{active}}」。",
+      "route": "切换到接入更多模型",
       "stack": "切换到聚合模式",
-      "direct": "回到直连"
+      "direct": "切回原生官网模式"
     },
     "notice": {
       "serviceDown": "{{app}} 处于{{mode}}模式，但路由服务没有运行，请求会失败。",
       "startService": "启动服务",
-      "backToDirect": "回到直连",
+      "backToDirect": "切回原生官网模式",
       "officialLoginPaused": "Codex 已暂停使用官方登录",
       "officialLoginPausedBody": "官方模型发不出去，Codex 侧栏「项目」里原来的会话暂时看不到。官方额度恢复后点「恢复官方登录」，再彻底退出并重新打开 Codex。",
       "resumeOfficialLogin": "恢复官方登录",
       "attachFailed": "上次的{{mode}}模式没能接上，{{app}} 已回到直连。"
     },
     "toast": {
-      "enteredRoute": "{{app}} 已开始路由 → {{provider}}。",
+      "enteredRoute": "{{app}} 已开启「接入更多模型」 → {{provider}}。",
       "enteredStack": "{{app}} 已切换到聚合模式。重启 {{app}} 后，聚合的模型出现在 /model 里。",
       "enteredStackLive": "{{app}} 已切换到聚合模式，聚合的模型已出现在 /model 里。",
       "enteredStackDesktop": "{{app}} 已切换到聚合模式。重启 {{app}} 后，聚合的模型出现在模型列表里。",
-      "exited": "已回到直连：{{app}} 现在直接连接 {{provider}}。",
+      "exited": "已切回原生官网模式：{{app}} 现在直接连接 {{provider}}。",
       "routeRemembered": "已记住供应商 {{provider}}，客户端接入路由或聚合后使用。",
       "routeTargetChanged": "路由目标已设为 {{provider}}。",
       "routeSwitched": "路由已切换至 {{provider}}，后续新请求将使用该供应商。",
@@ -4561,7 +4561,7 @@
       "failed": "切换失败：{{detail}}"
     },
     "dialog": {
-      "routeTitle": "让 {{app}} 使用路由模式？",
+      "routeTitle": "让 {{app}} 开启「接入更多模型」？",
       "stackTitle": "让 {{app}} 使用聚合模式？",
       "switchTitle": "把 {{app}} 从「{{from}}」切换到「{{to}}」？",
       "routeLead": "请求会先经过本机的 OiOi-Codex，再转给你选的供应商。",
@@ -4584,13 +4584,13 @@
       "stackSubagentLead": "子代理默认跟随主模型，也可以选聚合里的一个模型（之后在「聚合设置」里随时能改）。",
       "leaveStackNote": "以 ccs- 开头的聚合模型会从 /model 里消失；聚合名单不会删，切回聚合模式就回来。正在用其中某个的话，要在 /model 里换回普通模型。",
       "desktopLeaveStackNote": "聚合的模型会从 Claude Desktop 的模型列表撤下，重启后生效；聚合名单不会删，切回聚合模式就回来。正在用其中某个的话，要换回普通模型。",
-      "exitTitle": "把 {{app}} 从「{{from}}」切回直连？",
+      "exitTitle": "把 {{app}} 从「{{from}}」切回原生官网模式？",
       "exitLead": "{{app}} 会直接连接 {{provider}}，请求不再经过 OiOi-Codex。",
       "exitNoteFile": "会把 {{file}} 里的地址和密钥改回 {{provider}} 的，其他设置不动。",
       "exitNoteRouteKept": "路由目标、故障转移队列和设置都会保留，下次开始路由时恢复。",
       "desktopExitNoteRouteKept": "路由目标会保留，下次开始路由时恢复。",
-      "confirmDirect": "回到直连",
-      "confirmRoute": "开始路由",
+      "confirmDirect": "切回原生官网模式",
+      "confirmRoute": "开启接入更多模型",
       "confirmStack": "切换到聚合模式",
       "needsRouteTitle": "{{provider}} 需要路由",
       "needsRouteLead": "{{provider}}：{{reason}}。直连切换过去，{{app}} 会无法使用它。",
@@ -4599,8 +4599,8 @@
     },
     "help": {
       "title": "连接模式的区别",
-      "direct": "直连：OiOi-Codex 不经手任何请求，客户端直接连所选供应商，体验最原生。",
-      "route": "路由：请求经本机 OiOi-Codex 转发，可热切换供应商，并支持故障转移、格式转换等高级功能。",
+      "direct": "原生官网模式：OiOi-Codex 不经手任何请求，客户端直接连所选供应商，仅使用原生 Codex 模型，体验最原生。",
+      "route": "接入更多模型：请求经本机 OiOi-Codex 转发，支持扩展接入更多第三方模型，并提供热切换、故障转移与格式转换。",
       "stack": "聚合：多家供应商的模型同列在 /model，在客户端内即可无感切换。"
     }
   },
@@ -5617,8 +5617,8 @@
     "toggleTheme": "切换深浅色外观",
     "moreOptions": "更多选项",
     "addProvider": "添加自定义节点",
-    "showAdvancedModes": "显示直连 / 路由模式",
-    "hideAdvancedModes": "隐藏直连 / 路由模式",
+    "showAdvancedModes": "显示模式切换",
+    "hideAdvancedModes": "隐藏模式切换",
     "configDirectory": "配置目录",
     "checkUpdates": "检查更新",
     "openAccountLogin": "登录 OiOi 账号",

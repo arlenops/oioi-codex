@@ -4493,8 +4493,8 @@
   "mode": {
     "tabsLabel": "Connection mode",
     "names": {
-      "direct": "Direct",
-      "route": "Routing",
+      "direct": "Official Native",
+      "route": "More Models",
       "stack": "Aggregation"
     },
     "active": "active",
@@ -4525,33 +4525,33 @@
     },
     "queueMoved": "{{name}} moved to position {{position}}.",
     "status": {
-      "directLead": "Direct is active · connected to",
-      "routeLead": "Routing is active",
+      "directLead": "Official Native active · direct connection",
+      "routeLead": "More Models active",
       "byQueue": "by queue",
       "stackLead": "Aggregation is active · default",
       "stackValue": "{{name}} · {{count}} more with {{models}} models"
     },
     "activate": {
-      "viewing": "You're viewing “{{view}}”. {{app}} is currently on {{active}}.",
-      "route": "Start routing",
+      "viewing": "You're viewing “{{view}}”. {{app}} is currently on “{{active}}”.",
+      "route": "Switch to More Models",
       "stack": "Switch to Aggregation",
-      "direct": "Back to direct"
+      "direct": "Back to Official Native"
     },
     "notice": {
       "serviceDown": "{{app}} is in {{mode}} mode but the routing service isn't running, so requests will fail.",
       "startService": "Start service",
-      "backToDirect": "Back to direct",
+      "backToDirect": "Back to Official Native",
       "officialLoginPaused": "Codex official login is paused",
       "officialLoginPausedBody": "Official models can't be used, and your existing threads under Projects in the Codex sidebar are hidden for now. Once the official quota is back, click “Resume official login”, then fully quit and reopen Codex.",
       "resumeOfficialLogin": "Resume official login",
       "attachFailed": "{{mode}} couldn't reconnect last time, so {{app}} went back to direct."
     },
     "toast": {
-      "enteredRoute": "{{app}} is now routing → {{provider}}.",
+      "enteredRoute": "{{app}} switched to More Models → {{provider}}.",
       "enteredStack": "{{app}} switched to Aggregation. Restart {{app}} to see the aggregated models in /model.",
       "enteredStackLive": "{{app}} switched to Aggregation. The aggregated models are now in /model.",
       "enteredStackDesktop": "{{app}} switched to Aggregation. Restart {{app}} to see the aggregated models in its model list.",
-      "exited": "Back to direct: {{app}} now connects to {{provider}} directly.",
+      "exited": "Back to Official Native: {{app}} now connects to {{provider}} directly.",
       "routeRemembered": "Provider {{provider}} saved for when the client connects through routing or aggregation.",
       "routeTargetChanged": "Route target set to {{provider}}.",
       "routeSwitched": "Route switched to {{provider}}. New requests will use this provider.",
@@ -4561,7 +4561,7 @@
       "failed": "Couldn't switch: {{detail}}"
     },
     "dialog": {
-      "routeTitle": "Use routing for {{app}}?",
+      "routeTitle": "Enable More Models for {{app}}?",
       "stackTitle": "Use Aggregation for {{app}}?",
       "switchTitle": "Switch {{app}} from “{{from}}” to “{{to}}”?",
       "routeLead": "Requests go through OiOi-Codex on this machine first, then to the provider you pick.",
@@ -4584,13 +4584,13 @@
       "stackSubagentLead": "Sub-agents follow the main model by default; you can also pick an aggregated model (change it any time later in Aggregation settings).",
       "leaveStackNote": "The ccs- aggregated models disappear from /model. The aggregation list is kept and they come back when you switch to aggregation again. If you're using one of them, pick a regular model in /model.",
       "desktopLeaveStackNote": "Aggregated models are withdrawn from the Claude Desktop model list after a restart. The aggregation list is kept and they come back when you switch to aggregation again. If you're using one of them, pick a regular model.",
-      "exitTitle": "Switch {{app}} from “{{from}}” back to direct?",
+      "exitTitle": "Switch {{app}} from “{{from}}” back to Official Native?",
       "exitLead": "{{app}} will connect to {{provider}} directly; requests no longer go through OiOi-Codex.",
       "exitNoteFile": "Rewrites the address and key in {{file}} back to {{provider}}'s; other settings are untouched.",
       "exitNoteRouteKept": "The routing target, failover queue and settings are kept and come back the next time you start routing.",
       "desktopExitNoteRouteKept": "The routing target is kept and comes back the next time you start routing.",
-      "confirmDirect": "Back to direct",
-      "confirmRoute": "Start routing",
+      "confirmDirect": "Back to Official Native",
+      "confirmRoute": "Enable More Models",
       "confirmStack": "Switch to Aggregation",
       "needsRouteTitle": "{{provider}} needs routing",
       "needsRouteLead": "{{provider}}: {{reason}}. If you switch to it directly, {{app}} won't be able to use it.",
@@ -4599,8 +4599,8 @@
     },
     "help": {
       "title": "How the connection modes differ",
-      "direct": "Direct: OiOi-Codex never touches your requests; the client talks to the chosen provider itself for the most native experience.",
-      "route": "Routing: requests go through OiOi-Codex on this machine, unlocking hot-switching providers, failover, format conversion, and other advanced features.",
+      "direct": "Official Native: OiOi-Codex never touches your requests; the client connects directly for the most native Codex experience.",
+      "route": "More Models: requests route through OiOi-Codex locally to unlock additional third-party models, hot-switching, failover, and format conversion.",
       "stack": "Aggregation: models from several providers sit together in /model, so you can switch between them seamlessly inside the client."
     }
   },
@@ -5617,8 +5617,8 @@
     "toggleTheme": "Toggle appearance",
     "moreOptions": "More options",
     "addProvider": "Add custom provider",
-    "showAdvancedModes": "Show direct / routing modes",
-    "hideAdvancedModes": "Hide direct / routing modes",
+    "showAdvancedModes": "Show mode switcher",
+    "hideAdvancedModes": "Hide mode switcher",
     "configDirectory": "Config directory",
     "checkUpdates": "Check for updates",
     "openAccountLogin": "Sign in with OiOi",

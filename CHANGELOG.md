@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.15] - 2026-12-09
+
+### Changed
+
+- Moved the connection mode switcher into the center of the Home [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) header via a compact pill portal and removed the standalone top mode bar while keeping the mode switcher visible by default with the More Options visibility toggle intact ([ModeTabs.tsx](src/components/providers/mode/ModeTabs.tsx), [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx), [App.tsx](src/App.tsx)).
+- Renamed the Direct / Routing mode labels and matching status pills, switch toasts, confirmation dialogs, and help descriptions to "Official Native / More Models" (`原生官网模式 / 接入更多模型`) ([zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)).
+- Removed the per-version "Details" external GitHub Releases link buttons from the What's New dialog ([WhatsNewDialog.tsx](src/components/WhatsNewDialog.tsx)).
+
 ## [0.4.14] - 2026-12-09
 
 ### Added

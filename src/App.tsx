@@ -268,7 +268,7 @@ function App() {
   // 供应商搜索面板：页头按钮和 ⌘F 都能打开；换应用或离开供应商页就收起并清空搜索词
   const [providerSearchOpen, setProviderSearchOpen] = useState(false);
   const [providerSearchTerm, setProviderSearchTerm] = useState("");
-  const [showAdvancedModes, setShowAdvancedModes] = useState(false);
+  const [showAdvancedModes, setShowAdvancedModes] = useState(true);
   const [oioiAuthenticated, setOioiAuthenticated] = useState<boolean | null>(
     null,
   );
@@ -278,6 +278,8 @@ function App() {
     useState<OiOiPortalTicketCategory>("agent");
   const [ticketCategoryNonce, setTicketCategoryNonce] = useState(0);
   const [connectionStatusSlot, setConnectionStatusSlot] =
+    useState<HTMLDivElement | null>(null);
+  const [oioiModeTabsSlot, setOioiModeTabsSlot] =
     useState<HTMLDivElement | null>(null);
   useEffect(() => {
     setProviderSearchOpen(false);
@@ -1773,6 +1775,8 @@ function App() {
           key={modeAppId}
           app={modeAppId}
           statusSlot={connectionStatusSlot}
+          modeTabsSlot={modeAppId === "codex" ? oioiModeTabsSlot : null}
+          preferInlineModeTabs={modeAppId === "codex"}
           oioiVisual={modeAppId === "codex"}
           showModeTabs={showAdvancedModes}
           searchTerm={providerSearchTerm}
@@ -1792,6 +1796,7 @@ function App() {
                 onUnreadPortalCountChange={setUnreadPortalCount}
                 onOpenTickets={openTicketsPage}
                 loginRequestNonce={oioiLoginRequestNonce}
+                modeTabsSlotRef={setOioiModeTabsSlot}
               />
             ) : undefined
           }

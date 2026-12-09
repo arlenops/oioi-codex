@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,7 +91,7 @@ function renderPanel(
   app: AppIdWith<"routeMode">,
   providers: Record<string, Provider>,
   onSwitch = vi.fn(),
-  options: { oioiVisual?: boolean } = {},
+  options: { oioiVisual?: boolean; modeTabsSlot?: HTMLDivElement | null } = {},
 ) {
   const queryClient = createTestQueryClient();
   const statusSlot = document.createElement("div");
@@ -100,6 +106,7 @@ function renderPanel(
       <SwitchModePanel
         app={app}
         oioiVisual={options.oioiVisual}
+        modeTabsSlot={options.modeTabsSlot}
         statusSlot={statusSlot}
         providers={providers}
         currentProviderId={Object.keys(providers)[0] ?? ""}
@@ -1091,5 +1098,34 @@ describe("SwitchModePanel — OiOi visual hides aggregation", () => {
         },
       ]);
     });
+  });
+
+  it("portals inline mode tabs into modeTabsSlot without rendering top bar", async () => {
+    const modeTabsSlot = document.createElement("div");
+    document.body.appendChild(modeTabsSlot);
+    try {
+      const { container } = renderPanel(
+        "codex",
+        { "oioi-managed": provider("oioi-managed") },
+        vi.fn(),
+        { oioiVisual: true, modeTabsSlot },
+      );
+
+      expect(
+        await within(modeTabsSlot).findByRole("button", {
+          name: /mode\.names\.direct/,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(modeTabsSlot).getByRole("button", {
+          name: /mode\.names\.route/,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(container).queryByRole("group", { name: "mode.tabsLabel" }),
+      ).not.toBeInTheDocument();
+    } finally {
+      modeTabsSlot.remove();
+    }
   });
 });

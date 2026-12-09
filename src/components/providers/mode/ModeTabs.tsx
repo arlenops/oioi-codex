@@ -53,6 +53,8 @@ interface ModeTabsProps {
   onOpenStackSettings?: () => void;
   /** 供应商搜索框挂在状态行右侧（由列表通过 portal 渲染进来） */
   searchSlotRef?: (node: HTMLDivElement | null) => void;
+  /** 嵌入卡片头部时使用紧凑胶囊样式，不占整行顶部导航条 */
+  inline?: boolean;
 }
 
 /**
@@ -69,25 +71,39 @@ export function ModeTabs({
   onOpenRouteSettings,
   onOpenStackSettings,
   searchSlotRef,
+  inline = false,
 }: ModeTabsProps) {
   const { t } = useTranslation();
   const indicator = useSlidingIndicator<HTMLDivElement>(
     '[aria-pressed="true"]',
     view,
   );
+  const hasTrailingControls = Boolean(
+    failover || onOpenRouteSettings || onOpenStackSettings,
+  );
 
   return (
-    <div className="flex min-h-12 shrink-0 items-center gap-4 px-6 pt-3">
+    <div
+      className={
+        inline
+          ? "inline-flex max-w-full flex-wrap items-center justify-center gap-1.5"
+          : "flex min-h-12 shrink-0 items-center gap-4 px-6 pt-3"
+      }
+    >
       <div
         ref={indicator.ref}
         role="group"
         aria-label={t("mode.tabsLabel")}
-        className="relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[10px] bg-subtle p-[3px]"
+        className={
+          inline
+            ? "relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full border border-zinc-200/80 bg-zinc-100/90 p-[3px] dark:border-white/[0.1] dark:bg-white/[0.06]"
+            : "relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[10px] bg-subtle p-[3px]"
+        }
       >
         <SegmentThumb
           rect={indicator.rect}
           animate={indicator.animate}
-          className="rounded-[7px]"
+          className={inline ? "rounded-full" : "rounded-[7px]"}
         />
         {modes.map((mode) => {
           const Icon = MODE_ICON[mode];
@@ -100,7 +116,10 @@ export function ModeTabs({
               aria-pressed={selected}
               onClick={() => onView(mode)}
               className={cn(
-                "relative inline-flex h-[30px] min-w-[96px] items-center justify-center gap-1.5 rounded-[7px] px-4 text-body transition-colors duration-150",
+                "relative inline-flex h-[30px] items-center justify-center gap-1.5 whitespace-nowrap transition-colors duration-150",
+                inline
+                  ? "rounded-full px-3 text-[12.5px]"
+                  : "min-w-[96px] rounded-[7px] px-4 text-body",
                 isActive
                   ? MODE_TONE[mode].text
                   : selected
@@ -110,7 +129,7 @@ export function ModeTabs({
               )}
             >
               <Icon
-                className="h-3.5 w-3.5"
+                className="h-3.5 w-3.5 shrink-0"
                 strokeWidth={2}
                 aria-hidden="true"
               />
@@ -120,7 +139,7 @@ export function ModeTabs({
                   aria-label={t("mode.active")}
                   role="img"
                   className={cn(
-                    "h-1.5 w-1.5 rounded-full",
+                    "h-1.5 w-1.5 shrink-0 rounded-full",
                     MODE_TONE[mode].dot,
                   )}
                 />
@@ -129,7 +148,10 @@ export function ModeTabs({
           );
         })}
       </div>
-      <HelpTip title={t("mode.help.title")} className="-ms-2">
+      <HelpTip
+        title={t("mode.help.title")}
+        className={inline ? "ms-0.5" : "-ms-2"}
+      >
         {modes.map((mode) => (
           <span key={mode} className="block">
             {t(`mode.help.${mode}`)}
@@ -137,12 +159,16 @@ export function ModeTabs({
         ))}
       </HelpTip>
 
-      <div className="flex-1" />
-      {searchSlotRef && (
+      {!inline && <div className="flex-1" />}
+      {!inline && searchSlotRef && (
         <div
           ref={searchSlotRef}
           className="flex min-w-0 shrink items-center empty:hidden"
         />
+      )}
+
+      {inline && hasTrailingControls && (
+        <div className="mx-0.5 hidden h-4 w-px bg-zinc-200 dark:bg-white/[0.12] sm:block" />
       )}
 
       {failover && (
@@ -154,6 +180,7 @@ export function ModeTabs({
               aria-hidden="true"
             />
             <Switch
+              size={inline ? "sm" : "default"}
               checked={failover.enabled}
               disabled={failover.disabled}
               onCheckedChange={failover.onChange}
@@ -167,7 +194,7 @@ export function ModeTabs({
           <Button
             variant="quiet"
             size="compact"
-            className="h-8 w-8 shrink-0 px-0"
+            className={cn("shrink-0 px-0", inline ? "h-7 w-7" : "h-8 w-8")}
             aria-label={t("mode.routeSettings")}
             onClick={onOpenRouteSettings}
           >
@@ -180,7 +207,7 @@ export function ModeTabs({
           <Button
             variant="quiet"
             size="compact"
-            className="h-8 w-8 shrink-0 px-0"
+            className={cn("shrink-0 px-0", inline ? "h-7 w-7" : "h-8 w-8")}
             aria-label={t("mode.stackSettings.title")}
             onClick={onOpenStackSettings}
           >

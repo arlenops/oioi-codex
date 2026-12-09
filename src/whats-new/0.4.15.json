@@ -1,0 +1,20 @@
+{
+  "version": "0.4.15",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "将连接模式切换器移入首页账号卡片头部中央，移除上方独立模式栏",
+      "en": "Moved the connection mode switcher into the Home account card header and removed the extra top bar"
+    },
+    {
+      "type": "improve",
+      "zh": "模式名称统一调整为「原生官网模式 / 接入更多模型」及配套提示文案",
+      "en": "Renamed Direct / Routing mode labels to Official Native / More Models with matching guidance copy"
+    },
+    {
+      "type": "improve",
+      "zh": "移除更新弹窗中每个版本号右侧跳转到 GitHub 的「详情」外链按钮",
+      "en": "Removed per-version Details links to GitHub from the What's New dialog"
+    }
+  ]
+}

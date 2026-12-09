@@ -73,6 +73,8 @@ type ListCallbacks = Pick<
 interface SwitchModePanelProps extends ListCallbacks {
   app: AppIdWith<"routeMode">;
   statusSlot?: HTMLDivElement | null;
+  modeTabsSlot?: HTMLDivElement | null;
+  preferInlineModeTabs?: boolean;
   topSlot?: React.ReactNode;
   oioiVisual?: boolean;
   showModeTabs?: boolean;
@@ -113,6 +115,8 @@ const modesFor = (
  */
 export function SwitchModePanel({
   statusSlot,
+  modeTabsSlot,
+  preferInlineModeTabs = false,
   topSlot,
   oioiVisual = false,
   showModeTabs = true,
@@ -621,9 +625,51 @@ export function SwitchModePanel({
         modeView?.attached &&
         Boolean(routeId && providers[routeId]);
   const showTabs = showModeTabs || active !== "direct";
+  const canPortalInline = Boolean(oioiVisual && modeTabsSlot);
+  const showInlineTabs = showTabs && canPortalInline;
+  const showBarTabs =
+    showTabs &&
+    !canPortalInline &&
+    (!oioiVisual || !preferInlineModeTabs || active !== "direct");
+
+  const renderModeTabs = (inline: boolean) => (
+    <ModeTabs
+      key={inline ? "inline" : "bar"}
+      inline={inline}
+      modes={modes}
+      active={active}
+      view={view}
+      onView={setView}
+      failover={
+        hasFailover && view === "route" && active === "route"
+          ? {
+              enabled: failoverOn,
+              disabled: setFailover.isPending,
+              onChange: handleFailoverChange,
+            }
+          : undefined
+      }
+      onOpenRouteSettings={
+        hasFailover && view === "route" && active === "route"
+          ? () => setRouteSettingsOpen(true)
+          : undefined
+      }
+      onOpenStackSettings={
+        app === "codex" && view === "stack" && active === "stack"
+          ? () => setStackSettingsOpen(true)
+          : undefined
+      }
+      searchSlotRef={
+        inline || hideInternalSearchField ? undefined : setSearchSlot
+      }
+    />
+  );
 
   return (
     <>
+      {showInlineTabs &&
+        modeTabsSlot &&
+        createPortal(renderModeTabs(true), modeTabsSlot)}
       {statusSlot &&
         createPortal(
           <HoverTip content={`${status.lead} ${status.value}`}>
@@ -682,34 +728,7 @@ export function SwitchModePanel({
           </HoverTip>,
           statusSlot,
         )}
-      {showTabs && (
-        <ModeTabs
-          modes={modes}
-          active={active}
-          view={view}
-          onView={setView}
-          failover={
-            hasFailover && view === "route" && active === "route"
-              ? {
-                  enabled: failoverOn,
-                  disabled: setFailover.isPending,
-                  onChange: handleFailoverChange,
-                }
-              : undefined
-          }
-          onOpenRouteSettings={
-            hasFailover && view === "route" && active === "route"
-              ? () => setRouteSettingsOpen(true)
-              : undefined
-          }
-          onOpenStackSettings={
-            app === "codex" && view === "stack" && active === "stack"
-              ? () => setStackSettingsOpen(true)
-              : undefined
-          }
-          searchSlotRef={hideInternalSearchField ? undefined : setSearchSlot}
-        />
-      )}
+      {showBarTabs && renderModeTabs(false)}
       <div
         ref={scrollRef}
         id="main-content"
@@ -745,7 +764,7 @@ export function SwitchModePanel({
             onSwitch={(provider) => void onSwitch(provider)}
             switchMode={switchMode}
             searchSlot={
-              hideInternalSearchField || !showTabs ? undefined : searchSlot
+              hideInternalSearchField || !showBarTabs ? undefined : searchSlot
             }
           />
         </div>

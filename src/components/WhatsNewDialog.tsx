@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { getVersion } from "@tauri-apps/api/app";
-import { ChevronRight, ExternalLink, Sparkles } from "lucide-react";
+import { ChevronRight, Sparkles } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -100,21 +100,9 @@ export function WhatsNewDialog({
         <div className="min-h-0 flex-auto space-y-5 overflow-y-auto px-6 py-4">
           {visible.map((entry) => (
             <section key={entry.version}>
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-strong tabular-nums text-fg-1">
-                  v{entry.version}
-                </h3>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 text-caption text-fg-2 hover:text-fg-1"
-                  onClick={() =>
-                    openExternal(changelogUrl(language, entry.version))
-                  }
-                >
-                  {t("whatsNew.versionDetails")}
-                  <ExternalLink className="h-3 w-3" />
-                </button>
-              </div>
+              <h3 className="text-strong tabular-nums text-fg-1">
+                v{entry.version}
+              </h3>
               <ul className="mt-2 space-y-1.5">
                 {entry.items.map((item, index) => (
                   <li
