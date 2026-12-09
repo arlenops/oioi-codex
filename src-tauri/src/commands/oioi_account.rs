@@ -1,5 +1,6 @@
 use tauri::{AppHandle, State};
 
+use crate::codex_desktop_zh::OiOiDesktopLaunchResult;
 use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
     OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
@@ -107,8 +108,20 @@ pub async fn oioi_account_check_environment(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn oioi_account_open_desktop_app() -> Result<String, String> {
-    oioi_account::open_desktop_app().await
+pub async fn oioi_account_open_desktop_app(
+    force_restart: Option<bool>,
+) -> Result<OiOiDesktopLaunchResult, String> {
+    oioi_account::open_desktop_app(force_restart.unwrap_or(false)).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_get_desktop_zh_launch() -> Result<bool, String> {
+    Ok(oioi_account::get_desktop_zh_launch())
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_set_desktop_zh_launch(enabled: bool) -> Result<bool, String> {
+    oioi_account::set_desktop_zh_launch(enabled)
 }
 
 #[tauri::command(rename_all = "camelCase")]

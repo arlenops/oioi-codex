@@ -290,6 +290,22 @@ export interface OiOiDesktopAppStatus {
   error?: string | null;
 }
 
+export type OiOiDesktopLaunchOutcome =
+  | "launchedNormal"
+  | "launchedZhVerified"
+  | "launchedZhPending"
+  | "reusedZhSession"
+  | "alreadyRunningNeedsRestart";
+
+export interface OiOiDesktopLaunchResult {
+  appName: string;
+  outcome: OiOiDesktopLaunchOutcome;
+  zhEnabled: boolean;
+  localeConfirmed: boolean;
+  cjkControlCount: number;
+  detail?: string | null;
+}
+
 export const DESKTOP_APP_NOT_INSTALLED_PREFIX = "DESKTOP_APP_NOT_INSTALLED:";
 export const DESKTOP_INSTALLER_PROGRESS_EVENT =
   "oioi-desktop-installer-progress";
@@ -506,8 +522,18 @@ export const oioiAccountApi = {
   checkEnvironment: (): Promise<OiOiEnvironmentCheckView> =>
     invoke("oioi_account_check_environment"),
 
-  openDesktopApp: (): Promise<string> =>
-    invoke("oioi_account_open_desktop_app"),
+  openDesktopApp: (options?: {
+    forceRestart?: boolean;
+  }): Promise<OiOiDesktopLaunchResult> =>
+    invoke("oioi_account_open_desktop_app", {
+      forceRestart: options?.forceRestart ?? false,
+    }),
+
+  getDesktopZhLaunch: (): Promise<boolean> =>
+    invoke("oioi_account_get_desktop_zh_launch"),
+
+  setDesktopZhLaunch: (enabled: boolean): Promise<boolean> =>
+    invoke("oioi_account_set_desktop_zh_launch", { enabled }),
 
   getDesktopInstallerInfo: (): Promise<OiOiDesktopInstallerInfo> =>
     invoke("oioi_account_get_desktop_installer_info"),

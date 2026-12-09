@@ -15,6 +15,7 @@ import type {
   OiOiActiveSubscriptionItem,
   OiOiBootstrapView,
   OiOiCodexPlansView,
+  OiOiDesktopLaunchResult,
   OiOiSessionView,
   OiOiStatusView,
 } from "@/lib/api/oioiAccount";
@@ -24,6 +25,12 @@ const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn<() => Promise<OiOiBootstrapView>>(),
   status: vi.fn<() => Promise<OiOiStatusView>>(),
   listPlans: vi.fn<() => Promise<OiOiCodexPlansView>>(),
+  getDesktopZhLaunch: vi.fn<() => Promise<boolean>>(),
+  setDesktopZhLaunch: vi.fn<(enabled: boolean) => Promise<boolean>>(),
+  openDesktopApp:
+    vi.fn<
+      (options?: { forceRestart?: boolean }) => Promise<OiOiDesktopLaunchResult>
+    >(),
   copyText: vi.fn<(text: string) => Promise<void>>(),
   openExternal: vi.fn<(url: string) => Promise<void>>(),
   toastSuccess: vi.fn<(msg: string) => void>(),
@@ -38,6 +45,7 @@ vi.mock("react-i18next", async (importOriginal) => {
     useTranslation: () => ({
       t: (key: string, options?: Record<string, unknown>) => {
         if (options && "id" in options) return `${key}:${options.id}`;
+        if (options && "app" in options) return `${key}:${options.app}`;
         if (options && "value" in options) return `${key}:${options.value}`;
         if (options && "count" in options) return `${key}:${options.count}`;
         return key;
@@ -64,7 +72,9 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     setModel: vi.fn(),
     fetchModels: vi.fn(),
     saveModelConfig: vi.fn(),
-    openDesktopApp: vi.fn(),
+    openDesktopApp: mocks.openDesktopApp,
+    getDesktopZhLaunch: mocks.getDesktopZhLaunch,
+    setDesktopZhLaunch: mocks.setDesktopZhLaunch,
   },
 }));
 
@@ -87,7 +97,35 @@ vi.mock("@/lib/toast", () => ({
 }));
 
 vi.mock("@/components/ConfirmDialog", () => ({
-  ConfirmDialog: () => null,
+  ConfirmDialog: ({
+    isOpen,
+    title,
+    message,
+    confirmText,
+    cancelText,
+    onConfirm,
+    onCancel,
+  }: {
+    isOpen: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    onConfirm: (checked: boolean) => void;
+    onCancel: () => void;
+  }) =>
+    isOpen ? (
+      <div data-testid="confirm-dialog">
+        <span>{title}</span>
+        <span>{message}</span>
+        <button type="button" onClick={() => onConfirm(false)}>
+          {confirmText || "confirm"}
+        </button>
+        <button type="button" onClick={onCancel}>
+          {cancelText || "cancel"}
+        </button>
+      </div>
+    ) : null,
 }));
 
 vi.mock("@/components/oioi/OiOiTopUpDialog", () => ({
@@ -216,6 +254,15 @@ describe("OiOiAccountPanel", () => {
       currency: "CNY",
       paymentAvailable: true,
       paymentUnavailableReason: "",
+    });
+    mocks.getDesktopZhLaunch.mockResolvedValue(false);
+    mocks.setDesktopZhLaunch.mockResolvedValue(true);
+    mocks.openDesktopApp.mockResolvedValue({
+      appName: "ChatGPT",
+      outcome: "launchedNormal",
+      zhEnabled: false,
+      localeConfirmed: false,
+      cjkControlCount: 0,
     });
     mocks.copyText.mockResolvedValue(undefined);
     mocks.openExternal.mockResolvedValue(undefined);
@@ -638,5 +685,106 @@ describe("OiOiAccountPanel", () => {
       "bg-emerald-500",
     );
     expect(screen.getByText("2天00时00分钟后重置周限额")).toBeInTheDocument();
+  });
+
+  it("renders the proxy-free Chinese launch switch off by default and persists toggle", async () => {
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.zhLaunchLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    await act(async () => {
+      fireEvent.click(toggle);
+      await Promise.resolve();
+    });
+
+    expect(mocks.setDesktopZhLaunch).toHaveBeenCalledWith(true);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.zhLaunchEnabledToast",
+    );
+  });
+
+  it("shows localized toast when openDesktopApp returns launchedZhVerified", async () => {
+    mocks.openDesktopApp.mockResolvedValue({
+      appName: "ChatGPT",
+      outcome: "launchedZhVerified",
+      zhEnabled: true,
+      localeConfirmed: true,
+      cjkControlCount: 11,
+    });
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const launchBtn = screen.getByRole("button", {
+      name: "oioiAccount.launchNow",
+    });
+    await act(async () => {
+      fireEvent.click(launchBtn);
+      await Promise.resolve();
+    });
+
+    expect(mocks.openDesktopApp).toHaveBeenCalledWith({ forceRestart: false });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.launchAppZhSuccess:ChatGPT",
+    );
+  });
+
+  it("prompts for restart on alreadyRunningNeedsRestart and passes forceRestart on confirm", async () => {
+    mocks.openDesktopApp
+      .mockResolvedValueOnce({
+        appName: "ChatGPT",
+        outcome: "alreadyRunningNeedsRestart",
+        zhEnabled: false,
+        localeConfirmed: false,
+        cjkControlCount: 0,
+      })
+      .mockResolvedValueOnce({
+        appName: "ChatGPT",
+        outcome: "launchedZhVerified",
+        zhEnabled: true,
+        localeConfirmed: true,
+        cjkControlCount: 9,
+      });
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "oioiAccount.launchNow" }),
+      );
+      await Promise.resolve();
+    });
+
+    const dialog = screen.getByTestId("confirm-dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      "oioiAccount.launchAppRestartTitle:ChatGPT",
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "oioiAccount.launchAppRestartConfirm",
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(mocks.openDesktopApp).toHaveBeenNthCalledWith(1, {
+      forceRestart: false,
+    });
+    expect(mocks.openDesktopApp).toHaveBeenNthCalledWith(2, {
+      forceRestart: true,
+    });
+    expect(screen.queryByTestId("confirm-dialog")).not.toBeInTheDocument();
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.launchAppZhSuccess:ChatGPT",
+    );
   });
 });

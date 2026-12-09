@@ -63,6 +63,8 @@ fn merge_settings_for_save(
     incoming.proxy_client_host = existing.proxy_client_host.clone();
     // 轻量模式状态只由进入 / 退出轻量模式时写，前端缓存里的值总是旧的。
     incoming.lightweight_mode = existing.lightweight_mode;
+    // 免代理中文启动开关由首页专用命令读写，避免设置页旧缓存全量保存把它冲回 false。
+    incoming.codex_desktop_zh_launch = existing.codex_desktop_zh_launch;
     incoming
 }
 

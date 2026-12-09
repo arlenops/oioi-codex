@@ -562,6 +562,10 @@ pub struct AppSettings {
     /// 手动开关，默认关。
     #[serde(default)]
     pub codex_proxy_without_official_login: bool,
+    /// 实验性：启动 ChatGPT / Codex 桌面端时通过本机 127.0.0.1 随机 CDP 调试端口在内存中
+    /// 启用内置简体中文（Statsig `72216192` 的 `enable_i18n`），默认关闭；不修改客户端文件。
+    #[serde(default)]
+    pub codex_desktop_zh_launch: bool,
     /// Run official Codex providers under the shared "custom" model_provider id
     /// so official sessions share one resume-history bucket with third-party
     /// providers. Opt-in: defaults to false.
@@ -783,6 +787,7 @@ impl Default for AppSettings {
             preserve_codex_official_auth_on_switch: false,
             codex_quota_protection: CodexQuotaProtection::default(),
             codex_proxy_without_official_login: false,
+            codex_desktop_zh_launch: false,
             unify_codex_session_history: false,
             unify_codex_migrate_existing: None,
             codex_stack_classic_tools: true,
@@ -1362,6 +1367,17 @@ pub fn preserve_codex_official_auth_on_switch() -> bool {
 
 pub fn codex_proxy_without_official_login() -> bool {
     read_settings().codex_proxy_without_official_login
+}
+
+pub fn codex_desktop_zh_launch() -> bool {
+    read_settings().codex_desktop_zh_launch
+}
+
+pub fn set_codex_desktop_zh_launch(enabled: bool) -> Result<(), AppError> {
+    if get_settings().codex_desktop_zh_launch == enabled {
+        return Ok(());
+    }
+    mutate_settings(|settings| settings.codex_desktop_zh_launch = enabled)
 }
 
 pub fn unify_codex_session_history() -> bool {
@@ -2041,6 +2057,7 @@ mod tests {
         fresh.apply_load_migrations();
         assert!(fresh.codex_quota_protection.enabled);
         assert!(!fresh.codex_proxy_without_official_login);
+        assert!(!fresh.codex_desktop_zh_launch);
     }
 
     #[test]

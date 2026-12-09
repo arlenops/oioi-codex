@@ -13,6 +13,7 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +35,7 @@ import {
   type OiOiDesktopInstallerProgressEvent,
   type OiOiEnvironmentCheckView,
 } from "@/lib/api/oioiAccount";
+import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
 import { toast } from "@/lib/toast";
 import type { ToolVersion } from "@/components/apps/useToolManagement";
 import { isUpdateAvailable } from "@/lib/version";
@@ -98,6 +100,9 @@ export function OiOiEnvCheckDialog({
   const [connError, setConnError] = useState<string | null>(null);
   const [launchingTerminal, setLaunchingTerminal] = useState(false);
   const [launchingDesktopApp, setLaunchingDesktopApp] = useState(false);
+  const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
+    null,
+  );
   const [installerInfo, setInstallerInfo] =
     useState<OiOiDesktopInstallerInfo | null>(null);
   const [downloadingInstaller, setDownloadingInstaller] = useState(false);
@@ -230,12 +235,19 @@ export function OiOiEnvCheckDialog({
     }
   };
 
-  const handleOpenDesktopApp = async () => {
+  const handleOpenDesktopApp = async (forceRestart = false) => {
+    if (launchingDesktopApp) return;
     setLaunchingDesktopApp(true);
     try {
-      const appName = await oioiAccountApi.openDesktopApp();
-      toast.success(t("oioiAccount.launchAppSuccess", { app: appName }));
+      const res = await oioiAccountApi.openDesktopApp({ forceRestart });
+      if (res.outcome !== "alreadyRunningNeedsRestart") {
+        setRestartConfirmApp(null);
+      }
+      handleDesktopLaunchOutcome(res, t, (appName) => {
+        setRestartConfirmApp(appName);
+      });
     } catch (err) {
+      setRestartConfirmApp(null);
       toast.error(errMsg(err, t("oioiAccount.launchAppFailed")));
     } finally {
       setLaunchingDesktopApp(false);
@@ -319,188 +331,148 @@ export function OiOiEnvCheckDialog({
   })();
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl" aria-describedby={undefined}>
-        <DialogHeader>
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <DialogTitle className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-primary" />
-                <span>{t("oioiAccount.envCheckTitle")}</span>
-              </DialogTitle>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-full"
-              disabled={checking}
-              onClick={() => void runEnvCheck()}
-            >
-              <RefreshCw
-                className={`me-1.5 h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
-              />
-              {t("oioiAccount.envCheckRecheck")}
-            </Button>
-          </div>
-        </DialogHeader>
-
-        {/* flex-auto + min-h-0 防止 macOS WebKit 下弹窗内容被压扁 */}
-        <div className="flex-auto min-h-0 space-y-3 overflow-y-auto px-6 py-2">
-          {envError ? (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {envError}
-            </div>
-          ) : null}
-
-          {/* 1. ChatGPT Desktop App (macOS / Windows) or Codex CLI fallback (Linux) */}
-          {desktopSupported ? (
-            <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {desktopAppHasCodex ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4 text-amber-500" />
-                  )}
-                  <span className="text-sm font-semibold text-fg-1">
-                    {t("oioiAccount.envCheckDesktopAppTitle")}
-                  </span>
-                </div>
-                {checking && !envData ? (
-                  <Badge variant="outline">
-                    {t("oioiAccount.envCheckChecking")}
-                  </Badge>
-                ) : desktopAppHasCodex ? (
-                  <Badge
-                    variant="outline"
-                    className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  >
-                    {desktopApp?.version
-                      ? t("oioiAccount.envCheckDesktopAppInstalled", {
-                          version: desktopApp.version,
-                        })
-                      : t("oioiAccount.envCheckDesktopAppInstalledNoVer")}
-                  </Badge>
-                ) : desktopAppInstalled ? (
-                  <Badge
-                    variant="outline"
-                    className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                  >
-                    {desktopApp?.version
-                      ? t("oioiAccount.envCheckDesktopAppLegacy", {
-                          version: desktopApp.version,
-                        })
-                      : t("oioiAccount.envCheckDesktopAppLegacyNoVer")}
-                  </Badge>
-                ) : (
-                  <Badge variant="destructive">
-                    {t("oioiAccount.envCheckDesktopAppMissing")}
-                  </Badge>
-                )}
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-2xl" aria-describedby={undefined}>
+          <DialogHeader>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <DialogTitle className="flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-primary" />
+                  <span>{t("oioiAccount.envCheckTitle")}</span>
+                </DialogTitle>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                disabled={checking}
+                onClick={() => void runEnvCheck()}
+              >
+                <RefreshCw
+                  className={`me-1.5 h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
+                />
+                {t("oioiAccount.envCheckRecheck")}
+              </Button>
+            </div>
+          </DialogHeader>
 
-              {desktopApp?.path ? (
-                <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
-                  {t("oioiAccount.envCheckPathPrefix", {
-                    path: desktopApp.path,
-                  })}
-                </p>
-              ) : null}
+          {/* flex-auto + min-h-0 防止 macOS WebKit 下弹窗内容被压扁 */}
+          <div className="flex-auto min-h-0 space-y-3 overflow-y-auto px-6 py-2">
+            {envError ? (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {envError}
+              </div>
+            ) : null}
 
-              {desktopAppInstalled && !desktopAppHasCodex ? (
-                <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
-                  {t("oioiAccount.envCheckDesktopAppLegacyHint")}
-                </p>
-              ) : null}
+            {/* 1. ChatGPT Desktop App (macOS / Windows) or Codex CLI fallback (Linux) */}
+            {desktopSupported ? (
+              <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {desktopAppHasCodex ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-amber-500" />
+                    )}
+                    <span className="text-sm font-semibold text-fg-1">
+                      {t("oioiAccount.envCheckDesktopAppTitle")}
+                    </span>
+                  </div>
+                  {checking && !envData ? (
+                    <Badge variant="outline">
+                      {t("oioiAccount.envCheckChecking")}
+                    </Badge>
+                  ) : desktopAppHasCodex ? (
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    >
+                      {desktopApp?.version
+                        ? t("oioiAccount.envCheckDesktopAppInstalled", {
+                            version: desktopApp.version,
+                          })
+                        : t("oioiAccount.envCheckDesktopAppInstalledNoVer")}
+                    </Badge>
+                  ) : desktopAppInstalled ? (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    >
+                      {desktopApp?.version
+                        ? t("oioiAccount.envCheckDesktopAppLegacy", {
+                            version: desktopApp.version,
+                          })
+                        : t("oioiAccount.envCheckDesktopAppLegacyNoVer")}
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive">
+                      {t("oioiAccount.envCheckDesktopAppMissing")}
+                    </Badge>
+                  )}
+                </div>
 
-              {envData && !desktopAppInstalled ? (
-                <p className="mt-1.5 text-xs text-fg-2">
-                  {t("oioiAccount.envCheckDesktopAppMissingHint")}
-                </p>
-              ) : null}
-
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                {desktopAppInstalled ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={desktopAppHasCodex ? "outline" : "neutral"}
-                    disabled={launchingDesktopApp}
-                    onClick={() => void handleOpenDesktopApp()}
-                  >
-                    <Play className="me-1.5 h-3.5 w-3.5" />
-                    {launchingDesktopApp
-                      ? t("oioiAccount.envCheckOpeningChatGPT")
-                      : t("oioiAccount.envCheckOpenChatGPT")}
-                  </Button>
-                ) : mirrorDownloadReady ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={downloadingInstaller}
-                    onClick={() => void handleDownloadInstaller()}
-                  >
-                    <Download className="me-1.5 h-3.5 w-3.5" />
-                    {downloadingInstaller
-                      ? t("oioiAccount.envCheckDownloadingChatGPT")
-                      : t("oioiAccount.envCheckFastDownloadChatGPT")}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() =>
-                      void settingsApi.openExternal(installerFallbackUrl)
-                    }
-                  >
-                    <Download className="me-1.5 h-3.5 w-3.5" />
-                    {t("oioiAccount.envCheckDownloadChatGPT")}
-                  </Button>
-                )}
-
-                {!desktopAppInstalled && mirrorDownloadReady ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      void settingsApi.openExternal(installerFallbackUrl)
-                    }
-                  >
-                    <ExternalLink className="me-1.5 h-3.5 w-3.5" />
-                    {t("oioiAccount.envCheckOfficialDownload")}
-                  </Button>
+                {desktopApp?.path ? (
+                  <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
+                    {t("oioiAccount.envCheckPathPrefix", {
+                      path: desktopApp.path,
+                    })}
+                  </p>
                 ) : null}
 
                 {desktopAppInstalled && !desktopAppHasCodex ? (
-                  mirrorDownloadReady ? (
-                    <>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={downloadingInstaller}
-                        onClick={() => void handleDownloadInstaller()}
-                      >
-                        <Download className="me-1.5 h-3.5 w-3.5" />
-                        {downloadingInstaller
-                          ? t("oioiAccount.envCheckDownloadingChatGPT")
-                          : t("oioiAccount.envCheckFastUpdateChatGPT")}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          void settingsApi.openExternal(installerFallbackUrl)
-                        }
-                      >
-                        <ExternalLink className="me-1.5 h-3.5 w-3.5" />
-                        {t("oioiAccount.envCheckOfficialDownload")}
-                      </Button>
-                    </>
+                  <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+                    {t("oioiAccount.envCheckDesktopAppLegacyHint")}
+                  </p>
+                ) : null}
+
+                {envData && !desktopAppInstalled ? (
+                  <p className="mt-1.5 text-xs text-fg-2">
+                    {t("oioiAccount.envCheckDesktopAppMissingHint")}
+                  </p>
+                ) : null}
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {desktopAppInstalled ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={desktopAppHasCodex ? "outline" : "neutral"}
+                      disabled={launchingDesktopApp}
+                      onClick={() => void handleOpenDesktopApp()}
+                    >
+                      <Play className="me-1.5 h-3.5 w-3.5" />
+                      {launchingDesktopApp
+                        ? t("oioiAccount.envCheckOpeningChatGPT")
+                        : t("oioiAccount.envCheckOpenChatGPT")}
+                    </Button>
+                  ) : mirrorDownloadReady ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={downloadingInstaller}
+                      onClick={() => void handleDownloadInstaller()}
+                    >
+                      <Download className="me-1.5 h-3.5 w-3.5" />
+                      {downloadingInstaller
+                        ? t("oioiAccount.envCheckDownloadingChatGPT")
+                        : t("oioiAccount.envCheckFastDownloadChatGPT")}
+                    </Button>
                   ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() =>
+                        void settingsApi.openExternal(installerFallbackUrl)
+                      }
+                    >
+                      <Download className="me-1.5 h-3.5 w-3.5" />
+                      {t("oioiAccount.envCheckDownloadChatGPT")}
+                    </Button>
+                  )}
+
+                  {!desktopAppInstalled && mirrorDownloadReady ? (
                     <Button
                       type="button"
                       size="sm"
@@ -510,373 +482,439 @@ export function OiOiEnvCheckDialog({
                       }
                     >
                       <ExternalLink className="me-1.5 h-3.5 w-3.5" />
-                      {t("oioiAccount.envCheckUpdateChatGPT")}
+                      {t("oioiAccount.envCheckOfficialDownload")}
                     </Button>
-                  )
+                  ) : null}
+
+                  {desktopAppInstalled && !desktopAppHasCodex ? (
+                    mirrorDownloadReady ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={downloadingInstaller}
+                          onClick={() => void handleDownloadInstaller()}
+                        >
+                          <Download className="me-1.5 h-3.5 w-3.5" />
+                          {downloadingInstaller
+                            ? t("oioiAccount.envCheckDownloadingChatGPT")
+                            : t("oioiAccount.envCheckFastUpdateChatGPT")}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            void settingsApi.openExternal(installerFallbackUrl)
+                          }
+                        >
+                          <ExternalLink className="me-1.5 h-3.5 w-3.5" />
+                          {t("oioiAccount.envCheckOfficialDownload")}
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void settingsApi.openExternal(installerFallbackUrl)
+                        }
+                      >
+                        <ExternalLink className="me-1.5 h-3.5 w-3.5" />
+                        {t("oioiAccount.envCheckUpdateChatGPT")}
+                      </Button>
+                    )
+                  ) : null}
+
+                  {!desktopAppInstalled && envData?.platform === "windows" ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        void handleCopyCommand(CHATGPT_WINGET_COMMAND, "winget")
+                      }
+                    >
+                      <Copy className="me-1.5 h-3.5 w-3.5" />
+                      {t("oioiAccount.envCheckCopyWinget")}
+                    </Button>
+                  ) : null}
+
+                  {mirrorDownloadReady &&
+                  (!desktopAppInstalled || !desktopAppHasCodex) &&
+                  installerInfo?.version &&
+                  installerInfo?.size ? (
+                    <span className="text-[11px] text-fg-2">
+                      {t("oioiAccount.envCheckMirrorMeta", {
+                        version: installerInfo.version,
+                        size: formatMegabytes(installerInfo.size),
+                      })}
+                    </span>
+                  ) : null}
+                </div>
+
+                {downloadingInstaller ? (
+                  <div className="mt-2.5 space-y-1.5 rounded-xl border border-black/[0.06] bg-white/80 p-2.5 dark:border-white/[0.08] dark:bg-black/20">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-fg-2">
+                      <span>
+                        {downloadStageText ||
+                          t("oioiAccount.envCheckDownloadingChatGPT")}
+                      </span>
+                      <span className="font-mono">{downloadPercent}%</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-[width] duration-150"
+                        style={{ width: `${downloadPercent}%` }}
+                      />
+                    </div>
+                  </div>
                 ) : null}
 
-                {!desktopAppInstalled && envData?.platform === "windows" ? (
+                {installerError && !downloadingInstaller ? (
+                  <p className="mt-2 text-xs text-destructive">
+                    {installerError}
+                  </p>
+                ) : null}
+
+                {downloadedInstaller && !downloadingInstaller ? (
+                  <div className="mt-2.5 space-y-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-2.5 text-xs text-fg-1 dark:bg-emerald-500/10">
+                    <p className="font-medium text-emerald-700 dark:text-emerald-300">
+                      {downloadedInstaller.reusedExisting
+                        ? t("oioiAccount.envCheckDownloadReusedHint")
+                        : t("oioiAccount.envCheckDownloadDoneHint")}
+                    </p>
+                    <p className="truncate font-mono text-[11px] text-fg-2">
+                      {t("oioiAccount.envCheckDownloadSavedPath", {
+                        path: downloadedInstaller.filePath,
+                      })}
+                    </p>
+                    {envData?.platform === "windows" &&
+                    downloadedInstaller.filePath
+                      .toLowerCase()
+                      .endsWith(".msix") ? (
+                      <div className="pt-1">
+                        <p className="text-[11px] text-fg-2">
+                          {t("oioiAccount.envCheckMsixFallbackHint")}
+                        </p>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="mt-1.5"
+                          onClick={() =>
+                            void handleCopyCommand(
+                              `Add-AppxPackage -Path '${powershellQuotedPath(downloadedInstaller.filePath)}'`,
+                              "PowerShell",
+                            )
+                          }
+                        >
+                          <Copy className="me-1.5 h-3.5 w-3.5" />
+                          {t("oioiAccount.envCheckCopyMsixCommand")}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* 可选 Codex CLI 兼容提示 */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-2 text-[11px] text-fg-2 dark:border-white/[0.08]">
+                  <span>{t("oioiAccount.envCheckCliOptionalLabel")}</span>
+                  <span className="font-mono">
+                    {codexCliOk && codexVersion
+                      ? t("oioiAccount.envCheckCodexReady", {
+                          version: codexVersion,
+                        })
+                      : codexBroken
+                        ? t("oioiAccount.envCheckCodexBroken")
+                        : t("oioiAccount.envCheckCliOptionalMissing")}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {codexCliOk ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-amber-500" />
+                    )}
+                    <span className="text-sm font-semibold text-fg-1">
+                      {t("oioiAccount.envCheckCodexTitle")}
+                    </span>
+                  </div>
+                  {checking && !envData ? (
+                    <Badge variant="outline">
+                      {t("oioiAccount.envCheckChecking")}
+                    </Badge>
+                  ) : codexBroken ? (
+                    <Badge variant="destructive">
+                      {t("oioiAccount.envCheckCodexBroken")}
+                    </Badge>
+                  ) : codexVersion ? (
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    >
+                      {codexHasUpdate && codexTool?.latest_version
+                        ? t("oioiAccount.envCheckCodexUpdateTo", {
+                            version: codexVersion,
+                            latest: codexTool.latest_version,
+                          })
+                        : t("oioiAccount.envCheckCodexReady", {
+                            version: codexVersion,
+                          })}
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive">
+                      {t("oioiAccount.envCheckCodexMissing")}
+                    </Badge>
+                  )}
+                </div>
+
+                {codexTool?.error ? (
+                  <p className="mt-1.5 text-xs text-destructive">
+                    {codexTool.error}
+                  </p>
+                ) : null}
+
+                {installProgressLine ? (
+                  <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-[11px] text-fg-2">
+                    <RefreshCw className="h-3 w-3 shrink-0 animate-spin text-primary" />
+                    <span className="truncate">{installProgressLine}</span>
+                  </div>
+                ) : null}
+
+                {nodeBlocked ? (
+                  <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                    {t("oioiAccount.envCheckNodeBlocked", {
+                      required: nodeBlocked.required,
+                      current: nodeBlocked.current,
+                    })}
+                  </p>
+                ) : null}
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {!codexCliOk ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={installingCodex}
+                      onClick={() => void handleInstallOrUpdateCodex("install")}
+                    >
+                      {installingCodex ? (
+                        <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Wrench className="me-1.5 h-3.5 w-3.5" />
+                      )}
+                      {installingCodex
+                        ? t("oioiAccount.envCheckInstallingCodex")
+                        : t("oioiAccount.envCheckInstallCodex")}
+                    </Button>
+                  ) : codexHasUpdate && !nodeBlocked ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={installingCodex}
+                      onClick={() => void handleInstallOrUpdateCodex("update")}
+                    >
+                      <RefreshCw
+                        className={`me-1.5 h-3.5 w-3.5 ${installingCodex ? "animate-spin" : ""}`}
+                      />
+                      {installingCodex
+                        ? t("oioiAccount.envCheckUpdatingCodex")
+                        : t("oioiAccount.envCheckUpdateCodex")}
+                    </Button>
+                  ) : null}
+
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
                     onClick={() =>
-                      void handleCopyCommand(CHATGPT_WINGET_COMMAND, "winget")
+                      void handleCopyCommand(
+                        "npm install -g @openai/codex --registry=https://registry.npmmirror.com",
+                        "npm",
+                      )
                     }
                   >
                     <Copy className="me-1.5 h-3.5 w-3.5" />
-                    {t("oioiAccount.envCheckCopyWinget")}
+                    {t("oioiAccount.envCheckCopyMirrorInstall")}
                   </Button>
-                ) : null}
+                </div>
+              </div>
+            )}
 
-                {mirrorDownloadReady &&
-                (!desktopAppInstalled || !desktopAppHasCodex) &&
-                installerInfo?.version &&
-                installerInfo?.size ? (
-                  <span className="text-[11px] text-fg-2">
-                    {t("oioiAccount.envCheckMirrorMeta", {
-                      version: installerInfo.version,
-                      size: formatMegabytes(installerInfo.size),
-                    })}
+            {/* 2. Connectivity Self-Check */}
+            <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {connResult ? (
+                    connResult.oioiService.ok && connResult.newapiGateway.ok ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-destructive" />
+                    )
+                  ) : (
+                    <Activity className="h-4 w-4 text-primary" />
+                  )}
+                  <span className="text-sm font-semibold text-fg-1">
+                    {t("oioiAccount.envCheckConnTitle")}
                   </span>
-                ) : null}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={testingConn}
+                  onClick={() => void handleTestConnectivity()}
+                >
+                  <RefreshCw
+                    className={`me-1.5 h-3.5 w-3.5 ${testingConn ? "animate-spin" : ""}`}
+                  />
+                  {testingConn
+                    ? t("oioiAccount.envCheckConnTesting")
+                    : t("oioiAccount.envCheckConnTestBtn")}
+                </Button>
               </div>
 
-              {downloadingInstaller ? (
-                <div className="mt-2.5 space-y-1.5 rounded-xl border border-black/[0.06] bg-white/80 p-2.5 dark:border-white/[0.08] dark:bg-black/20">
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-fg-2">
-                    <span>
-                      {downloadStageText ||
-                        t("oioiAccount.envCheckDownloadingChatGPT")}
-                    </span>
-                    <span className="font-mono">{downloadPercent}%</span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-emerald-500 transition-[width] duration-150"
-                      style={{ width: `${downloadPercent}%` }}
-                    />
-                  </div>
-                </div>
+              {connError ? (
+                <p className="mt-2 text-xs text-destructive">{connError}</p>
               ) : null}
 
-              {installerError && !downloadingInstaller ? (
-                <p className="mt-2 text-xs text-destructive">
-                  {installerError}
-                </p>
-              ) : null}
+              {connResult ? (
+                <div className="mt-2.5 space-y-2 text-xs">
+                  <div className="rounded-lg border border-border bg-surface px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-fg-1">
+                        {t("oioiAccount.envCheckOioiService")}
+                      </span>
+                      <span className="font-mono text-[11px] text-fg-2">
+                        {connResult.oioiService.ok
+                          ? t("oioiAccount.envCheckProbePass")
+                          : t("oioiAccount.envCheckProbeFail")}{" "}
+                        · {connResult.oioiService.latencyMs}ms
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-fg-2">
+                      {connResult.oioiService.detail}
+                    </p>
+                  </div>
 
-              {downloadedInstaller && !downloadingInstaller ? (
-                <div className="mt-2.5 space-y-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-2.5 text-xs text-fg-1 dark:bg-emerald-500/10">
-                  <p className="font-medium text-emerald-700 dark:text-emerald-300">
-                    {downloadedInstaller.reusedExisting
-                      ? t("oioiAccount.envCheckDownloadReusedHint")
-                      : t("oioiAccount.envCheckDownloadDoneHint")}
-                  </p>
-                  <p className="truncate font-mono text-[11px] text-fg-2">
-                    {t("oioiAccount.envCheckDownloadSavedPath", {
-                      path: downloadedInstaller.filePath,
-                    })}
-                  </p>
-                  {envData?.platform === "windows" &&
-                  downloadedInstaller.filePath
-                    .toLowerCase()
-                    .endsWith(".msix") ? (
-                    <div className="pt-1">
-                      <p className="text-[11px] text-fg-2">
-                        {t("oioiAccount.envCheckMsixFallbackHint")}
-                      </p>
+                  <div className="rounded-lg border border-border bg-surface px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-fg-1">
+                        {t("oioiAccount.envCheckNewApiGateway")}
+                      </span>
+                      <span className="font-mono text-[11px] text-fg-2">
+                        {connResult.newapiGateway.ok
+                          ? t("oioiAccount.envCheckProbePass")
+                          : t("oioiAccount.envCheckProbeFail")}{" "}
+                        · {connResult.newapiGateway.latencyMs}ms
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-fg-2">
+                      {connResult.newapiGateway.detail}
+                    </p>
+                  </div>
+
+                  {connResult.hasActiveSubscription === false && onOpenTopUp ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300">
+                      <span>{t("oioiAccount.envCheckNoSubHint")}</span>
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="mt-1.5"
-                        onClick={() =>
-                          void handleCopyCommand(
-                            `Add-AppxPackage -Path '${powershellQuotedPath(downloadedInstaller.filePath)}'`,
-                            "PowerShell",
-                          )
-                        }
+                        onClick={() => {
+                          onOpenChange(false);
+                          onOpenTopUp();
+                        }}
                       >
-                        <Copy className="me-1.5 h-3.5 w-3.5" />
-                        {t("oioiAccount.envCheckCopyMsixCommand")}
+                        {t("oioiAccount.subscribePlan")}
                       </Button>
                     </div>
                   ) : null}
                 </div>
-              ) : null}
-
-              {/* 可选 Codex CLI 兼容提示 */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-2 text-[11px] text-fg-2 dark:border-white/[0.08]">
-                <span>{t("oioiAccount.envCheckCliOptionalLabel")}</span>
-                <span className="font-mono">
-                  {codexCliOk && codexVersion
-                    ? t("oioiAccount.envCheckCodexReady", {
-                        version: codexVersion,
-                      })
-                    : codexBroken
-                      ? t("oioiAccount.envCheckCodexBroken")
-                      : t("oioiAccount.envCheckCliOptionalMissing")}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {codexCliOk ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4 text-amber-500" />
-                  )}
-                  <span className="text-sm font-semibold text-fg-1">
-                    {t("oioiAccount.envCheckCodexTitle")}
-                  </span>
-                </div>
-                {checking && !envData ? (
-                  <Badge variant="outline">
-                    {t("oioiAccount.envCheckChecking")}
-                  </Badge>
-                ) : codexBroken ? (
-                  <Badge variant="destructive">
-                    {t("oioiAccount.envCheckCodexBroken")}
-                  </Badge>
-                ) : codexVersion ? (
-                  <Badge
-                    variant="outline"
-                    className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  >
-                    {codexHasUpdate && codexTool?.latest_version
-                      ? t("oioiAccount.envCheckCodexUpdateTo", {
-                          version: codexVersion,
-                          latest: codexTool.latest_version,
-                        })
-                      : t("oioiAccount.envCheckCodexReady", {
-                          version: codexVersion,
-                        })}
-                  </Badge>
-                ) : (
-                  <Badge variant="destructive">
-                    {t("oioiAccount.envCheckCodexMissing")}
-                  </Badge>
-                )}
-              </div>
-
-              {codexTool?.error ? (
-                <p className="mt-1.5 text-xs text-destructive">
-                  {codexTool.error}
+              ) : (
+                <p className="mt-2 text-xs text-fg-2">
+                  {t("oioiAccount.envCheckConnIdleHint")}
                 </p>
-              ) : null}
-
-              {installProgressLine ? (
-                <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-[11px] text-fg-2">
-                  <RefreshCw className="h-3 w-3 shrink-0 animate-spin text-primary" />
-                  <span className="truncate">{installProgressLine}</span>
-                </div>
-              ) : null}
-
-              {nodeBlocked ? (
-                <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
-                  {t("oioiAccount.envCheckNodeBlocked", {
-                    required: nodeBlocked.required,
-                    current: nodeBlocked.current,
-                  })}
-                </p>
-              ) : null}
-
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                {!codexCliOk ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={installingCodex}
-                    onClick={() => void handleInstallOrUpdateCodex("install")}
-                  >
-                    {installingCodex ? (
-                      <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Wrench className="me-1.5 h-3.5 w-3.5" />
-                    )}
-                    {installingCodex
-                      ? t("oioiAccount.envCheckInstallingCodex")
-                      : t("oioiAccount.envCheckInstallCodex")}
-                  </Button>
-                ) : codexHasUpdate && !nodeBlocked ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={installingCodex}
-                    onClick={() => void handleInstallOrUpdateCodex("update")}
-                  >
-                    <RefreshCw
-                      className={`me-1.5 h-3.5 w-3.5 ${installingCodex ? "animate-spin" : ""}`}
-                    />
-                    {installingCodex
-                      ? t("oioiAccount.envCheckUpdatingCodex")
-                      : t("oioiAccount.envCheckUpdateCodex")}
-                  </Button>
-                ) : null}
-
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    void handleCopyCommand(
-                      "npm install -g @openai/codex --registry=https://registry.npmmirror.com",
-                      "npm",
-                    )
-                  }
-                >
-                  <Copy className="me-1.5 h-3.5 w-3.5" />
-                  {t("oioiAccount.envCheckCopyMirrorInstall")}
-                </Button>
-              </div>
+              )}
             </div>
-          )}
+          </div>
 
-          {/* 2. Connectivity Self-Check */}
-          <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {connResult ? (
-                  connResult.oioiService.ok && connResult.newapiGateway.ok ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4 text-destructive" />
-                  )
-                ) : (
-                  <Activity className="h-4 w-4 text-primary" />
-                )}
-                <span className="text-sm font-semibold text-fg-1">
-                  {t("oioiAccount.envCheckConnTitle")}
-                </span>
-              </div>
+          <DialogFooter className="border-t border-border">
+            <span className="me-auto text-[11px] text-fg-2">
+              {allBasicsReady
+                ? desktopSupported
+                  ? t("oioiAccount.envCheckFooterReadyDesktop")
+                  : t("oioiAccount.envCheckFooterReady")
+                : t("oioiAccount.envCheckFooterPending")}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+            >
+              {t("oioiAccount.envCheckClose")}
+            </Button>
+            {desktopSupported ? (
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                disabled={testingConn}
-                onClick={() => void handleTestConnectivity()}
+                disabled={
+                  checking || !desktopAppInstalled || launchingDesktopApp
+                }
+                onClick={() => void handleOpenDesktopApp()}
               >
-                <RefreshCw
-                  className={`me-1.5 h-3.5 w-3.5 ${testingConn ? "animate-spin" : ""}`}
-                />
-                {testingConn
-                  ? t("oioiAccount.envCheckConnTesting")
-                  : t("oioiAccount.envCheckConnTestBtn")}
+                <Play className="me-1.5 h-3.5 w-3.5" />
+                {launchingDesktopApp
+                  ? t("oioiAccount.envCheckOpeningChatGPT")
+                  : t("oioiAccount.envCheckOpenChatGPT")}
               </Button>
-            </div>
-
-            {connError ? (
-              <p className="mt-2 text-xs text-destructive">{connError}</p>
-            ) : null}
-
-            {connResult ? (
-              <div className="mt-2.5 space-y-2 text-xs">
-                <div className="rounded-lg border border-border bg-surface px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-fg-1">
-                      {t("oioiAccount.envCheckOioiService")}
-                    </span>
-                    <span className="font-mono text-[11px] text-fg-2">
-                      {connResult.oioiService.ok
-                        ? t("oioiAccount.envCheckProbePass")
-                        : t("oioiAccount.envCheckProbeFail")}{" "}
-                      · {connResult.oioiService.latencyMs}ms
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-fg-2">
-                    {connResult.oioiService.detail}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border border-border bg-surface px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-fg-1">
-                      {t("oioiAccount.envCheckNewApiGateway")}
-                    </span>
-                    <span className="font-mono text-[11px] text-fg-2">
-                      {connResult.newapiGateway.ok
-                        ? t("oioiAccount.envCheckProbePass")
-                        : t("oioiAccount.envCheckProbeFail")}{" "}
-                      · {connResult.newapiGateway.latencyMs}ms
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-fg-2">
-                    {connResult.newapiGateway.detail}
-                  </p>
-                </div>
-
-                {connResult.hasActiveSubscription === false && onOpenTopUp ? (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300">
-                    <span>{t("oioiAccount.envCheckNoSubHint")}</span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        onOpenChange(false);
-                        onOpenTopUp();
-                      }}
-                    >
-                      {t("oioiAccount.subscribePlan")}
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
             ) : (
-              <p className="mt-2 text-xs text-fg-2">
-                {t("oioiAccount.envCheckConnIdleHint")}
-              </p>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!codexCliOk || launchingTerminal}
+                onClick={() => void handleLaunchTerminal()}
+              >
+                <Terminal className="me-1.5 h-3.5 w-3.5" />
+                {launchingTerminal
+                  ? t("oioiAccount.envCheckOpeningTerminal")
+                  : t("oioiAccount.envCheckOpenTerminal")}
+              </Button>
             )}
-          </div>
-        </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-        <DialogFooter className="border-t border-border">
-          <span className="me-auto text-[11px] text-fg-2">
-            {allBasicsReady
-              ? desktopSupported
-                ? t("oioiAccount.envCheckFooterReadyDesktop")
-                : t("oioiAccount.envCheckFooterReady")
-              : t("oioiAccount.envCheckFooterPending")}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-          >
-            {t("oioiAccount.envCheckClose")}
-          </Button>
-          {desktopSupported ? (
-            <Button
-              type="button"
-              size="sm"
-              disabled={checking || !desktopAppInstalled || launchingDesktopApp}
-              onClick={() => void handleOpenDesktopApp()}
-            >
-              <Play className="me-1.5 h-3.5 w-3.5" />
-              {launchingDesktopApp
-                ? t("oioiAccount.envCheckOpeningChatGPT")
-                : t("oioiAccount.envCheckOpenChatGPT")}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              disabled={!codexCliOk || launchingTerminal}
-              onClick={() => void handleLaunchTerminal()}
-            >
-              <Terminal className="me-1.5 h-3.5 w-3.5" />
-              {launchingTerminal
-                ? t("oioiAccount.envCheckOpeningTerminal")
-                : t("oioiAccount.envCheckOpenTerminal")}
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <ConfirmDialog
+        isOpen={Boolean(restartConfirmApp)}
+        variant="info"
+        zIndex="nested"
+        pending={launchingDesktopApp}
+        title={t("oioiAccount.launchAppRestartTitle", {
+          app: restartConfirmApp ?? "ChatGPT",
+        })}
+        message={t("oioiAccount.launchAppRestartMessage", {
+          app: restartConfirmApp ?? "ChatGPT",
+        })}
+        confirmText={t("oioiAccount.launchAppRestartConfirm")}
+        onConfirm={() => {
+          void handleOpenDesktopApp(true);
+        }}
+        onCancel={() => {
+          if (!launchingDesktopApp) {
+            setRestartConfirmApp(null);
+          }
+        }}
+      />
+    </>
   );
 }

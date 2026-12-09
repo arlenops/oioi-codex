@@ -9,6 +9,7 @@ import {
   Copy,
   Crown,
   ExternalLink,
+  HelpCircle,
   LogIn,
   LogOut,
   Play,
@@ -17,10 +18,12 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -47,6 +50,7 @@ import {
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
+import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
 import type { CodexCatalogModel } from "@/types";
 import type { AppMode } from "@/types/proxy";
 import {
@@ -162,6 +166,11 @@ export function OiOiAccountPanel({
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [envCheckOpen, setEnvCheckOpen] = useState(false);
   const [launchingApp, setLaunchingApp] = useState(false);
+  const [zhLaunchEnabled, setZhLaunchEnabled] = useState(false);
+  const [savingZhLaunch, setSavingZhLaunch] = useState(false);
+  const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
+    null,
+  );
   const [loggingOut, setLoggingOut] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState(false);
   const [nowUnixSeconds, setNowUnixSeconds] = useState(() =>
@@ -257,8 +266,16 @@ export function OiOiAccountPanel({
     let cancelled = false;
     (async () => {
       try {
-        const sess = await oioiAccountApi.getSession();
+        const [sess, zhEnabled] = await Promise.all([
+          oioiAccountApi.getSession(),
+          typeof oioiAccountApi.getDesktopZhLaunch === "function"
+            ? oioiAccountApi.getDesktopZhLaunch().catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (cancelled) return;
+        if (typeof zhEnabled === "boolean") {
+          setZhLaunchEnabled(zhEnabled);
+        }
         setSession(sess);
         onAuthStateChange?.(Boolean(sess.authenticated));
         if (sess.origin) {
@@ -520,13 +537,19 @@ export function OiOiAccountPanel({
     }
   };
 
-  const handleOpenDesktopApp = async () => {
+  const handleOpenDesktopApp = async (forceRestart = false) => {
     if (launchingApp) return;
     setLaunchingApp(true);
     try {
-      const appName = await oioiAccountApi.openDesktopApp();
-      toast.success(t("oioiAccount.launchAppSuccess", { app: appName }));
+      const res = await oioiAccountApi.openDesktopApp({ forceRestart });
+      if (res.outcome !== "alreadyRunningNeedsRestart") {
+        setRestartConfirmApp(null);
+      }
+      handleDesktopLaunchOutcome(res, t, (appName) => {
+        setRestartConfirmApp(appName);
+      });
     } catch (err) {
+      setRestartConfirmApp(null);
       const raw = errorMessage(err, t("oioiAccount.launchAppFailed"));
       if (raw.startsWith(DESKTOP_APP_NOT_INSTALLED_PREFIX)) {
         const clean =
@@ -539,6 +562,30 @@ export function OiOiAccountPanel({
       }
     } finally {
       setLaunchingApp(false);
+    }
+  };
+
+  const handleToggleZhLaunch = async (checked: boolean) => {
+    if (savingZhLaunch) return;
+    const prev = zhLaunchEnabled;
+    setZhLaunchEnabled(checked);
+    setSavingZhLaunch(true);
+    try {
+      const saved = await oioiAccountApi.setDesktopZhLaunch(checked);
+      const nextValue = Boolean(saved);
+      setZhLaunchEnabled(nextValue);
+      toast.success(
+        t(
+          nextValue
+            ? "oioiAccount.zhLaunchEnabledToast"
+            : "oioiAccount.zhLaunchDisabledToast",
+        ),
+      );
+    } catch (err) {
+      setZhLaunchEnabled(prev);
+      toast.error(errorMessage(err, t("oioiAccount.zhLaunchSaveFailed")));
+    } finally {
+      setSavingZhLaunch(false);
     }
   };
 
@@ -1373,7 +1420,39 @@ export function OiOiAccountPanel({
                 </div>
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white/80 px-3 py-2 dark:border-white/[0.08] dark:bg-[#141414]/80">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-[12px] font-medium text-zinc-700 dark:text-zinc-200">
+                    {t("oioiAccount.zhLaunchLabel")}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className="h-4 shrink-0 rounded-full border-zinc-200/80 bg-zinc-100/80 px-1.5 text-[10px] font-normal text-zinc-600 dark:border-white/15 dark:bg-white/[0.06] dark:text-zinc-300"
+                  >
+                    {t("oioiAccount.zhLaunchExperimentalBadge")}
+                  </Badge>
+                  <HoverTip content={t("oioiAccount.zhLaunchTooltip")}>
+                    <button
+                      type="button"
+                      aria-label={t("oioiAccount.zhLaunchTooltip")}
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" strokeWidth={2} />
+                    </button>
+                  </HoverTip>
+                </div>
+                <Switch
+                  size="sm"
+                  checked={zhLaunchEnabled}
+                  disabled={savingZhLaunch || launchingApp}
+                  onCheckedChange={(checked) =>
+                    void handleToggleZhLaunch(checked)
+                  }
+                  aria-label={t("oioiAccount.zhLaunchLabel")}
+                />
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setEnvCheckOpen(true)}
@@ -1451,6 +1530,27 @@ export function OiOiAccountPanel({
             prev ? { ...prev, currentModel: res.currentModel } : prev,
           );
           onProvidersMutated?.();
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(restartConfirmApp)}
+        variant="info"
+        pending={launchingApp}
+        title={t("oioiAccount.launchAppRestartTitle", {
+          app: restartConfirmApp ?? "ChatGPT",
+        })}
+        message={t("oioiAccount.launchAppRestartMessage", {
+          app: restartConfirmApp ?? "ChatGPT",
+        })}
+        confirmText={t("oioiAccount.launchAppRestartConfirm")}
+        onConfirm={() => {
+          void handleOpenDesktopApp(true);
+        }}
+        onCancel={() => {
+          if (!launchingApp) {
+            setRestartConfirmApp(null);
+          }
         }}
       />
     </section>

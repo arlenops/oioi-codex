@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.14] - 2026-12-09
+
+### Added
+
+- Added an opt-in, default-off experimental "Proxy-free Chinese Launch" toggle on the Home Launch Codex Client card ([OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), [OiOiEnvCheckDialog.tsx](src/components/oioi/OiOiEnvCheckDialog.tsx), [desktopLaunchFeedback.ts](src/components/oioi/desktopLaunchFeedback.ts)) with localized copy and a save-work restart confirmation dialog ([zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)).
+- Added a standalone Rust CDP loopback launcher and runtime i18n prelude injector ([codex_desktop_zh.rs](src-tauri/src/codex_desktop_zh.rs)) without modifying any upstream client files, supporting macOS and Windows (standalone `.exe` and Microsoft Store MSIX via `IApplicationActivationManager`), `localeOverride = "zh-CN"` synchronization, session reuse with background target re-injection, and safe main-process restart prompts.
+- Added the device-local `codex_desktop_zh_launch` / `codexDesktopZhLaunch` setting ([settings.rs](src-tauri/src/settings.rs), [commands/settings.rs](src-tauri/src/commands/settings.rs), [types.ts](src/types.ts)), Tauri commands `oioi_account_get_desktop_zh_launch` and `oioi_account_set_desktop_zh_launch`, and structured `OiOiDesktopLaunchResult` responses from `oioi_account_open_desktop_app` ([oioi_account.rs](src-tauri/src/oioi_account.rs), [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), [lib.rs](src-tauri/src/lib.rs), [oioiAccount.ts](src/lib/api/oioiAccount.ts)).
+
 ## [0.4.13] - 2026-12-08
 
 ### Changed

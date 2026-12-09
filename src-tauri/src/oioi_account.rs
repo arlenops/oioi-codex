@@ -2755,7 +2755,7 @@ fn inspect_macos_app_bundle(app_path: &Path) -> Option<OiOiDesktopAppStatus> {
 }
 
 #[cfg(target_os = "macos")]
-fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
+pub(crate) fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
     let mut candidates: Vec<PathBuf> = vec![
         PathBuf::from("/Applications/ChatGPT.app"),
         PathBuf::from("/Applications/Codex.app"),
@@ -2813,7 +2813,7 @@ fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
 }
 
 #[cfg(target_os = "windows")]
-fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
+pub(crate) fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -2949,7 +2949,7 @@ fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
+pub(crate) fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
     OiOiDesktopAppStatus {
         installed: false,
         supported: false,
@@ -3026,10 +3026,51 @@ fn open_desktop_app_blocking() -> Result<String, String> {
     }
 }
 
-pub async fn open_desktop_app() -> Result<String, String> {
-    tokio::task::spawn_blocking(open_desktop_app_blocking)
+pub fn get_desktop_zh_launch() -> bool {
+    crate::settings::codex_desktop_zh_launch()
+}
+
+pub fn set_desktop_zh_launch(enabled: bool) -> Result<bool, String> {
+    crate::settings::set_codex_desktop_zh_launch(enabled).map_err(|e| e.to_string())?;
+    Ok(crate::settings::codex_desktop_zh_launch())
+}
+
+pub async fn open_desktop_app(
+    force_restart: bool,
+) -> Result<crate::codex_desktop_zh::OiOiDesktopLaunchResult, String> {
+    if !crate::settings::codex_desktop_zh_launch() {
+        let app_name = tokio::task::spawn_blocking(open_desktop_app_blocking)
+            .await
+            .map_err(|e| format!("启动客户端任务失败: {e}"))??;
+        return Ok(crate::codex_desktop_zh::OiOiDesktopLaunchResult {
+            app_name,
+            outcome: crate::codex_desktop_zh::OiOiDesktopLaunchOutcome::LaunchedNormal,
+            zh_enabled: false,
+            locale_confirmed: false,
+            cjk_control_count: 0,
+            detail: None,
+        });
+    }
+
+    let status = tokio::task::spawn_blocking(probe_desktop_app_blocking)
         .await
-        .map_err(|e| format!("启动客户端任务失败: {e}"))?
+        .map_err(|e| format!("检测桌面客户端任务失败: {e}"))?;
+    if !status.supported {
+        return Err("当前操作系统暂不支持启动 ChatGPT 桌面软件".to_string());
+    }
+    if status
+        .launch_target
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_none()
+    {
+        return Err(format!(
+            "{DESKTOP_APP_NOT_INSTALLED_PREFIX}未检测到已安装的 ChatGPT 客户端，请先前往「环境体检」安装"
+        ));
+    }
+
+    crate::codex_desktop_zh::launch_desktop_app_zh(status, force_restart).await
 }
 
 struct DownloadSlotGuard;

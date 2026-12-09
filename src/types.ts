@@ -457,6 +457,8 @@ export interface Settings {
   };
   // 路由 / 聚合模式下暂停使用 Codex 官方登录（官方额度用完、发送键被锁时的应急开关；默认关）
   codexProxyWithoutOfficialLogin?: boolean;
+  // 实验性：启动 ChatGPT / Codex 桌面端时通过本机 CDP 调试端口在内存中启用内置简体中文（默认关）
+  codexDesktopZhLaunch?: boolean;
   // Run official Codex under the shared "custom" provider id so future
   // sessions share one resume-history bucket with third-party providers
   unifyCodexSessionHistory?: boolean;

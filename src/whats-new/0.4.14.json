@@ -1,0 +1,20 @@
+{
+  "version": "0.4.14",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增实验性「免代理中文启动」开关（默认关闭），不改客户端文件",
+      "en": "Added experimental proxy-free Chinese launch toggle (off by default, zero client file changes)"
+    },
+    {
+      "type": "new",
+      "zh": "支持 macOS 与 Windows（含商店版 MSIX）复用会话与重注入",
+      "en": "Supports macOS and Windows (including Store MSIX) with session reuse and auto re-injection"
+    },
+    {
+      "type": "improve",
+      "zh": "检测到客户端已在运行时先弹窗确认保存，再关闭并以中文重启",
+      "en": "Prompts to save work before closing and relaunching an already-running desktop client"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 [package]
 name = "oioi-codex"
-version = "0.4.13"
+version = "0.4.14"
 description = "Codex provider manager"
 authors = ["Jason Young"]
 license = "MIT"
@@ -90,6 +90,7 @@ indexmap = { version = "2", features = ["serde"] }
 rust_decimal = "1.33"
 uuid = { version = "1.11", features = ["v4"] }
 sha2 = "0.10"
+sha1 = "0.10"
 hmac = "0.12"
 subtle = "2.6"
 json5 = "0.4"
@@ -110,7 +111,11 @@ libc = "0.2"
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.52"
 webview2-com = "0.38"
-windows = "0.61"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",

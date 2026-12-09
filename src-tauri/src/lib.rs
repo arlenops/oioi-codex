@@ -10,6 +10,7 @@ mod claude_mcp;
 mod claude_plugin;
 mod codebuddy_config;
 mod codex_config;
+mod codex_desktop_zh;
 mod codex_history_migration;
 mod codex_rollout_file;
 mod codex_state_db;
@@ -1687,6 +1688,8 @@ pub fn run() {
             commands::oioi_account_list_orders,
             commands::oioi_account_check_environment,
             commands::oioi_account_open_desktop_app,
+            commands::oioi_account_get_desktop_zh_launch,
+            commands::oioi_account_set_desktop_zh_launch,
             commands::oioi_account_get_desktop_installer_info,
             commands::oioi_account_download_desktop_installer,
             commands::oioi_account_test_connectivity,
