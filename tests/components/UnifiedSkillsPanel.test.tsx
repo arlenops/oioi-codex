@@ -1236,7 +1236,14 @@ describe("UnifiedSkillsPanel", () => {
     ];
     const fetchModelsSpy = vi
       .spyOn(oioiAccountApi, "fetchModels")
-      .mockResolvedValueOnce(["gpt-6-sol", "gpt-image-1.5", "claude-fable-5"]);
+      .mockResolvedValueOnce([
+        "gpt-6-sol",
+        "gpt-image-1.5",
+        "gpt-image-2.5-sunburst",
+        "gemini-3-pro-image-preview",
+        "gemini-nano-banana-2.1",
+        "claude-fable-5",
+      ]);
 
     try {
       renderPanel();
@@ -1251,9 +1258,18 @@ describe("UnifiedSkillsPanel", () => {
         name: /gpt-image-1\.5/,
       });
       expect(relayOption).toBeInTheDocument();
-      // 非绘图模型应被启发式过滤，不出现在候选项中
+      expect(
+        screen.getByRole("option", { name: /gpt-image-2\.5-sunburst/ }),
+      ).toBeInTheDocument();
+      // 仅保留 GPT 系列绘图模型；对话模型及 Gemini/banana 绘图模型不出现在候选项中
       expect(
         screen.queryByRole("option", { name: /gpt-6-sol/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("option", { name: /gemini-3-pro-image-preview/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("option", { name: /gemini-nano-banana-2\.1/ }),
       ).not.toBeInTheDocument();
       // 预设默认模型也应在列表中
       expect(

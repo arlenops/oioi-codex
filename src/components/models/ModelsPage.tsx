@@ -41,6 +41,10 @@ import {
   type ModelSortOption,
   type PricingUnit,
 } from "@/components/models/pricingParser";
+import {
+  isHiddenOiOiModel,
+  isUnsupportedCodexModel,
+} from "@/components/oioi/modelConfigUtils";
 import { cn } from "@/lib/utils";
 
 export interface ModelsPageProps {
@@ -102,6 +106,14 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
 
   const pricing = pricingQuery.data ?? null;
 
+  const visiblePricingModels = useMemo(
+    () =>
+      pricing
+        ? pricing.models.filter((model) => !isHiddenOiOiModel(model.modelName))
+        : [],
+    [pricing],
+  );
+
   useEffect(() => {
     if (pricing) {
       setActiveModel(pricing.currentModel ?? null);
@@ -121,17 +133,17 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
   const visibleGroups = useMemo(() => {
     if (!pricing) return [];
     return computeVisibleGroups(
-      pricing.models,
+      visiblePricingModels,
       pricing.groupRatio,
       pricing.usableGroup,
       pricing.autoGroups,
     );
-  }, [pricing]);
+  }, [pricing, visiblePricingModels]);
 
   const preVendorModels = useMemo(() => {
     if (!pricing) return [];
     const q = searchTerm.trim().toLowerCase();
-    return pricing.models.filter((model) => {
+    return visiblePricingModels.filter((model) => {
       if (billingFilter === "token" && model.quotaType !== 0) return false;
       if (billingFilter === "perCall" && model.quotaType !== 1) return false;
       if (!modelMatchesGroup(model, selectedGroup, pricing.autoGroups)) {
@@ -144,7 +156,7 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
       }
       return true;
     });
-  }, [pricing, billingFilter, selectedGroup, searchTerm]);
+  }, [pricing, visiblePricingModels, billingFilter, selectedGroup, searchTerm]);
 
   const vendorCounts = useMemo(() => {
     const map = new Map<number, number>();
@@ -280,7 +292,7 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
               {pricing
                 ? t("modelsPage.subtitle", {
                     host: hostLabel,
-                    count: pricing.models.length,
+                    count: visiblePricingModels.length,
                   })
                 : t("modelsPage.subtitleLoading")}
               {syncedTimeLabel
@@ -495,7 +507,7 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
             <span>
               {t("modelsPage.resultCount", {
                 shown: filteredModels.length,
-                total: pricing.models.length,
+                total: visiblePricingModels.length,
               })}
             </span>
             {selectedGroupRatio !== null && (
@@ -586,7 +598,9 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
                 : { group: null, ratio: 1 };
               const isActive = activeModel === model.modelName;
               const canSetDefault =
-                model.quotaType === 0 && Boolean(pricing?.managedProviderReady);
+                model.quotaType === 0 &&
+                !isUnsupportedCodexModel(model.modelName) &&
+                Boolean(pricing?.managedProviderReady);
               const isSetting = settingModelName === model.modelName;
               const primaryTier = parsed.tiers[0];
               const visibleGroupList = model.enableGroups.slice(0, 2);
@@ -882,6 +896,7 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
           canSetDefault={
             detailModel !== null &&
             detailModel.quotaType === 0 &&
+            !isUnsupportedCodexModel(detailModel.modelName) &&
             Boolean(pricing?.managedProviderReady)
           }
           settingModel={

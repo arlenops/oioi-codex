@@ -17,6 +17,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { isGptImageModel } from "@/components/oioi/modelConfigUtils";
 import { oioiAccountApi } from "@/lib/api/oioiAccount";
 import type { BuiltinSkillInfo, InstalledSkill } from "@/hooks/useSkills";
 import { cn } from "@/lib/utils";
@@ -28,15 +29,6 @@ const DEFAULT_IMAGE_MODEL_PRESETS = [
   "gpt-image-1-mini",
   "dall-e-3",
 ];
-
-const IMAGE_MODEL_HINT_PATTERN =
-  /(?:^|[-_./])(?:chatgpt-image|gpt-image|dall-e|dalle|flux|midjourney|mj|ideogram|imagen|recraft|sdxl|stable-diffusion|seedream|kolors|wanx|cogview|images?)(?:$|[-_.0-9])/i;
-
-export function isLikelyImageModel(modelId: string): boolean {
-  const trimmed = modelId.trim();
-  if (!trimmed) return false;
-  return IMAGE_MODEL_HINT_PATTERN.test(trimmed);
-}
 
 interface BuiltinModelPickerProps {
   skill: BuiltinSkillInfo;
@@ -69,7 +61,7 @@ const BuiltinModelPicker: React.FC<BuiltinModelPickerProps> = ({
     setLoadingRelay(true);
     try {
       const models = await oioiAccountApi.fetchModels();
-      setRelayModels(models.filter(isLikelyImageModel));
+      setRelayModels(models.filter(isGptImageModel));
     } catch {
       // 未登录或离线时保留内置预设与自定义输入
     } finally {

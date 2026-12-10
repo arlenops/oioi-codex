@@ -97,6 +97,7 @@ import {
   showFetchModelsError,
   type FetchedModel,
 } from "@/lib/api/model-fetch";
+import { isUnsupportedCodexModel } from "@/components/oioi/modelConfigUtils";
 import { CustomUserAgentField } from "./CustomUserAgentField";
 import {
   FetchedModelPicker,
@@ -904,8 +905,11 @@ export function CodexFormFields({
   );
 
   const receiveFetchedModels = useCallback((models: FetchedModel[]) => {
-    setFetchedModels(models);
-    return models.length;
+    const compatible = models.filter(
+      (model) => !isUnsupportedCodexModel(model.id),
+    );
+    setFetchedModels(compatible);
+    return compatible.length;
   }, []);
 
   const runModelFetch = useCallback(

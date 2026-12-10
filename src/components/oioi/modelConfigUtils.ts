@@ -19,7 +19,10 @@ const MODELS_DEV_TTL_MS = 60 * 60 * 1000;
 const FALLBACK_BASE_URL = "https://api.oioibot.com/v1";
 
 const UNSUPPORTED_MODEL_PATTERN =
-  /(?:^|[-_.])(?:images?|dall-e|dalle|flux|midjourney|mj|ideogram|imagen|recraft|sdxl|stable-diffusion|seedream|kolors|wanx|cogview|embeddings?|embed|bge|tts|whisper|transcribe|transcription|speech|realtime|suno|udio|audio|moderation|rerank|reranker|sora|veo|kling|runway|video|luma|pika|hailuo|vidu)(?:$|[-_.0-9])/;
+  /(?:^|[-_.])(?:images?|dall-e|dalle|flux|midjourney|mj|ideogram|imagen|recraft|sdxl|stable-diffusion|seedream|kolors|wanx|cogview|banana|nanobanana|embeddings?|embed|bge|tts|whisper|transcribe|transcription|speech|realtime|suno|udio|audio|moderation|rerank|reranker|sora|veo|kling|runway|video|luma|pika|hailuo|vidu)(?:$|[-_.0-9])/;
+
+const GPT_IMAGE_MODEL_PATTERN =
+  /^(?:chatgpt-image|gpt-image|dall-e|dalle)(?:$|[-_.0-9])/;
 
 const EXPLICIT_EXTENDED_FAMILY_PATTERN =
   /^(?:claude|gemini|gemma|deepseek|qwen|qwq|glm|chatglm|kimi|moonshot|minimax|grok|llama|mistral|mixtral|codestral|devstral|mimo|doubao|seed|hunyuan|ernie|yi|step|command|sonar|nova|amazon|cohere|jamba)(?:$|[-_.0-9])/;
@@ -40,6 +43,24 @@ export function isUnsupportedCodexModel(modelId: string): boolean {
   const base = stripVendorPrefix(modelId);
   if (!base) return false;
   return UNSUPPORTED_MODEL_PATTERN.test(base);
+}
+
+/**
+ * 判断模型是否为内置生图 Skill 支持的 GPT / OpenAI 系列绘图模型。
+ */
+export function isGptImageModel(modelId: string): boolean {
+  const base = stripVendorPrefix(modelId);
+  if (!base) return false;
+  return GPT_IMAGE_MODEL_PATTERN.test(base);
+}
+
+/**
+ * 判断模型是否应在 OiOi-Codex 客户端总览中隐藏：
+ * 过滤所有 Codex 不兼容模型（如 banana、Gemini 生图、Imagen、音频/视频/向量模型），
+ * 仅保留对话模型以及内置生图 Skill 可用的 GPT 绘图模型。
+ */
+export function isHiddenOiOiModel(modelId: string): boolean {
+  return isUnsupportedCodexModel(modelId) && !isGptImageModel(modelId);
 }
 
 /**

@@ -3,6 +3,8 @@ import {
   buildCatalogEntriesForSave,
   buildModelConfigGroups,
   isCodexSeriesModel,
+  isGptImageModel,
+  isHiddenOiOiModel,
   isUnsupportedCodexModel,
   requiresRoutingForSelection,
   sameModelIdSet,
@@ -14,7 +16,13 @@ describe("modelConfigUtils", () => {
     const blocked = [
       "chatgpt-image",
       "gpt-image-1",
+      "gpt-image-2.5-sunburst",
       "dall-e-3",
+      "gemini-nano-banana-2.1",
+      "nano-banana",
+      "nano-banana-pro",
+      "gemini-3-pro-image-preview",
+      "gemini-3.1-flash-image-preview",
       "text-embedding-3-large",
       "whisper-1",
       "tts-1",
@@ -233,5 +241,38 @@ describe("modelConfigUtils", () => {
       true,
     );
     expect(sameModelIdSet(["gpt-6-sol"], ["gpt-6-astra"])).toBe(false);
+  });
+
+  it("identifies GPT image models and hides non-GPT incompatible models in OiOi views", () => {
+    for (const id of [
+      "chatgpt-image",
+      "gpt-image-1",
+      "gpt-image-1.5",
+      "gpt-image-2",
+      "gpt-image-2.5-sunburst",
+      "dall-e-3",
+      "openai/gpt-image-1.5",
+    ]) {
+      expect(isGptImageModel(id)).toBe(true);
+      expect(isHiddenOiOiModel(id)).toBe(false);
+    }
+
+    for (const id of [
+      "gemini-nano-banana-2.1",
+      "nano-banana",
+      "gemini-3-pro-image-preview",
+      "gemini-3.1-flash-image-preview",
+      "imagen-3.0",
+      "flux-pro",
+      "sora-2",
+    ]) {
+      expect(isGptImageModel(id)).toBe(false);
+      expect(isHiddenOiOiModel(id)).toBe(true);
+    }
+
+    for (const id of ["gpt-6-sol", "gpt-5.3-codex", "gemini-4-carbon"]) {
+      expect(isGptImageModel(id)).toBe(false);
+      expect(isHiddenOiOiModel(id)).toBe(false);
+    }
   });
 });

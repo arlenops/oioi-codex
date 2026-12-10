@@ -738,4 +738,43 @@ describe("Codex model-fetch lifecycle", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+  it("filters out incompatible banana and image models from fetched catalog and default suggestions", async () => {
+    vi.mocked(fetchModelsForConfig).mockResolvedValue([
+      { id: "gpt-6-sol", ownedBy: null },
+      { id: "gemini-4-carbon", ownedBy: null },
+      { id: "gemini-nano-banana-2.1", ownedBy: null },
+      { id: "gemini-3-pro-image-preview", ownedBy: null },
+      { id: "chatgpt-image", ownedBy: null },
+    ]);
+    render(<Harness {...makeProps("config")} />);
+    fireEvent.click(fetchButton());
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("checkbox", { name: "gpt-6-sol" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("checkbox", { name: "gemini-4-carbon" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("checkbox", {
+        name: "gemini-nano-banana-2.1",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("checkbox", {
+        name: "gemini-3-pro-image-preview",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("checkbox", { name: "chatgpt-image" }),
+    ).not.toBeInTheDocument();
+
+    const suggestions = screen.getByTestId("model-options").textContent ?? "";
+    expect(suggestions).toContain("gpt-6-sol");
+    expect(suggestions).toContain("gemini-4-carbon");
+    expect(suggestions).not.toContain("gemini-nano-banana-2.1");
+    expect(suggestions).not.toContain("gemini-3-pro-image-preview");
+    expect(suggestions).not.toContain("chatgpt-image");
+  });
 });

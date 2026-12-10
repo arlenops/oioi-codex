@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.19] - 2026-12-10
+
+### Changed
+
+- Extended Codex unsupported-model filtering ([modelConfigUtils.ts](src/components/oioi/modelConfigUtils.ts)) with `banana` / `nanobanana` matching plus `isGptImageModel` and `isHiddenOiOiModel` helpers so incompatible image and non-chat models (such as `gemini-nano-banana-2.1` and `gemini-*-image-*`) are hidden across the Home Model Config dialog, the Models pricing page ([ModelsPage.tsx](src/components/models/ModelsPage.tsx)), and provider fetched model lists ([CodexFormFields.tsx](src/components/providers/forms/CodexFormFields.tsx)).
+- Scoped the built-in `chatgpt-image` Skill model selector ([BuiltinSkillsSection.tsx](src/components/skills/BuiltinSkillsSection.tsx)) to GPT/OpenAI image models (`chatgpt-image`, `gpt-image-*`, `dall-e-*`) while keeping GPT image model pricing visible as read-only on the Models page.
+
 ## [0.4.18] - 2026-12-10
 
 ### Added

@@ -102,6 +102,8 @@ describe("OiOiModelConfigDialog", () => {
       "gemini-4-carbon",
       "claude-opus-5-5",
       "chatgpt-image",
+      "gemini-nano-banana-2.1",
+      "gemini-3-pro-image-preview",
     ]);
     mocks.saveModelConfig.mockImplementation(async (req) => ({
       currentModel: req.defaultModel,
@@ -131,6 +133,12 @@ describe("OiOiModelConfigDialog", () => {
     expect(screen.getByLabelText("gemini-4-carbon")).not.toBeChecked();
     expect(screen.getByLabelText("claude-opus-5-5")).not.toBeChecked();
     expect(screen.queryByLabelText("chatgpt-image")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("gemini-nano-banana-2.1"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("gemini-3-pro-image-preview"),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
 

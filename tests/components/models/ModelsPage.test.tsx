@@ -293,4 +293,83 @@ describe("ModelsPage", () => {
     });
     expect(onModelChanged).toHaveBeenCalled();
   });
+
+  it("hides incompatible banana and non-GPT image models while keeping GPT image pricing read-only", async () => {
+    mocks.listModelPricing.mockResolvedValueOnce({
+      ...SAMPLE_PRICING,
+      models: [
+        ...SAMPLE_PRICING.models,
+        {
+          modelName: "gemini-4-carbon",
+          description: "Gemini chat model",
+          icon: "Gemini.Color",
+          vendorId: 1,
+          quotaType: 0,
+          modelRatio: 1.5,
+          modelPrice: 0,
+          completionRatio: 4,
+          ownerBy: "",
+          enableGroups: ["default"],
+          supportedEndpointTypes: ["gemini", "openai"],
+          billingMode: null,
+          billingExpr: null,
+          tags: [],
+        },
+        {
+          modelName: "gemini-nano-banana-2.1",
+          description: "Incompatible banana model",
+          icon: "Gemini.Color",
+          vendorId: 1,
+          quotaType: 1,
+          modelRatio: 0,
+          modelPrice: 0.1,
+          completionRatio: 0,
+          ownerBy: "",
+          enableGroups: ["default"],
+          supportedEndpointTypes: ["gemini", "openai"],
+          billingMode: null,
+          billingExpr: null,
+          tags: [],
+        },
+        {
+          modelName: "gemini-3-pro-image-preview",
+          description: "Incompatible Gemini image model",
+          icon: "Gemini.Color",
+          vendorId: 1,
+          quotaType: 1,
+          modelRatio: 0,
+          modelPrice: 0.12,
+          completionRatio: 0,
+          ownerBy: "",
+          enableGroups: ["default"],
+          supportedEndpointTypes: ["gemini", "openai"],
+          billingMode: null,
+          billingExpr: null,
+          tags: [],
+        },
+      ],
+    });
+
+    renderPage();
+
+    expect(await screen.findByText("gemini-4-carbon")).toBeInTheDocument();
+    expect(screen.getByText("gpt-image-2")).toBeInTheDocument();
+    expect(
+      screen.queryByText("gemini-nano-banana-2.1"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("gemini-3-pro-image-preview"),
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.getByRole("button", {
+        name: "modelsPage.vendorAll(count=5)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "modelsPage.vendorItem(name=Gemini,count=1)",
+      }),
+    ).toBeInTheDocument();
+  });
 });

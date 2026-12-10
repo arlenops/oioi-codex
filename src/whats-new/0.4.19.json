@@ -1,0 +1,15 @@
+{
+  "version": "0.4.19",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "隐藏 banana 等不兼容模型，避免 Codex 误选报错",
+      "en": "Hidden incompatible banana and non-GPT image models across Codex model views"
+    },
+    {
+      "type": "improve",
+      "zh": "内置生图技能候选收窄为 GPT 绘图模型，顶部模型页同步过滤不兼容项",
+      "en": "Scoped built-in image skill options to GPT image models and filtered the Models page"
+    }
+  ]
+}
