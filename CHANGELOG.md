@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.18] - 2026-12-10
+
+### Added
+
+- Added a default image model selector to the built-in `chatgpt-image` Skill row on the Skills page ([BuiltinSkillsSection.tsx](src/components/skills/BuiltinSkillsSection.tsx), [UnifiedSkillsPanel.tsx](src/components/skills/UnifiedSkillsPanel.tsx), [skills.ts](src/lib/api/skills.ts), [useSkills.ts](src/hooks/useSkills.ts), [zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)) with lazy relay image model discovery, preset options, custom model ID input, and one-click reset to default.
+- Added the `set_builtin_skill_model` Tauri command and `SkillService::set_builtin_model` backend ([builtin.rs](src-tauri/src/services/skill/builtin.rs), [skill.rs](src-tauri/src/commands/skill.rs), [lib.rs](src-tauri/src/lib.rs)) that persist the selected model and atomically sync `$CODEX_HOME/oioi-builtin-skills.json` without changing the installed Skill directory hash.
+- Updated [chatgpt_image.mjs](src-tauri/builtin-skills/chatgpt-image/scripts/chatgpt_image.mjs) and [SKILL.md](src-tauri/builtin-skills/chatgpt-image/SKILL.md) (built-in skill `v1.1.0`) to resolve models by `--model` > `OIOI_IMAGE_MODEL` > `$CODEX_HOME/oioi-builtin-skills.json` > `chatgpt-image`, so model switches take effect immediately without restarting ChatGPT Desktop.
+
 ## [0.4.17] - 2026-12-10
 
 ### Fixed

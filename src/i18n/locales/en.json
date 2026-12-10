@@ -5011,7 +5011,17 @@
       "toastInstalled": "Installed {{name}} and enabled it in Codex",
       "toastUpdated": "Updated {{name}}",
       "toastEnabled": "Enabled {{name}} in Codex",
-      "toastFailed": "Failed to install built-in Skill"
+      "toastFailed": "Failed to install built-in Skill",
+      "modelPickerAria": "Switch default image model for {{name}}, currently {{model}}",
+      "modelPickerTitle": "Default Image Model",
+      "modelPickerHint": "Takes effect immediately without restarting ChatGPT",
+      "modelRefreshAria": "Refresh relay model list",
+      "modelRelayBadge": "Available",
+      "modelCustomPlaceholder": "Enter custom model ID…",
+      "modelSave": "Save",
+      "modelReset": "Reset ({{model}})",
+      "toastModelSaved": "Default image model set to {{model}}",
+      "toastModelFailed": "Failed to update default image model"
     },
     "bulk": {
       "selected": "{{count}} selected",

@@ -25,6 +25,7 @@ pub struct BuiltinSkillInfo {
     pub directory: String,
     pub version: String,
     pub model: String,
+    pub default_model: String,
     pub content_hash: String,
     pub installed: bool,
     pub installed_id: Option<String>,
@@ -46,10 +47,83 @@ const CHATGPT_IMAGE_FILES: &[BuiltinSkillFile] = &[
 const BUILTIN_SKILLS: &[BuiltinSkillSpec] = &[BuiltinSkillSpec {
     id: "builtin:chatgpt-image",
     directory: "chatgpt-image",
-    version: "1.0.0",
+    version: "1.1.0",
     model: "chatgpt-image",
     files: CHATGPT_IMAGE_FILES,
 }];
+
+const BUILTIN_SKILL_MODEL_SETTING_PREFIX: &str = "builtin_skill_model:";
+const BUILTIN_SKILLS_CONFIG_FILENAME: &str = "oioi-builtin-skills.json";
+
+fn builtin_skill_model_setting_key(id: &str) -> String {
+    format!("{BUILTIN_SKILL_MODEL_SETTING_PREFIX}{id}")
+}
+
+fn resolve_configured_model(db: &Arc<Database>, spec: &BuiltinSkillSpec) -> String {
+    match db.get_setting(&builtin_skill_model_setting_key(spec.id)) {
+        Ok(Some(value)) if !value.trim().is_empty() => value.trim().to_string(),
+        _ => spec.model.to_string(),
+    }
+}
+
+fn sync_builtin_skills_config_file(db: &Arc<Database>) -> Result<()> {
+    let path = crate::codex_config::get_codex_config_dir().join(BUILTIN_SKILLS_CONFIG_FILENAME);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let mut root = match fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str::<serde_json::Value>(&raw)
+            .ok()
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default(),
+        Err(_) => serde_json::Map::new(),
+    };
+
+    for spec in BUILTIN_SKILLS {
+        let model = resolve_configured_model(db, spec);
+        root.insert(
+            spec.directory.to_string(),
+            serde_json::json!({ "model": model }),
+        );
+    }
+
+    let mut serialized = serde_json::to_string_pretty(&serde_json::Value::Object(root))?;
+    serialized.push('\n');
+    crate::config::atomic_write(&path, serialized.as_bytes())
+        .map_err(|err| anyhow!("写入内置 Skill 配置文件失败: {err}"))?;
+    Ok(())
+}
+
+fn build_builtin_info(
+    spec: &BuiltinSkillSpec,
+    installed: &indexmap::IndexMap<String, InstalledSkill>,
+    db: &Arc<Database>,
+) -> BuiltinSkillInfo {
+    let (name, description) = parse_builtin_metadata(spec);
+    let content_hash = compute_builtin_hash(spec.files);
+    let existing = installed.get(spec.id).or_else(|| {
+        installed
+            .values()
+            .find(|skill| skill.directory.eq_ignore_ascii_case(spec.directory))
+    });
+
+    BuiltinSkillInfo {
+        id: spec.id.to_string(),
+        name,
+        description,
+        directory: spec.directory.to_string(),
+        version: spec.version.to_string(),
+        model: resolve_configured_model(db, spec),
+        default_model: spec.model.to_string(),
+        installed: existing.is_some(),
+        installed_id: existing.map(|skill| skill.id.clone()),
+        enabled_in_codex: existing.is_some_and(|skill| skill.apps.is_enabled_for(&AppType::Codex)),
+        update_available: existing
+            .is_some_and(|skill| skill.content_hash.as_deref() != Some(content_hash.as_str())),
+        content_hash,
+    }
+}
 
 fn normalize_relative_path(raw: &str) -> String {
     raw.trim_start_matches("./")
@@ -123,35 +197,47 @@ impl SkillService {
         let _state_guard = skill_state_read_guard();
         let installed = db.get_all_installed_skills()?;
 
-        let mut items = Vec::with_capacity(BUILTIN_SKILLS.len());
-        for spec in BUILTIN_SKILLS {
-            let (name, description) = parse_builtin_metadata(spec);
-            let content_hash = compute_builtin_hash(spec.files);
-            let existing = installed.get(spec.id).or_else(|| {
-                installed
-                    .values()
-                    .find(|skill| skill.directory.eq_ignore_ascii_case(spec.directory))
-            });
-
-            items.push(BuiltinSkillInfo {
-                id: spec.id.to_string(),
-                name,
-                description,
-                directory: spec.directory.to_string(),
-                version: spec.version.to_string(),
-                model: spec.model.to_string(),
-                installed: existing.is_some(),
-                installed_id: existing.map(|skill| skill.id.clone()),
-                enabled_in_codex: existing
-                    .is_some_and(|skill| skill.apps.is_enabled_for(&AppType::Codex)),
-                update_available: existing.is_some_and(|skill| {
-                    skill.content_hash.as_deref() != Some(content_hash.as_str())
-                }),
-                content_hash,
-            });
-        }
+        let items = BUILTIN_SKILLS
+            .iter()
+            .map(|spec| build_builtin_info(spec, &installed, db))
+            .collect();
 
         Ok(items)
+    }
+
+    /// 设置指定内置 Skill 使用的默认模型，并立即同步写入 `$CODEX_HOME/oioi-builtin-skills.json`。
+    pub fn set_builtin_model(
+        db: &Arc<Database>,
+        id: &str,
+        model: &str,
+    ) -> Result<BuiltinSkillInfo> {
+        let spec = BUILTIN_SKILLS
+            .iter()
+            .find(|spec| spec.id == id)
+            .ok_or_else(|| anyhow!("未找到内置 Skill: {id}"))?;
+
+        let trimmed = model.trim();
+        if trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+        {
+            return Err(anyhow!("模型 ID 不能包含空白或控制字符"));
+        }
+        if trimmed.len() > 128 {
+            return Err(anyhow!("模型 ID 过长，请检查输入内容"));
+        }
+
+        let _state_guard = skill_state_write_guard();
+        let persisted = if trimmed.is_empty() || trimmed == spec.model {
+            ""
+        } else {
+            trimmed
+        };
+        db.set_setting(&builtin_skill_model_setting_key(spec.id), persisted)?;
+        sync_builtin_skills_config_file(db)?;
+
+        let installed = db.get_all_installed_skills()?;
+        Ok(build_builtin_info(spec, &installed, db))
     }
 
     /// 安装或更新指定的客户端内置 Skill，并启用到 `current_app`（如 Codex）。
@@ -244,6 +330,7 @@ impl SkillService {
             if prev.id != spec.id {
                 db.delete_skill(&prev.id)?;
             }
+            sync_builtin_skills_config_file(db)?;
 
             log::info!(
                 "内置 Skill {} 已更新/启用到 {:?}",
@@ -272,6 +359,7 @@ impl SkillService {
         };
 
         Self::persist_and_sync_new_skill(db, &installed_skill, current_app)?;
+        sync_builtin_skills_config_file(db)?;
         log::info!(
             "内置 Skill {} 安装成功，已启用 {:?}",
             installed_skill.name,
@@ -390,5 +478,52 @@ mod tests {
         assert!(after[0].installed);
         assert!(after[0].enabled_in_codex);
         assert!(!after[0].update_available);
+    }
+
+    #[test]
+    #[serial]
+    fn set_builtin_model_persists_and_writes_codex_config_without_changing_skill_hash() {
+        let _home = TestHome::new();
+        let db = Arc::new(Database::memory().expect("memory db"));
+
+        let installed =
+            SkillService::install_builtin(&db, "builtin:chatgpt-image", &AppType::Codex)
+                .expect("install builtin chatgpt-image");
+        let original_hash = installed.content_hash.clone();
+
+        let updated =
+            SkillService::set_builtin_model(&db, "builtin:chatgpt-image", "gpt-image-1.5")
+                .expect("set custom builtin model");
+        assert_eq!(updated.model, "gpt-image-1.5");
+        assert_eq!(updated.default_model, "chatgpt-image");
+        assert!(updated.installed);
+        assert!(updated.enabled_in_codex);
+        assert!(!updated.update_available);
+
+        let ssot_dir = SkillService::get_ssot_dir().unwrap().join("chatgpt-image");
+        assert_eq!(
+            SkillService::compute_dir_hash(&ssot_dir).ok(),
+            original_hash
+        );
+
+        let config_path =
+            crate::codex_config::get_codex_config_dir().join(BUILTIN_SKILLS_CONFIG_FILENAME);
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&config_path).expect("read config file"))
+                .expect("parse config file");
+        assert_eq!(written["chatgpt-image"]["model"], "gpt-image-1.5");
+
+        let reset = SkillService::set_builtin_model(&db, "builtin:chatgpt-image", "")
+            .expect("reset builtin model to default");
+        assert_eq!(reset.model, "chatgpt-image");
+        let rewritten: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&config_path).expect("re-read config file"))
+                .expect("parse reset config file");
+        assert_eq!(rewritten["chatgpt-image"]["model"], "chatgpt-image");
+
+        assert!(
+            SkillService::set_builtin_model(&db, "builtin:chatgpt-image", "gpt image 1").is_err(),
+            "whitespace inside model id must be rejected"
+        );
     }
 }

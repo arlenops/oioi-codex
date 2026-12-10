@@ -75,6 +75,7 @@ export interface BuiltinSkillInfo {
   directory: string;
   version: string;
   model: string;
+  defaultModel: string;
   contentHash: string;
   installed: boolean;
   installedId?: string;
@@ -233,6 +234,11 @@ export const skillsApi = {
   /** 安装或更新客户端内置 Skill，并启用到指定应用 */
   async installBuiltin(id: string, currentApp: AppId): Promise<InstalledSkill> {
     return await invoke("install_builtin_skill", { id, currentApp });
+  },
+
+  /** 设置客户端内置 Skill 的默认模型，并同步写入 $CODEX_HOME/oioi-builtin-skills.json */
+  async setBuiltinModel(id: string, model: string): Promise<BuiltinSkillInfo> {
+    return await invoke("set_builtin_skill_model", { id, model });
   },
 
   /** 刷新本地 Skill 的过期元数据，返回实际更新的数量 */

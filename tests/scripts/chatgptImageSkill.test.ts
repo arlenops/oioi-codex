@@ -96,6 +96,7 @@ async function runSkillScript(
           OPENAI_API_KEY: "",
           OPENAI_BASE_URL: "",
           OIOI_IMAGE_BASE_URL: "",
+          OIOI_IMAGE_MODEL: "",
           ...envOverrides,
         },
       },
@@ -363,5 +364,77 @@ describe("chatgpt-image skill script", () => {
     expect(errRes.exitCode).toBe(1);
     expect(errRes.stderr).toContain("[REDACTED]");
     expect(errRes.stderr).not.toContain(secret);
+  });
+
+  it("resolves model precedence: --model > OIOI_IMAGE_MODEL > oioi-builtin-skills.json > chatgpt-image", async () => {
+    const codexHome = makeTempDir("codex-home-model-");
+    const outDir = makeTempDir("image-out-model-");
+    writeCodexHome(codexHome, "http://127.0.0.1:4000", "sk-test-model-secret");
+
+    // 1. 无配置时回退默认 chatgpt-image
+    const fallbackRes = await runSkillScript(
+      [
+        "generate",
+        "--prompt",
+        "fallback model",
+        "--out-dir",
+        outDir,
+        "--dry-run",
+      ],
+      { CODEX_HOME: codexHome },
+    );
+    expect(fallbackRes.exitCode).toBe(0);
+    const fallbackJson = JSON.parse(fallbackRes.stdout);
+    expect(fallbackJson.model).toBe("chatgpt-image");
+    expect(fallbackJson.fields.model).toBe("chatgpt-image");
+
+    // 2. 写入 $CODEX_HOME/oioi-builtin-skills.json 后立即生效
+    fs.writeFileSync(
+      path.join(codexHome, "oioi-builtin-skills.json"),
+      JSON.stringify({ "chatgpt-image": { model: "gpt-image-1.5" } }),
+    );
+    const configuredRes = await runSkillScript(
+      [
+        "generate",
+        "--prompt",
+        "configured model",
+        "--out-dir",
+        outDir,
+        "--dry-run",
+      ],
+      { CODEX_HOME: codexHome },
+    );
+    expect(configuredRes.exitCode).toBe(0);
+    const configuredJson = JSON.parse(configuredRes.stdout);
+    expect(configuredJson.model).toBe("gpt-image-1.5");
+    expect(configuredJson.fields.model).toBe("gpt-image-1.5");
+
+    // 3. OIOI_IMAGE_MODEL 环境变量覆盖 oioi-builtin-skills.json
+    const envRes = await runSkillScript(
+      ["generate", "--prompt", "env model", "--out-dir", outDir, "--dry-run"],
+      { CODEX_HOME: codexHome, OIOI_IMAGE_MODEL: "gpt-image-1" },
+    );
+    expect(envRes.exitCode).toBe(0);
+    const envJson = JSON.parse(envRes.stdout);
+    expect(envJson.model).toBe("gpt-image-1");
+
+    // 4. 显式 --model 优先级最高
+    const cliRes = await runSkillScript(
+      [
+        "generate",
+        "--prompt",
+        "cli model",
+        "--model",
+        "dall-e-3",
+        "--out-dir",
+        outDir,
+        "--dry-run",
+      ],
+      { CODEX_HOME: codexHome, OIOI_IMAGE_MODEL: "gpt-image-1" },
+    );
+    expect(cliRes.exitCode).toBe(0);
+    const cliJson = JSON.parse(cliRes.stdout);
+    expect(cliJson.model).toBe("dall-e-3");
+    expect(cliJson.fields.model).toBe("dall-e-3");
   });
 });

@@ -5011,7 +5011,17 @@
       "toastInstalled": "已安装 {{name}} 并启用到 Codex",
       "toastUpdated": "已更新 {{name}}",
       "toastEnabled": "已将 {{name}} 启用到 Codex",
-      "toastFailed": "安装内置 Skill 失败"
+      "toastFailed": "安装内置 Skill 失败",
+      "modelPickerAria": "切换 {{name}} 默认绘图模型，当前为 {{model}}",
+      "modelPickerTitle": "默认绘图模型",
+      "modelPickerHint": "修改后立即生效，无需重启 ChatGPT",
+      "modelRefreshAria": "刷新中转站模型列表",
+      "modelRelayBadge": "当前站点可用",
+      "modelCustomPlaceholder": "输入自定义模型 ID…",
+      "modelSave": "保存",
+      "modelReset": "恢复默认 ({{model}})",
+      "toastModelSaved": "默认绘图模型已切换为 {{model}}",
+      "toastModelFailed": "切换默认绘图模型失败"
     },
     "bulk": {
       "selected": "已选 {{count}}",

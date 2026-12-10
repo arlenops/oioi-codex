@@ -47,6 +47,7 @@ import {
   useRefreshLocalSkillMetadata,
   useRestoreSkillBackup,
   useScanUnmanagedSkills,
+  useSetBuiltinSkillModel,
   useSkillBackups,
   useSkillRepoTokenActions,
   useSkillRepoTokens,
@@ -188,6 +189,7 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
   } = useInstalledSkills();
   const { data: builtinSkills = [] } = useBuiltinSkills();
   const installBuiltinMutation = useInstallBuiltinSkill();
+  const setBuiltinModelMutation = useSetBuiltinSkillModel();
   // 列表先用数据库快照渲染；本地元数据在后台线程刷新，有新结果时才刷新列表。
   // 独立 query 让开关/安装引起的列表失效不再重复扫描 SSOT 目录（issue #7848）。
   useRefreshLocalSkillMetadata();
@@ -225,6 +227,7 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
     restoreBackupMutation.isPending ||
     importMutation.isPending ||
     installBuiltinMutation.isPending ||
+    setBuiltinModelMutation.isPending ||
     installFromZipMutation.isPending ||
     updateSkillMutation.isPending ||
     isUpdatingMany;
@@ -836,6 +839,31 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
       });
     } catch (error) {
       toast.error(t("skillsPage.builtin.toastFailed"), {
+        description: extractErrorMessage(error),
+      });
+    } finally {
+      endWrite();
+    }
+  };
+
+  const handleChangeBuiltinModel = async (
+    skill: BuiltinSkillInfo,
+    nextModel: string,
+  ) => {
+    const trimmed = nextModel.trim();
+    if (!trimmed || trimmed === skill.model) return;
+    if (!beginWrite()) return;
+    try {
+      const updated = await setBuiltinModelMutation.mutateAsync({
+        id: skill.id,
+        model: trimmed,
+      });
+      toast.success(
+        t("skillsPage.builtin.toastModelSaved", { model: updated.model }),
+        { closeButton: true },
+      );
+    } catch (error) {
+      toast.error(t("skillsPage.builtin.toastModelFailed"), {
         description: extractErrorMessage(error),
       });
     } finally {
@@ -1704,9 +1732,15 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
                     ? (installBuiltinMutation.variables?.id ?? null)
                     : null
                 }
+                savingModelId={
+                  setBuiltinModelMutation.isPending
+                    ? (setBuiltinModelMutation.variables?.id ?? null)
+                    : null
+                }
                 disabled={controlsDisabled}
                 searchQuery={searchQuery}
                 onInstall={(skill) => void handleInstallBuiltin(skill)}
+                onChangeModel={handleChangeBuiltinModel}
                 onLocate={showInstalled}
               />
             )}

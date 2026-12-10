@@ -6,6 +6,7 @@ import en from "@/i18n/locales/en.json";
 
 import UnifiedSkillsPanel from "@/components/skills/UnifiedSkillsPanel";
 import { settingsApi, skillsApi } from "@/lib/api";
+import { oioiAccountApi } from "@/lib/api/oioiAccount";
 import type {
   BuiltinSkillInfo,
   InstalledSkill,
@@ -22,6 +23,7 @@ const m = vi.hoisted(() => ({
   uninstall: vi.fn(),
   importSkills: vi.fn(),
   installBuiltin: vi.fn(),
+  setBuiltinModel: vi.fn(),
   installFromZip: vi.fn(),
   deleteBackup: vi.fn(),
   restoreBackup: vi.fn(),
@@ -74,6 +76,11 @@ vi.mock("@/hooks/useSkills", () => ({
   useInstallBuiltinSkill: () => ({
     mutateAsync: m.installBuiltin,
     isPending: false,
+  }),
+  useSetBuiltinSkillModel: () => ({
+    mutateAsync: m.setBuiltinModel,
+    isPending: false,
+    variables: undefined,
   }),
   useRefreshLocalSkillMetadata: () => ({}),
   useSkillBackups: () => ({
@@ -193,8 +200,9 @@ describe("UnifiedSkillsPanel", () => {
     name: "chatgpt-image",
     description: "Built-in chatgpt-image drawing skill",
     directory: "chatgpt-image",
-    version: "1.0.0",
+    version: "1.1.0",
     model: "chatgpt-image",
+    defaultModel: "chatgpt-image",
     contentHash: "hash-v1",
     installed: false,
     enabledInCodex: false,
@@ -220,6 +228,12 @@ describe("UnifiedSkillsPanel", () => {
         repoBranch: undefined,
         contentHash: "hash-v1",
         apps: { codex: true },
+      }),
+    );
+    m.setBuiltinModel.mockReset().mockImplementation(async ({ id, model }) =>
+      makeBuiltin({
+        id,
+        model,
       }),
     );
     m.scanUnmanaged.mockReset().mockResolvedValue({
@@ -1211,5 +1225,96 @@ describe("UnifiedSkillsPanel", () => {
       "skillsPage.builtin.toastUpdated",
       { closeButton: true },
     );
+  });
+
+  it("lazily loads relay image models in BuiltinModelPicker and saves selected preset/relay model", async () => {
+    m.builtin = [
+      makeBuiltin({
+        installed: true,
+        enabledInCodex: true,
+      }),
+    ];
+    const fetchModelsSpy = vi
+      .spyOn(oioiAccountApi, "fetchModels")
+      .mockResolvedValueOnce(["gpt-6-sol", "gpt-image-1.5", "claude-fable-5"]);
+
+    try {
+      renderPanel();
+      expect(fetchModelsSpy).not.toHaveBeenCalled();
+
+      const trigger = screen.getByTestId("builtin-model-trigger-chatgpt-image");
+      await userEvent.click(trigger);
+
+      await waitFor(() => expect(fetchModelsSpy).toHaveBeenCalledTimes(1));
+
+      const relayOption = await screen.findByRole("option", {
+        name: /gpt-image-1\.5/,
+      });
+      expect(relayOption).toBeInTheDocument();
+      // 非绘图模型应被启发式过滤，不出现在候选项中
+      expect(
+        screen.queryByRole("option", { name: /gpt-6-sol/ }),
+      ).not.toBeInTheDocument();
+      // 预设默认模型也应在列表中
+      expect(
+        screen.getByRole("option", { name: /chatgpt-image/ }),
+      ).toBeInTheDocument();
+
+      await userEvent.click(relayOption);
+
+      await waitFor(() =>
+        expect(m.setBuiltinModel).toHaveBeenCalledWith({
+          id: "builtin:chatgpt-image",
+          model: "gpt-image-1.5",
+        }),
+      );
+      expect(m.toastSuccess).toHaveBeenCalledWith(
+        "skillsPage.builtin.toastModelSaved",
+        { closeButton: true },
+      );
+    } finally {
+      fetchModelsSpy.mockRestore();
+    }
+  });
+
+  it("allows saving a custom image model ID in BuiltinModelPicker", async () => {
+    m.builtin = [
+      makeBuiltin({
+        installed: true,
+        enabledInCodex: true,
+      }),
+    ];
+    const fetchModelsSpy = vi
+      .spyOn(oioiAccountApi, "fetchModels")
+      .mockResolvedValueOnce([]);
+
+    try {
+      renderPanel();
+      await userEvent.click(
+        screen.getByTestId("builtin-model-trigger-chatgpt-image"),
+      );
+      await waitFor(() => expect(fetchModelsSpy).toHaveBeenCalledTimes(1));
+
+      const input = await screen.findByPlaceholderText(
+        "skillsPage.builtin.modelCustomPlaceholder",
+      );
+      await userEvent.type(input, "custom-flux-pro");
+      await userEvent.click(
+        screen.getByRole("button", { name: "skillsPage.builtin.modelSave" }),
+      );
+
+      await waitFor(() =>
+        expect(m.setBuiltinModel).toHaveBeenCalledWith({
+          id: "builtin:chatgpt-image",
+          model: "custom-flux-pro",
+        }),
+      );
+      expect(m.toastSuccess).toHaveBeenCalledWith(
+        "skillsPage.builtin.toastModelSaved",
+        { closeButton: true },
+      );
+    } finally {
+      fetchModelsSpy.mockRestore();
+    }
   });
 });

@@ -1,0 +1,15 @@
+{
+  "version": "0.4.18",
+  "items": [
+    {
+      "type": "new",
+      "zh": "Skills 内置技能新增绘图默认模型切换，支持中继候选与自定义模型",
+      "en": "Added a default image model picker for built-in Skills with relay and custom options"
+    },
+    {
+      "type": "improve",
+      "zh": "配置实时写入本地 Codex 目录，切换绘图模型无需重启客户端即刻生效",
+      "en": "Syncs model selection to $CODEX_HOME/oioi-builtin-skills.json for immediate effect"
+    }
+  ]
+}

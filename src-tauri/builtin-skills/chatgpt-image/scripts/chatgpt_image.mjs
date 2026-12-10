@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 
 const DEFAULT_MODEL = "chatgpt-image";
+const BUILTIN_SKILL_ID = "chatgpt-image";
+const BUILTIN_SKILLS_CONFIG_FILENAME = "oioi-builtin-skills.json";
 const DEFAULT_OUT_DIR = "./generated-images";
 const REQUEST_TIMEOUT_MS = 180_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
@@ -21,7 +23,7 @@ function printUsage() {
 Options:
   -p, --prompt <text>           Prompt text
       --prompt-file <path>      Read prompt text from UTF-8 file
-  -m, --model <id>              Model name (default: ${DEFAULT_MODEL})
+  -m, --model <id>              Model name (default: configured in OiOi-Codex or ${DEFAULT_MODEL})
   -o, --out <path>              Explicit output file path
       --out-dir <dir>           Output directory when --out is omitted (default: ${DEFAULT_OUT_DIR})
   -i, --image <path>            Input image path for edit (repeatable)
@@ -72,7 +74,7 @@ function parseCliArgs(argv) {
     command,
     prompt: undefined,
     promptFile: undefined,
-    model: DEFAULT_MODEL,
+    model: undefined,
     out: undefined,
     outDir: DEFAULT_OUT_DIR,
     images: [],
@@ -474,6 +476,10 @@ function readCodexLocalConfig() {
   const codexHome = getCodexHome();
   const configPath = path.join(codexHome, "config.toml");
   const authPath = path.join(codexHome, "auth.json");
+  const builtinConfigPath = path.join(
+    codexHome,
+    BUILTIN_SKILLS_CONFIG_FILENAME,
+  );
 
   let parsedConfig = { topLevel: {}, modelProviders: {} };
   if (fs.existsSync(configPath)) {
@@ -490,6 +496,20 @@ function readCodexLocalConfig() {
       }
     } catch {
       // Ignore malformed optional auth.json; explicit checks handle missing key later.
+    }
+  }
+
+  let configuredModel = "";
+  if (fs.existsSync(builtinConfigPath)) {
+    try {
+      const builtinJson = JSON.parse(
+        fs.readFileSync(builtinConfigPath, "utf8"),
+      );
+      if (typeof builtinJson?.[BUILTIN_SKILL_ID]?.model === "string") {
+        configuredModel = builtinJson[BUILTIN_SKILL_ID].model.trim();
+      }
+    } catch {
+      // Ignore malformed optional oioi-builtin-skills.json and fall back to default model.
     }
   }
 
@@ -512,6 +532,7 @@ function readCodexLocalConfig() {
         ? parsedConfig.topLevel.base_url.trim()
         : "",
     authOpenAiKey,
+    configuredModel,
   };
 }
 
@@ -611,10 +632,17 @@ function resolveConnection(options) {
     );
   }
 
+  const model =
+    options.model?.trim() ||
+    process.env.OIOI_IMAGE_MODEL?.trim() ||
+    local.configuredModel ||
+    DEFAULT_MODEL;
+
   return {
     endpoint,
     apiKey,
     loopback,
+    model,
   };
 }
 
@@ -847,7 +875,7 @@ async function main() {
     return;
   }
 
-  if (!options.model) {
+  if (options.model !== undefined && !options.model) {
     throw new Error("--model 不能为空。");
   }
   if (options.outputFormat && !VALID_OUTPUT_FORMATS.has(options.outputFormat)) {
@@ -903,7 +931,12 @@ async function main() {
       : [];
   const inputMask = options.mask ? readInputFile(options.mask, "遮罩") : null;
 
-  const { endpoint, apiKey, loopback } = resolveConnection(options);
+  const {
+    endpoint,
+    apiKey,
+    loopback,
+    model: resolvedModel,
+  } = resolveConnection(options);
   const optionalFields = collectOptionalFields(options);
 
   if (options.dryRun) {
@@ -912,11 +945,11 @@ async function main() {
       dryRun: true,
       command: options.command,
       endpoint,
-      model: options.model,
+      model: resolvedModel,
       contentType:
         options.command === "edit" ? "multipart/form-data" : "application/json",
       fields: {
-        model: options.model,
+        model: resolvedModel,
         prompt,
         ...optionalFields,
       },
@@ -949,7 +982,7 @@ async function main() {
   let body;
   if (options.command === "edit") {
     const form = new FormData();
-    form.append("model", options.model);
+    form.append("model", resolvedModel);
     form.append("prompt", prompt);
     const imageField = inputImages.length > 1 ? "image[]" : "image";
     for (const img of inputImages) {
@@ -973,7 +1006,7 @@ async function main() {
   } else {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify({
-      model: options.model,
+      model: resolvedModel,
       prompt,
       ...optionalFields,
     });
@@ -1056,7 +1089,7 @@ async function main() {
   const result = {
     ok: true,
     command: options.command,
-    model: options.model,
+    model: resolvedModel,
     endpoint,
     files: savedFiles,
     revisedPrompts,
