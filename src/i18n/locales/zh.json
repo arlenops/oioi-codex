@@ -4999,7 +4999,7 @@
     },
     "builtin": {
       "sectionTitle": "OiOi 内置技能",
-      "sectionHint": "随客户端内置，离线可用，一键安装到 Codex",
+      "sectionHint": "随客户端默认安装并启用到 Codex，可随时切换绘图模型或卸载",
       "badge": "内置",
       "install": "一键安装",
       "installing": "安装中…",

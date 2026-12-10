@@ -13,6 +13,7 @@ pub struct BuiltinSkillSpec {
     pub directory: &'static str,
     pub version: &'static str,
     pub model: &'static str,
+    pub auto_install: bool,
     pub files: &'static [BuiltinSkillFile],
 }
 
@@ -49,14 +50,43 @@ const BUILTIN_SKILLS: &[BuiltinSkillSpec] = &[BuiltinSkillSpec {
     directory: "chatgpt-image",
     version: "1.1.0",
     model: "chatgpt-image",
+    auto_install: true,
     files: CHATGPT_IMAGE_FILES,
 }];
 
 const BUILTIN_SKILL_MODEL_SETTING_PREFIX: &str = "builtin_skill_model:";
+const BUILTIN_SKILL_AUTO_INSTALLED_PREFIX: &str = "builtin_skill_auto_installed:";
 const BUILTIN_SKILLS_CONFIG_FILENAME: &str = "oioi-builtin-skills.json";
 
 fn builtin_skill_model_setting_key(id: &str) -> String {
     format!("{BUILTIN_SKILL_MODEL_SETTING_PREFIX}{id}")
+}
+
+fn builtin_skill_auto_installed_setting_key(id: &str) -> String {
+    format!("{BUILTIN_SKILL_AUTO_INSTALLED_PREFIX}{id}")
+}
+
+fn is_builtin_auto_install_done(db: &Arc<Database>, id: &str) -> Result<bool> {
+    match db.get_setting(&builtin_skill_auto_installed_setting_key(id))? {
+        Some(value) => Ok(matches!(value.trim(), "1" | "true")),
+        None => Ok(false),
+    }
+}
+
+fn mark_builtin_auto_install_done(db: &Arc<Database>, id: &str) -> Result<()> {
+    db.set_setting(&builtin_skill_auto_installed_setting_key(id), "true")?;
+    Ok(())
+}
+
+fn has_external_codex_skill_conflict(ssot_dir: &Path, directory: &str) -> bool {
+    let Ok(codex_dir) = SkillService::get_app_skills_dir(&AppType::Codex) else {
+        return false;
+    };
+    let dest = codex_dir.join(directory);
+    if !dest.exists() && !SkillService::is_symlink(&dest) {
+        return false;
+    }
+    !SkillService::is_symlink_to_ssot(&dest, ssot_dir)
 }
 
 fn resolve_configured_model(db: &Arc<Database>, spec: &BuiltinSkillSpec) -> String {
@@ -250,6 +280,79 @@ impl SkillService {
         Self::install_builtin_in(&ssot_dir, db, id, current_app)
     }
 
+    /// 启动时自动安装并同步开启 `auto_install` 的内置 Skill（不覆盖用户自定义同名目录，也不重新装回已卸载项）。
+    pub fn ensure_builtin_skills_on_startup(db: &Arc<Database>) -> Result<usize> {
+        let ssot_dir = Self::get_ssot_dir()?;
+        Self::ensure_builtin_skills_on_startup_in(&ssot_dir, db)
+    }
+
+    pub(super) fn ensure_builtin_skills_on_startup_in(
+        ssot_dir: &Path,
+        db: &Arc<Database>,
+    ) -> Result<usize> {
+        let mut changed = 0usize;
+
+        for spec in BUILTIN_SKILLS.iter().filter(|spec| spec.auto_install) {
+            let _state_guard = skill_state_write_guard();
+            let installed = db.get_all_installed_skills()?;
+            let existing = installed.get(spec.id).or_else(|| {
+                installed
+                    .values()
+                    .find(|skill| skill.directory.eq_ignore_ascii_case(spec.directory))
+            });
+
+            if let Some(prev) = existing {
+                if !is_builtin_auto_install_done(db, spec.id)? {
+                    mark_builtin_auto_install_done(db, spec.id)?;
+                }
+
+                if prev.id == spec.id {
+                    let expected_hash = compute_builtin_hash(spec.files);
+                    let ssot_skill_md = ssot_dir.join(spec.directory).join("SKILL.md");
+                    let needs_refresh = prev.content_hash.as_deref()
+                        != Some(expected_hash.as_str())
+                        || !ssot_skill_md.is_file();
+                    if needs_refresh {
+                        Self::install_or_upgrade_builtin_unlocked(
+                            ssot_dir,
+                            db,
+                            spec,
+                            &AppType::Codex,
+                            false,
+                        )?;
+                        changed += 1;
+                    } else {
+                        let config_path = crate::codex_config::get_codex_config_dir()
+                            .join(BUILTIN_SKILLS_CONFIG_FILENAME);
+                        if !config_path.exists() {
+                            sync_builtin_skills_config_file(db)?;
+                        }
+                    }
+                }
+                continue;
+            }
+
+            if is_builtin_auto_install_done(db, spec.id)? {
+                continue;
+            }
+
+            if has_external_codex_skill_conflict(ssot_dir, spec.directory) {
+                log::warn!(
+                    "检测到未受托管的 Codex Skill 目录 {}，跳过内置 {} 自动安装以避免覆盖用户配置",
+                    spec.directory,
+                    spec.id
+                );
+                mark_builtin_auto_install_done(db, spec.id)?;
+                continue;
+            }
+
+            Self::install_or_upgrade_builtin_unlocked(ssot_dir, db, spec, &AppType::Codex, true)?;
+            changed += 1;
+        }
+
+        Ok(changed)
+    }
+
     pub(super) fn install_builtin_in(
         ssot_dir: &Path,
         db: &Arc<Database>,
@@ -260,9 +363,19 @@ impl SkillService {
             .iter()
             .find(|spec| spec.id == id)
             .ok_or_else(|| anyhow!("未找到内置 Skill: {id}"))?;
-        let directory = Self::require_valid_directory(spec.directory)?;
 
         let _state_guard = skill_state_write_guard();
+        Self::install_or_upgrade_builtin_unlocked(ssot_dir, db, spec, current_app, true)
+    }
+
+    fn install_or_upgrade_builtin_unlocked(
+        ssot_dir: &Path,
+        db: &Arc<Database>,
+        spec: &BuiltinSkillSpec,
+        current_app: &AppType,
+        force_enable_app: bool,
+    ) -> Result<InstalledSkill> {
+        let directory = Self::require_valid_directory(spec.directory)?;
         fs::create_dir_all(ssot_dir)?;
 
         let staging = tempfile::Builder::new()
@@ -271,8 +384,6 @@ impl SkillService {
         let staged_skill_dir = staging.path().join("skill");
         fs::create_dir_all(&staged_skill_dir)?;
         materialize_builtin_files(spec, &staged_skill_dir)?;
-
-        Self::preflight_install_destination(&staged_skill_dir, &directory, current_app)?;
 
         let existing_skills = db.get_all_installed_skills()?;
         let existing = existing_skills
@@ -291,18 +402,22 @@ impl SkillService {
 
         if let Some(prev) = existing {
             let mut apps = prev.apps.clone();
-            apps.set_enabled_for(current_app, true);
+            if force_enable_app {
+                apps.set_enabled_for(current_app, true);
+            }
 
             for app in apps.enabled_apps() {
-                if &app != current_app && Self::is_sync_managed_app(&app) {
+                if (&app == current_app && force_enable_app) || Self::is_sync_managed_app(&app) {
                     Self::preflight_install_destination(&staged_skill_dir, &directory, &app)?;
                 }
             }
 
             Self::replace_dir_staged(&staged_skill_dir, &dest)?;
-            Self::sync_to_app_dir(&directory, current_app)?;
+            if force_enable_app && apps.is_enabled_for(current_app) {
+                Self::sync_to_app_dir(&directory, current_app)?;
+            }
             for app in apps.enabled_apps() {
-                if &app != current_app && Self::is_sync_managed_app(&app) {
+                if !(force_enable_app && &app == current_app) && Self::is_sync_managed_app(&app) {
                     if let Err(err) = Self::sync_to_app_dir(&directory, &app) {
                         log::warn!("同步内置 Skill {directory} 到 {app:?} 失败: {err}");
                     }
@@ -331,15 +446,19 @@ impl SkillService {
                 db.delete_skill(&prev.id)?;
             }
             sync_builtin_skills_config_file(db)?;
+            mark_builtin_auto_install_done(db, spec.id)?;
 
             log::info!(
-                "内置 Skill {} 已更新/启用到 {:?}",
+                "内置 Skill {} 已更新/启用（force_enable_app={}）",
                 installed_skill.name,
-                current_app
+                force_enable_app
             );
             return Ok(installed_skill);
         }
 
+        if force_enable_app {
+            Self::preflight_install_destination(&staged_skill_dir, &directory, current_app)?;
+        }
         Self::replace_dir_staged(&staged_skill_dir, &dest)?;
         let content_hash = Self::compute_dir_hash(&dest).ok().or(Some(fallback_hash));
         let installed_skill = InstalledSkill {
@@ -352,14 +471,23 @@ impl SkillService {
             repo_name: None,
             repo_branch: None,
             readme_url: None,
-            apps: SkillApps::only(current_app),
+            apps: if force_enable_app {
+                SkillApps::only(current_app)
+            } else {
+                SkillApps::default()
+            },
             installed_at: chrono::Utc::now().timestamp(),
             content_hash,
             updated_at: 0,
         };
 
-        Self::persist_and_sync_new_skill(db, &installed_skill, current_app)?;
+        if force_enable_app {
+            Self::persist_and_sync_new_skill(db, &installed_skill, current_app)?;
+        } else {
+            db.save_skill(&installed_skill)?;
+        }
         sync_builtin_skills_config_file(db)?;
+        mark_builtin_auto_install_done(db, spec.id)?;
         log::info!(
             "内置 Skill {} 安装成功，已启用 {:?}",
             installed_skill.name,
@@ -525,5 +653,163 @@ mod tests {
             SkillService::set_builtin_model(&db, "builtin:chatgpt-image", "gpt image 1").is_err(),
             "whitespace inside model id must be rejected"
         );
+    }
+
+    #[test]
+    #[serial]
+    fn ensure_builtin_skills_on_startup_auto_installs_once_and_respects_uninstall() {
+        let _home = TestHome::new();
+        let db = Arc::new(Database::memory().expect("memory db"));
+
+        let changed = SkillService::ensure_builtin_skills_on_startup(&db)
+            .expect("auto install builtin on first startup");
+        assert_eq!(changed, 1);
+
+        let info = SkillService::list_builtin(&db).expect("list builtin after startup");
+        assert!(info[0].installed);
+        assert!(info[0].enabled_in_codex);
+        assert!(!info[0].update_available);
+
+        let ssot_skill_md = SkillService::get_ssot_dir()
+            .unwrap()
+            .join("chatgpt-image")
+            .join("SKILL.md");
+        assert!(ssot_skill_md.is_file());
+        let codex_script = SkillService::get_app_skills_dir(&AppType::Codex)
+            .unwrap()
+            .join("chatgpt-image")
+            .join("scripts")
+            .join("chatgpt_image.mjs");
+        assert!(codex_script.is_file());
+        let config_path =
+            crate::codex_config::get_codex_config_dir().join(BUILTIN_SKILLS_CONFIG_FILENAME);
+        assert!(config_path.is_file());
+
+        // 幂等：再次启动不重复写入
+        assert_eq!(
+            SkillService::ensure_builtin_skills_on_startup(&db).expect("second startup idempotent"),
+            0
+        );
+
+        // 用户手动卸载后，下次启动尊重卸载决定，不再自动装回
+        SkillService::uninstall(&db, "builtin:chatgpt-image").expect("uninstall builtin");
+        let after_uninstall =
+            SkillService::list_builtin(&db).expect("list builtin after uninstall");
+        assert!(!after_uninstall[0].installed);
+
+        assert_eq!(
+            SkillService::ensure_builtin_skills_on_startup(&db)
+                .expect("startup after uninstall must skip"),
+            0
+        );
+        let after_restart = SkillService::list_builtin(&db).expect("list builtin after restart");
+        assert!(!after_restart[0].installed);
+        assert!(!codex_script.exists());
+    }
+
+    #[test]
+    #[serial]
+    fn ensure_builtin_skills_on_startup_upgrades_outdated_builtin_preserving_disabled_codex() {
+        let _home = TestHome::new();
+        let db = Arc::new(Database::memory().expect("memory db"));
+
+        let outdated = InstalledSkill {
+            id: "builtin:chatgpt-image".to_string(),
+            name: "chatgpt-image".to_string(),
+            description: Some("old bundled skill".to_string()),
+            directory: "chatgpt-image".to_string(),
+            repo_host: None,
+            repo_owner: None,
+            repo_name: None,
+            repo_branch: None,
+            readme_url: None,
+            apps: SkillApps::default(),
+            installed_at: 100,
+            content_hash: Some("outdated-hash".to_string()),
+            updated_at: 0,
+        };
+        db.save_skill(&outdated).expect("save outdated builtin row");
+
+        let changed = SkillService::ensure_builtin_skills_on_startup(&db)
+            .expect("upgrade outdated builtin on startup");
+        assert_eq!(changed, 1);
+
+        let info = SkillService::list_builtin(&db).expect("list builtin after upgrade");
+        assert!(info[0].installed);
+        assert!(!info[0].enabled_in_codex);
+        assert!(!info[0].update_available);
+
+        let ssot_skill_md = SkillService::get_ssot_dir()
+            .unwrap()
+            .join("chatgpt-image")
+            .join("SKILL.md");
+        assert!(ssot_skill_md.is_file());
+        let codex_dir = SkillService::get_app_skills_dir(&AppType::Codex)
+            .unwrap()
+            .join("chatgpt-image");
+        assert!(
+            !codex_dir.exists(),
+            "disabled Codex flag must remain disabled after silent upgrade"
+        );
+        let config_path =
+            crate::codex_config::get_codex_config_dir().join(BUILTIN_SKILLS_CONFIG_FILENAME);
+        assert!(config_path.is_file());
+    }
+
+    #[test]
+    #[serial]
+    fn ensure_builtin_skills_on_startup_skips_custom_local_or_unmanaged_conflict() {
+        {
+            let _home = TestHome::new();
+            let db = Arc::new(Database::memory().expect("memory db"));
+            let codex_skill_dir = SkillService::get_app_skills_dir(&AppType::Codex)
+                .unwrap()
+                .join("chatgpt-image");
+            fs::create_dir_all(&codex_skill_dir).expect("create custom codex skill dir");
+            let custom_skill_md = codex_skill_dir.join("SKILL.md");
+            fs::write(&custom_skill_md, "user custom skill\n").expect("write custom skill md");
+
+            assert_eq!(
+                SkillService::ensure_builtin_skills_on_startup(&db)
+                    .expect("skip unmanaged disk dir conflict"),
+                0
+            );
+            assert_eq!(
+                fs::read_to_string(&custom_skill_md).expect("read custom skill md"),
+                "user custom skill\n"
+            );
+            let info = SkillService::list_builtin(&db).expect("list builtin on disk conflict");
+            assert!(!info[0].installed);
+        }
+
+        {
+            let _home = TestHome::new();
+            let db = Arc::new(Database::memory().expect("memory db"));
+            let local_entry = InstalledSkill {
+                id: "local:chatgpt-image".to_string(),
+                name: "chatgpt-image".to_string(),
+                description: Some("custom local skill".to_string()),
+                directory: "chatgpt-image".to_string(),
+                repo_host: None,
+                repo_owner: None,
+                repo_name: None,
+                repo_branch: None,
+                readme_url: None,
+                apps: SkillApps::only(&AppType::Claude),
+                installed_at: 200,
+                content_hash: Some("custom-hash".to_string()),
+                updated_at: 0,
+            };
+            db.save_skill(&local_entry).expect("save local skill row");
+
+            assert_eq!(
+                SkillService::ensure_builtin_skills_on_startup(&db)
+                    .expect("skip local db conflict"),
+                0
+            );
+            let all = db.get_all_installed_skills().expect("list db skills");
+            assert!(all.contains_key("local:chatgpt-image"));
+            assert!(!all.contains_key("builtin:chatgpt-image"));
+        }
     }
 }

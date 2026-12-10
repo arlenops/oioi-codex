@@ -4999,7 +4999,7 @@
     },
     "builtin": {
       "sectionTitle": "OiOi Built-in Skills",
-      "sectionHint": "Bundled locally for offline setup, one-click install to Codex",
+      "sectionHint": "Pre-installed and enabled for Codex by default; switch image models or uninstall anytime",
       "badge": "Built-in",
       "install": "One-Click Install",
       "installing": "Installing…",

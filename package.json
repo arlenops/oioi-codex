@@ -1,6 +1,6 @@
 {
   "name": "oioi-codex",
-  "version": "0.4.19",
+  "version": "0.4.20",
   "description": "Codex provider manager",
   "type": "module",
   "scripts": {

@@ -1,0 +1,15 @@
+{
+  "version": "0.4.20",
+  "items": [
+    {
+      "type": "new",
+      "zh": "启动时默认自动安装并启用 chatgpt-image 绘图技能，免手动配置",
+      "en": "Auto-installs and enables the built-in chatgpt-image Skill for Codex on startup"
+    },
+    {
+      "type": "improve",
+      "zh": "支持内置技能静默升级，同时尊重主动卸载、关闭开关与自定义同名目录",
+      "en": "Silently upgrades bundled skills while respecting manual uninstalls and custom directories"
+    }
+  ]
+}

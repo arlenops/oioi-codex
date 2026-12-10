@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.20] - 2026-12-10
+
+### Added
+
+- Added startup auto-installation and silent upgrade for built-in `chatgpt-image` Skill ([builtin.rs](src-tauri/src/services/skill/builtin.rs), [lib.rs](src-tauri/src/lib.rs)) so new and existing users have the image-generation Skill ready in Codex without clicking install manually, while respecting manual uninstalls, disabled Codex toggles, and existing custom or unmanaged `chatgpt-image` directories.
+- Updated the Built-in Skills section subtitle ([zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)) to reflect default pre-installation and Codex enablement.
+
 ## [0.4.19] - 2026-12-10
 
 ### Changed

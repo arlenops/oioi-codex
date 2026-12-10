@@ -856,6 +856,19 @@ pub fn run() {
                 Err(e) => log::warn!("✗ Failed to read skills migration flag: {e}"),
             }
 
+            // 1.2. 内置 Skill 默认自动安装与版本同步（如 chatgpt-image 默认启用到 Codex）
+            match crate::services::skill::SkillService::ensure_builtin_skills_on_startup(
+                &app_state.db,
+            ) {
+                Ok(count) if count > 0 => {
+                    log::info!("✓ Auto installed/updated {count} built-in skill(s) for Codex");
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    log::warn!("✗ Failed to ensure built-in skills on startup: {e}");
+                }
+            }
+
             // 1.5. 自动导入 live 配置 + seed 官方预设供应商（Claude / Codex / Gemini）
             //
             // 先 import 后 seed 是有意为之：先把用户手动配置的 settings.json / auth.json / .env
