@@ -1,0 +1,10 @@
+{
+  "version": "0.4.17",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复独立透传接口在解析聚合模型名时的请求体顺序问题",
+      "en": "Fixed standalone passthrough request body ordering when resolving Stack model names"
+    }
+  ]
+}

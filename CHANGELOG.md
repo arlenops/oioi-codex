@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.17] - 2026-12-10
+
+### Fixed
+
+- Fixed `handle_codex_standalone_passthrough` ([handlers.rs](src-tauri/src/proxy/handlers.rs)) to construct `ForwardBody` after `resolve_stack_target` rewrites `body["model"]`, restoring `/alpha/search` Stack model routing while preserving `multipart/form-data` passthrough for `/images/edits`.
+- Added `src-tauri/builtin-skills/**` to [knip.json](knip.json) ignore patterns so embedded Skill runner scripts are excluded from frontend unused-file checks.
+
 ## [0.4.16] - 2026-12-10
 
 ### Added

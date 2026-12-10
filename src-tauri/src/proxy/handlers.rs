@@ -1671,27 +1671,22 @@ async fn handle_codex_standalone_passthrough(
     let extensions = parts.extensions;
     let body_bytes = read_request_body_limited(req_body, MAX_REQUEST_BODY_BYTES).await?;
     let body_bytes = decode_codex_request_body(&mut headers, body_bytes)?;
-    let (mut body, forward_body) =
-        if canonical_endpoint == "/images/edits" && is_multipart_form_data(&headers) {
-            let content_type = headers
-                .get(axum::http::header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or_default();
-            let model = extract_multipart_form_field(&body_bytes, content_type, "model");
-            let metadata_body = match model {
-                Some(model) => serde_json::json!({ "model": model }),
-                None => serde_json::json!({}),
-            };
-            let forward_body =
-                super::forwarder::ForwardBody::from_raw(metadata_body.clone(), body_bytes);
-            (metadata_body, forward_body)
-        } else {
-            let body: Value = serde_json::from_slice(&body_bytes).map_err(|e| {
-                ProxyError::InvalidRequest(format!("Failed to parse request body: {e}"))
-            })?;
-            let forward_body = super::forwarder::ForwardBody::from_parsed(body.clone(), body_bytes);
-            (body, forward_body)
-        };
+    let is_multipart_image_edit =
+        canonical_endpoint == "/images/edits" && is_multipart_form_data(&headers);
+    let mut body: Value = if is_multipart_image_edit {
+        let content_type = headers
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        let model = extract_multipart_form_field(&body_bytes, content_type, "model");
+        match model {
+            Some(model) => serde_json::json!({ "model": model }),
+            None => serde_json::json!({}),
+        }
+    } else {
+        serde_json::from_slice(&body_bytes)
+            .map_err(|e| ProxyError::InvalidRequest(format!("Failed to parse request body: {e}")))?
+    };
 
     let stack = if canonical_endpoint == "/alpha/search" {
         match resolve_stack_target(&state, &AppType::Codex, &mut body) {
@@ -1714,6 +1709,11 @@ async fn handle_codex_standalone_passthrough(
     .await?;
     let endpoint = endpoint_with_query(&uri, canonical_endpoint);
 
+    let forward_body = if is_multipart_image_edit {
+        super::forwarder::ForwardBody::from_raw(body, body_bytes)
+    } else {
+        super::forwarder::ForwardBody::from_parsed(body, body_bytes)
+    };
     let forwarder = ctx.create_forwarder(&state);
     let mut result = match forwarder
         .forward_with_retry(
