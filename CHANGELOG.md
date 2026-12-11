@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.21] - 2026-12-11
+
+### Added
+
+- Implemented permanent per-account paid unlock for **Proxy-free One-Click Chinese** (`desktop_zh_launch`) with the new [OiOiDesktopZhUnlockDialog](src/components/oioi/OiOiDesktopZhUnlockDialog.tsx) checkout/2-second order polling dialog, the `oioi_account_create_desktop_zh_order` Tauri command ([oioi_account.rs](src-tauri/src/oioi_account.rs), [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), [lib.rs](src-tauri/src/lib.rs)), and [oioiAccount.ts](src/lib/api/oioiAccount.ts) API bindings.
+- Added signed local entitlement verification (`desktop_zh_entitlement` + `desktop_zh_entitlement_sig` bound to origin, user ID, refresh token digest, paywall flag, and unlock state, re-signed on refresh-token rotation) plus runtime guards across `get_desktop_zh_launch`, `set_desktop_zh_launch`, and `open_desktop_app` to prevent local tampering and honor live admin revocations.
+
+### Changed
+
+- Renamed the feature label to「免代理一键汉化」/ `Proxy-free One-Click Chinese` across [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json); in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), locked accounts now display a pill unlock button (`¥<price>解锁`) instead of the toggle switch and auto-enable upon unlock completion.
+- Updated [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) order history formatting and toasts to support `feature_unlock` records without showing `$0.00`, and documented the capability in [oioi-ecosystem-integration-zh.md](docs/oioi-ecosystem-integration-zh.md).
+
 ## [0.4.20] - 2026-12-10
 
 ### Added

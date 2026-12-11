@@ -1696,6 +1696,7 @@ pub fn run() {
             commands::oioi_account_logout,
             commands::oioi_account_list_plans,
             commands::oioi_account_create_order,
+            commands::oioi_account_create_desktop_zh_order,
             commands::oioi_account_open_payment_url,
             commands::oioi_account_get_order,
             commands::oioi_account_list_orders,

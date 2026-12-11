@@ -92,6 +92,20 @@ export interface OiOiGroupOption {
   ratio?: string;
 }
 
+export const DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX = "DESKTOP_ZH_UNLOCK_REQUIRED:";
+
+export interface OiOiDesktopZhEntitlement {
+  featureCode: string;
+  paywallEnabled: boolean;
+  unlocked: boolean;
+  unlockedAt?: string | null;
+  source?: string;
+  priceFen: number;
+  price: string;
+  paymentAvailable: boolean;
+  paymentUnavailableReason?: string;
+}
+
 export interface OiOiBootstrapView {
   origin: string;
   user: OiOiUserSummary;
@@ -100,6 +114,7 @@ export interface OiOiBootstrapView {
   subscription?: OiOiSubscriptionSummary | null;
   groups: OiOiGroupOption[];
   unreadPortalCount?: number;
+  desktopZhEntitlement?: OiOiDesktopZhEntitlement | null;
   baseUrl: string;
   siteUrl: string;
   currentModel: string;
@@ -116,6 +131,7 @@ export interface OiOiStatusView {
   subscription?: OiOiSubscriptionSummary | null;
   groups: OiOiGroupOption[];
   unreadPortalCount?: number;
+  desktopZhEntitlement?: OiOiDesktopZhEntitlement | null;
 }
 
 export interface OiOiSwitchGroupView {
@@ -217,6 +233,7 @@ export interface OiOiCodexOrderView {
   createdAt: string;
   balance?: OiOiBalanceSummary | null;
   subscription?: OiOiSubscriptionSummary | null;
+  desktopZhEntitlement?: OiOiDesktopZhEntitlement | null;
 }
 
 export interface OiOiCreateOrderView {
@@ -509,6 +526,9 @@ export const oioiAccountApi = {
 
   createOrder: (planId: number): Promise<OiOiCreateOrderView> =>
     invoke("oioi_account_create_order", { planId }),
+
+  createDesktopZhOrder: (): Promise<OiOiCreateOrderView> =>
+    invoke("oioi_account_create_desktop_zh_order"),
 
   openPaymentUrl: (url: string): Promise<boolean> =>
     invoke("oioi_account_open_payment_url", { url }),

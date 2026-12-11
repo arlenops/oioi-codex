@@ -15,6 +15,7 @@ import type {
   OiOiActiveSubscriptionItem,
   OiOiBootstrapView,
   OiOiCodexPlansView,
+  OiOiCreateOrderView,
   OiOiDesktopLaunchResult,
   OiOiSessionView,
   OiOiStatusView,
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   bootstrap: vi.fn<() => Promise<OiOiBootstrapView>>(),
   status: vi.fn<() => Promise<OiOiStatusView>>(),
   listPlans: vi.fn<() => Promise<OiOiCodexPlansView>>(),
+  createDesktopZhOrder: vi.fn<() => Promise<OiOiCreateOrderView>>(),
   getDesktopZhLaunch: vi.fn<() => Promise<boolean>>(),
   setDesktopZhLaunch: vi.fn<(enabled: boolean) => Promise<boolean>>(),
   openDesktopApp:
@@ -48,6 +50,7 @@ vi.mock("react-i18next", async (importOriginal) => {
         if (options && "app" in options) return `${key}:${options.app}`;
         if (options && "value" in options) return `${key}:${options.value}`;
         if (options && "count" in options) return `${key}:${options.count}`;
+        if (options && "price" in options) return `${key}:${options.price}`;
         return key;
       },
       i18n: {
@@ -60,12 +63,14 @@ vi.mock("react-i18next", async (importOriginal) => {
 
 vi.mock("@/lib/api/oioiAccount", () => ({
   DESKTOP_APP_NOT_INSTALLED_PREFIX: "DESKTOP_APP_NOT_INSTALLED:",
+  DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX: "DESKTOP_ZH_UNLOCK_REQUIRED:",
   OIOI_ORIGIN_PRESETS: [{ label: "prod", value: "https://oioiart.com" }],
   oioiAccountApi: {
     getSession: mocks.getSession,
     bootstrap: mocks.bootstrap,
     status: mocks.status,
     listPlans: mocks.listPlans,
+    createDesktopZhOrder: mocks.createDesktopZhOrder,
     login: vi.fn(),
     logout: vi.fn(),
     switchGroup: vi.fn(),
@@ -140,6 +145,54 @@ vi.mock("@/components/oioi/OiOiModelConfigDialog", () => ({
   OiOiModelConfigDialog: ({ open }: { open: boolean }) =>
     open ? <div data-testid="oioi-model-config-dialog" /> : null,
 }));
+
+vi.mock("@/components/oioi/OiOiDesktopZhUnlockDialog", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/components/oioi/OiOiDesktopZhUnlockDialog")
+  >("@/components/oioi/OiOiDesktopZhUnlockDialog");
+  return {
+    formatCompactYuan: actual.formatCompactYuan,
+    OiOiDesktopZhUnlockDialog: ({
+      open,
+      onOpenChange,
+      onUnlocked,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+      onUnlocked: (next?: {
+        featureCode: string;
+        paywallEnabled: boolean;
+        unlocked: boolean;
+        priceFen: number;
+        price: string;
+        paymentAvailable: boolean;
+        source?: string;
+      }) => void | Promise<void>;
+    }) =>
+      open ? (
+        <div data-testid="desktop-zh-unlock-dialog">
+          <button
+            type="button"
+            onClick={() => {
+              void Promise.resolve(
+                onUnlocked({
+                  featureCode: "desktop_zh_launch",
+                  paywallEnabled: true,
+                  unlocked: true,
+                  priceFen: 500,
+                  price: "5.00",
+                  paymentAvailable: true,
+                  source: "purchase",
+                }),
+              ).finally(() => onOpenChange(false));
+            }}
+          >
+            mock-complete-zh-unlock
+          </button>
+        </div>
+      ) : null,
+  };
+});
 
 function makeBootstrap(
   overrides: Partial<OiOiBootstrapView> = {},
@@ -786,5 +839,102 @@ describe("OiOiAccountPanel", () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "oioiAccount.launchAppZhSuccess:ChatGPT",
     );
+  });
+
+  it("replaces zh launch toggle with unlock pill when locked and enables switch after unlock", async () => {
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        desktopZhEntitlement: {
+          featureCode: "desktop_zh_launch",
+          paywallEnabled: true,
+          unlocked: false,
+          priceFen: 500,
+          price: "5.00",
+          paymentAvailable: true,
+          paymentUnavailableReason: "",
+        },
+      }),
+    );
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    expect(
+      screen.queryByRole("switch", { name: "oioiAccount.zhLaunchLabel" }),
+    ).not.toBeInTheDocument();
+    const unlockBtn = screen.getByRole("button", {
+      name: "oioiAccount.zhLaunchUnlockButton:5",
+    });
+    expect(unlockBtn).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(unlockBtn);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId("desktop-zh-unlock-dialog")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "mock-complete-zh-unlock" }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(mocks.setDesktopZhLaunch).toHaveBeenCalledWith(true);
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.zhLaunchLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.zhUnlockSuccessAndEnabledToast",
+    );
+  });
+
+  it("reverts switch to unlock pill when status polling reports entitlement revocation", async () => {
+    mocks.getDesktopZhLaunch.mockResolvedValue(true);
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        desktopZhEntitlement: {
+          featureCode: "desktop_zh_launch",
+          paywallEnabled: true,
+          unlocked: true,
+          priceFen: 500,
+          price: "5.00",
+          paymentAvailable: true,
+          source: "purchase",
+        },
+      }),
+    );
+    mocks.status.mockResolvedValue(
+      makeStatus({
+        desktopZhEntitlement: {
+          featureCode: "desktop_zh_launch",
+          paywallEnabled: true,
+          unlocked: false,
+          priceFen: 880,
+          price: "8.80",
+          paymentAvailable: true,
+        },
+      }),
+    );
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    expect(
+      screen.getByRole("switch", { name: "oioiAccount.zhLaunchLabel" }),
+    ).toHaveAttribute("aria-checked", "true");
+
+    await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
+
+    expect(
+      screen.queryByRole("switch", { name: "oioiAccount.zhLaunchLabel" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "oioiAccount.zhLaunchUnlockButton:8.8",
+      }),
+    ).toBeInTheDocument();
   });
 });

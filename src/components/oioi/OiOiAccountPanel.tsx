@@ -10,6 +10,7 @@ import {
   Crown,
   ExternalLink,
   HelpCircle,
+  Lock,
   LogIn,
   LogOut,
   Play,
@@ -36,6 +37,7 @@ import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
 import {
   DESKTOP_APP_NOT_INSTALLED_PREFIX,
+  DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX,
   OIOI_ORIGIN_PRESETS,
   oioiAccountApi,
   type OiOiAccountSummary,
@@ -43,10 +45,15 @@ import {
   type OiOiBalanceSummary,
   type OiOiBootstrapView,
   type OiOiCodexPlan,
+  type OiOiDesktopZhEntitlement,
   type OiOiPortalTicketCategory,
   type OiOiSessionView,
   type OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
+import {
+  OiOiDesktopZhUnlockDialog,
+  formatCompactYuan,
+} from "@/components/oioi/OiOiDesktopZhUnlockDialog";
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
@@ -170,6 +177,7 @@ export function OiOiAccountPanel({
   const [launchingApp, setLaunchingApp] = useState(false);
   const [zhLaunchEnabled, setZhLaunchEnabled] = useState(false);
   const [savingZhLaunch, setSavingZhLaunch] = useState(false);
+  const [desktopZhUnlockOpen, setDesktopZhUnlockOpen] = useState(false);
   const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
     null,
   );
@@ -206,6 +214,14 @@ export function OiOiAccountPanel({
     managedCurrentModel?.trim() || bootstrap?.currentModel || "";
   const configuredCatalogCount =
     managedCatalogEntries?.length ?? managedCatalogModels?.length ?? 0;
+  const desktopZhEntitlement = bootstrap?.desktopZhEntitlement ?? null;
+  const isDesktopZhLocked = Boolean(
+    desktopZhEntitlement?.paywallEnabled && !desktopZhEntitlement.unlocked,
+  );
+  const compactZhUnlockPrice = formatCompactYuan(
+    desktopZhEntitlement?.price,
+    desktopZhEntitlement?.priceFen,
+  );
 
   const loadBootstrap = useCallback(
     async (silent = false) => {
@@ -227,6 +243,12 @@ export function OiOiAccountPanel({
           plansLoadedRef.current = true;
         }
         setBootstrap(data);
+        if (
+          data.desktopZhEntitlement?.paywallEnabled &&
+          !data.desktopZhEntitlement.unlocked
+        ) {
+          setZhLaunchEnabled(false);
+        }
         setSession({
           authenticated: true,
           origin: data.origin,
@@ -377,9 +399,17 @@ export function OiOiAccountPanel({
                 groups: next.groups,
                 unreadPortalCount:
                   next.unreadPortalCount ?? prev.unreadPortalCount,
+                desktopZhEntitlement:
+                  next.desktopZhEntitlement ?? prev.desktopZhEntitlement,
               }
             : prev,
         );
+        if (
+          next.desktopZhEntitlement?.paywallEnabled &&
+          !next.desktopZhEntitlement.unlocked
+        ) {
+          setZhLaunchEnabled(false);
+        }
         if (typeof next.unreadPortalCount === "number") {
           onUnreadPortalCountChange?.(next.unreadPortalCount);
         }
@@ -518,9 +548,17 @@ export function OiOiAccountPanel({
                   groups: next.groups,
                   unreadPortalCount:
                     next.unreadPortalCount ?? prev.unreadPortalCount,
+                  desktopZhEntitlement:
+                    next.desktopZhEntitlement ?? prev.desktopZhEntitlement,
                 }
               : prev,
           );
+          if (
+            next.desktopZhEntitlement?.paywallEnabled &&
+            !next.desktopZhEntitlement.unlocked
+          ) {
+            setZhLaunchEnabled(false);
+          }
           if (typeof next.unreadPortalCount === "number") {
             onUnreadPortalCountChange?.(next.unreadPortalCount);
           }
@@ -567,8 +605,39 @@ export function OiOiAccountPanel({
     }
   };
 
+  const handleDesktopZhUnlocked = useCallback(
+    async (nextEntitlement?: OiOiDesktopZhEntitlement | null) => {
+      if (nextEntitlement) {
+        setBootstrap((prev) =>
+          prev ? { ...prev, desktopZhEntitlement: nextEntitlement } : prev,
+        );
+      } else {
+        void refreshStatus(true);
+      }
+      try {
+        const saved = await oioiAccountApi.setDesktopZhLaunch(true);
+        const enabled = Boolean(saved);
+        setZhLaunchEnabled(enabled);
+        toast.success(
+          t(
+            enabled
+              ? "oioiAccount.zhUnlockSuccessAndEnabledToast"
+              : "oioiAccount.zhUnlockSuccessToast",
+          ),
+        );
+      } catch {
+        toast.success(t("oioiAccount.zhUnlockSuccessToast"));
+      }
+    },
+    [refreshStatus, t],
+  );
+
   const handleToggleZhLaunch = async (checked: boolean) => {
     if (savingZhLaunch) return;
+    if (checked && isDesktopZhLocked) {
+      setDesktopZhUnlockOpen(true);
+      return;
+    }
     const prev = zhLaunchEnabled;
     setZhLaunchEnabled(checked);
     setSavingZhLaunch(true);
@@ -585,7 +654,16 @@ export function OiOiAccountPanel({
       );
     } catch (err) {
       setZhLaunchEnabled(prev);
-      toast.error(errorMessage(err, t("oioiAccount.zhLaunchSaveFailed")));
+      const msg = errorMessage(err, t("oioiAccount.zhLaunchSaveFailed"));
+      if (msg.includes(DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX)) {
+        setDesktopZhUnlockOpen(true);
+        toast.info(
+          msg.replace(DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX, "").trim() ||
+            t("oioiAccount.zhUnlockRequiredToast"),
+        );
+      } else {
+        toast.error(msg);
+      }
     } finally {
       setSavingZhLaunch(false);
     }
@@ -1450,15 +1528,32 @@ export function OiOiAccountPanel({
                     </button>
                   </HoverTip>
                 </div>
-                <Switch
-                  size="sm"
-                  checked={zhLaunchEnabled}
-                  disabled={savingZhLaunch || launchingApp}
-                  onCheckedChange={(checked) =>
-                    void handleToggleZhLaunch(checked)
-                  }
-                  aria-label={t("oioiAccount.zhLaunchLabel")}
-                />
+                {isDesktopZhLocked ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setDesktopZhUnlockOpen(true)}
+                    disabled={launchingApp}
+                    className="h-7 shrink-0 gap-1 rounded-full bg-zinc-900 px-2.5 text-[11.5px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  >
+                    <Lock className="h-3 w-3" strokeWidth={2.2} />
+                    <span>
+                      {t("oioiAccount.zhLaunchUnlockButton", {
+                        price: compactZhUnlockPrice,
+                      })}
+                    </span>
+                  </Button>
+                ) : (
+                  <Switch
+                    size="sm"
+                    checked={zhLaunchEnabled}
+                    disabled={savingZhLaunch || launchingApp}
+                    onCheckedChange={(checked) =>
+                      void handleToggleZhLaunch(checked)
+                    }
+                    aria-label={t("oioiAccount.zhLaunchLabel")}
+                  />
+                )}
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -1540,6 +1635,13 @@ export function OiOiAccountPanel({
           );
           onProvidersMutated?.();
         }}
+      />
+
+      <OiOiDesktopZhUnlockDialog
+        open={desktopZhUnlockOpen}
+        onOpenChange={setDesktopZhUnlockOpen}
+        entitlement={desktopZhEntitlement}
+        onUnlocked={handleDesktopZhUnlocked}
       />
 
       <ConfirmDialog

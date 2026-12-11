@@ -7,6 +7,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -30,7 +31,11 @@ pub const OIOI_MANAGED_PROVIDER_ID: &str = "oioi-managed";
 pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi Codex";
 pub const EMAIL_VERIFICATION_REQUIRED_PREFIX: &str = "EMAIL_VERIFICATION_REQUIRED:";
 pub const DESKTOP_APP_NOT_INSTALLED_PREFIX: &str = "DESKTOP_APP_NOT_INSTALLED:";
+pub const DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX: &str = "DESKTOP_ZH_UNLOCK_REQUIRED:";
 pub const DESKTOP_INSTALLER_PROGRESS_EVENT: &str = "oioi-desktop-installer-progress";
+const DESKTOP_ZH_FEATURE_CODE: &str = "desktop_zh_launch";
+const DEFAULT_DESKTOP_ZH_PRICE_FEN: i64 = 500;
+const DESKTOP_ZH_ENTITLEMENT_SIG_DOMAIN: &str = "oioi-codex:desktop_zh_entitlement:v1";
 const DEFAULT_R2_PUBLIC_BASE: &str = "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev";
 const CHATGPT_OFFICIAL_DOWNLOAD_URL: &str = "https://chatgpt.com/download";
 const MIN_DESKTOP_INSTALLER_BYTES: u64 = 10 * 1024 * 1024;
@@ -65,6 +70,57 @@ pub struct OiOiUserSummary {
     pub email_verified: bool,
 }
 
+fn default_desktop_zh_feature_code() -> String {
+    DESKTOP_ZH_FEATURE_CODE.to_string()
+}
+
+fn default_desktop_zh_price_fen() -> i64 {
+    DEFAULT_DESKTOP_ZH_PRICE_FEN
+}
+
+fn default_desktop_zh_price() -> String {
+    "5.00".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiDesktopZhEntitlement {
+    #[serde(default = "default_desktop_zh_feature_code")]
+    pub feature_code: String,
+    #[serde(default)]
+    pub paywall_enabled: bool,
+    #[serde(default)]
+    pub unlocked: bool,
+    #[serde(default)]
+    pub unlocked_at: Option<String>,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default = "default_desktop_zh_price_fen")]
+    pub price_fen: i64,
+    #[serde(default = "default_desktop_zh_price")]
+    pub price: String,
+    #[serde(default)]
+    pub payment_available: bool,
+    #[serde(default)]
+    pub payment_unavailable_reason: String,
+}
+
+impl OiOiDesktopZhEntitlement {
+    pub fn default_locked() -> Self {
+        Self {
+            feature_code: DESKTOP_ZH_FEATURE_CODE.to_string(),
+            paywall_enabled: true,
+            unlocked: false,
+            unlocked_at: None,
+            source: String::new(),
+            price_fen: DEFAULT_DESKTOP_ZH_PRICE_FEN,
+            price: default_desktop_zh_price(),
+            payment_available: false,
+            payment_unavailable_reason: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OiOiSession {
@@ -73,6 +129,10 @@ pub struct OiOiSession {
     pub refresh_token: String,
     pub expires_at: i64,
     pub user: OiOiUserSummary,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_zh_entitlement: Option<OiOiDesktopZhEntitlement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_zh_entitlement_sig: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -241,6 +301,8 @@ struct OiOiBootstrapResponse {
     groups: Vec<OiOiGroupOption>,
     #[serde(default)]
     unread_portal_count: i64,
+    #[serde(default)]
+    desktop_zh_entitlement: Option<OiOiDesktopZhEntitlement>,
     provider: OiOiBootstrapProviderPayload,
 }
 
@@ -254,6 +316,8 @@ struct OiOiStatusResponse {
     groups: Vec<OiOiGroupOption>,
     #[serde(default)]
     unread_portal_count: i64,
+    #[serde(default)]
+    desktop_zh_entitlement: Option<OiOiDesktopZhEntitlement>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -433,6 +497,8 @@ pub struct OiOiCodexOrderView {
     pub balance: Option<OiOiBalanceSummary>,
     #[serde(default)]
     pub subscription: Option<OiOiSubscriptionSummary>,
+    #[serde(default)]
+    pub desktop_zh_entitlement: Option<OiOiDesktopZhEntitlement>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -503,6 +569,8 @@ struct OiOiGetOrderResponse {
     balance: Option<OiOiBalanceSummary>,
     #[serde(default)]
     subscription: Option<OiOiSubscriptionSummary>,
+    #[serde(default)]
+    desktop_zh_entitlement: Option<OiOiDesktopZhEntitlement>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -648,6 +716,7 @@ pub struct OiOiBootstrapView {
     pub subscription: Option<OiOiSubscriptionSummary>,
     pub groups: Vec<OiOiGroupOption>,
     pub unread_portal_count: i64,
+    pub desktop_zh_entitlement: OiOiDesktopZhEntitlement,
     pub base_url: String,
     pub site_url: String,
     pub current_model: String,
@@ -666,6 +735,7 @@ pub struct OiOiStatusView {
     pub subscription: Option<OiOiSubscriptionSummary>,
     pub groups: Vec<OiOiGroupOption>,
     pub unread_portal_count: i64,
+    pub desktop_zh_entitlement: OiOiDesktopZhEntitlement,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1221,6 +1291,101 @@ fn delete_session_from_disk() {
     if path.exists() {
         let _ = std::fs::remove_file(path);
     }
+    let _ = crate::settings::set_codex_desktop_zh_launch(false);
+}
+
+fn compute_desktop_zh_entitlement_sig(
+    origin: &str,
+    user_id: u64,
+    refresh_token: &str,
+    entitlement: &OiOiDesktopZhEntitlement,
+) -> String {
+    let normalized_origin = normalize_oioi_origin(Some(origin))
+        .unwrap_or_else(|_| origin.trim().trim_end_matches('/').to_string());
+    let rt_digest = Sha256::digest(refresh_token.as_bytes());
+    let rt_hash = URL_SAFE_NO_PAD.encode(&rt_digest[..16]);
+
+    let mut hasher = Sha256::new();
+    hasher.update(DESKTOP_ZH_ENTITLEMENT_SIG_DOMAIN.as_bytes());
+    hasher.update(b"|");
+    hasher.update(normalized_origin.as_bytes());
+    hasher.update(b"|");
+    hasher.update(user_id.to_string().as_bytes());
+    hasher.update(b"|");
+    hasher.update(rt_hash.as_bytes());
+    hasher.update(b"|");
+    hasher.update(entitlement.feature_code.trim().as_bytes());
+    hasher.update(b"|");
+    hasher.update(if entitlement.paywall_enabled {
+        b"1"
+    } else {
+        b"0"
+    });
+    hasher.update(b"|");
+    hasher.update(if entitlement.unlocked { b"1" } else { b"0" });
+    URL_SAFE_NO_PAD.encode(hasher.finalize())
+}
+
+fn verify_desktop_zh_entitlement_sig(session: &OiOiSession) -> bool {
+    let Some(entitlement) = session.desktop_zh_entitlement.as_ref() else {
+        return false;
+    };
+    let Some(sig) = session.desktop_zh_entitlement_sig.as_deref() else {
+        return false;
+    };
+    let expected = compute_desktop_zh_entitlement_sig(
+        &session.origin,
+        session.user.id,
+        &session.refresh_token,
+        entitlement,
+    );
+    sig.as_bytes().ct_eq(expected.as_bytes()).into()
+}
+
+fn is_desktop_zh_launch_authorized_for_session(session: Option<&OiOiSession>) -> bool {
+    let Some(session) = session else {
+        return false;
+    };
+    if !verify_desktop_zh_entitlement_sig(session) {
+        return false;
+    }
+    let Some(entitlement) = session.desktop_zh_entitlement.as_ref() else {
+        return false;
+    };
+    !entitlement.paywall_enabled || entitlement.unlocked
+}
+
+fn is_desktop_zh_launch_authorized() -> bool {
+    let session = load_session_from_disk();
+    is_desktop_zh_launch_authorized_for_session(session.as_ref())
+}
+
+fn apply_desktop_zh_entitlement_to_session(
+    session: &mut OiOiSession,
+    mut entitlement: OiOiDesktopZhEntitlement,
+) {
+    if entitlement.feature_code.trim().is_empty() {
+        entitlement.feature_code = DESKTOP_ZH_FEATURE_CODE.to_string();
+    }
+    let sig = compute_desktop_zh_entitlement_sig(
+        &session.origin,
+        session.user.id,
+        &session.refresh_token,
+        &entitlement,
+    );
+    session.desktop_zh_entitlement = Some(entitlement);
+    session.desktop_zh_entitlement_sig = Some(sig);
+}
+
+async fn persist_desktop_zh_entitlement(entitlement: &OiOiDesktopZhEntitlement) {
+    if entitlement.paywall_enabled && !entitlement.unlocked {
+        let _ = crate::settings::set_codex_desktop_zh_launch(false);
+    }
+    let _guard = OIOI_SESSION_LOCK.lock().await;
+    if let Some(mut saved) = load_session_from_disk() {
+        apply_desktop_zh_entitlement_to_session(&mut saved, entitlement.clone());
+        let _ = save_session_to_disk(&saved);
+    }
 }
 
 fn build_http_client_with_timeouts(
@@ -1525,10 +1690,21 @@ async fn ensure_valid_session_locked(client: &reqwest::Client) -> Result<OiOiSes
     }
 
     let refreshed: OiOiTokenExchangeData = parse_oioi_response(resp).await?;
+    let preserved_entitlement = if verify_desktop_zh_entitlement_sig(&session) {
+        session.desktop_zh_entitlement.clone()
+    } else {
+        None
+    };
     session.access_token = refreshed.access_token;
     session.refresh_token = refreshed.refresh_token;
     session.expires_at = now_unix_secs() + refreshed.expires_in.max(60);
     session.user = refreshed.user;
+    if let Some(ent) = preserved_entitlement {
+        apply_desktop_zh_entitlement_to_session(&mut session, ent);
+    } else {
+        session.desktop_zh_entitlement = None;
+        session.desktop_zh_entitlement_sig = None;
+    }
     save_session_to_disk(&session)?;
     Ok(session)
 }
@@ -1668,6 +1844,8 @@ pub async fn login_and_bootstrap(
         refresh_token: exchanged.refresh_token,
         expires_at: now_unix_secs() + exchanged.expires_in.max(60),
         user: exchanged.user,
+        desktop_zh_entitlement: None,
+        desktop_zh_entitlement_sig: None,
     };
     {
         let _guard = OIOI_SESSION_LOCK.lock().await;
@@ -1696,10 +1874,17 @@ pub async fn bootstrap_and_sync(
     }
 
     let payload: OiOiBootstrapResponse = parse_oioi_response(resp).await?;
+    let desktop_zh_entitlement = payload
+        .desktop_zh_entitlement
+        .unwrap_or_else(OiOiDesktopZhEntitlement::default_locked);
+    if desktop_zh_entitlement.paywall_enabled && !desktop_zh_entitlement.unlocked {
+        let _ = crate::settings::set_codex_desktop_zh_launch(false);
+    }
     {
         let _guard = OIOI_SESSION_LOCK.lock().await;
         if let Some(mut saved) = load_session_from_disk() {
             saved.user = payload.user.clone();
+            apply_desktop_zh_entitlement_to_session(&mut saved, desktop_zh_entitlement.clone());
             let _ = save_session_to_disk(&saved);
         }
     }
@@ -1738,6 +1923,7 @@ pub async fn bootstrap_and_sync(
         subscription: payload.subscription,
         groups: payload.groups,
         unread_portal_count: payload.unread_portal_count,
+        desktop_zh_entitlement,
         base_url,
         site_url,
         current_model: chosen_model,
@@ -1763,6 +1949,10 @@ pub async fn fetch_status() -> Result<OiOiStatusView, String> {
         return Err("OiOi 登录已失效，请重新登录".to_string());
     }
     let payload: OiOiStatusResponse = parse_oioi_response(resp).await?;
+    let desktop_zh_entitlement = payload
+        .desktop_zh_entitlement
+        .unwrap_or_else(OiOiDesktopZhEntitlement::default_locked);
+    persist_desktop_zh_entitlement(&desktop_zh_entitlement).await;
     Ok(OiOiStatusView {
         origin: session.origin,
         account: payload.account,
@@ -1770,6 +1960,7 @@ pub async fn fetch_status() -> Result<OiOiStatusView, String> {
         subscription: payload.subscription,
         groups: payload.groups,
         unread_portal_count: payload.unread_portal_count,
+        desktop_zh_entitlement,
     })
 }
 
@@ -2299,6 +2490,27 @@ pub async fn open_payment_url(app: &AppHandle, url: String) -> Result<(), String
     crate::host_open::open_url(app, &safe_url).map_err(|e| format!("打开支付页面失败: {e}"))
 }
 
+pub async fn create_desktop_zh_order(app: &AppHandle) -> Result<OiOiCreateOrderView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/features/desktop-zh/order", session.origin);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({}))
+        .send()
+        .await
+        .map_err(|e| format!("创建免代理一键汉化解锁订单失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let order: OiOiCreateOrderView = parse_oioi_response(resp).await?;
+    let safe_url = validate_https_payment_url(&order.payment_url)?;
+    crate::host_open::open_url(app, &safe_url)
+        .map_err(|e| format!("打开系统浏览器收银台失败: {e}"))?;
+    Ok(order)
+}
+
 pub async fn get_order(order_no: String) -> Result<OiOiCodexOrderView, String> {
     let clean_no = validate_codex_order_no(&order_no)?;
     let (client, session) = get_authed_session().await?;
@@ -2314,8 +2526,12 @@ pub async fn get_order(order_no: String) -> Result<OiOiCodexOrderView, String> {
         return Err("OiOi 登录已失效，请重新登录".to_string());
     }
     let mut data: OiOiGetOrderResponse = parse_oioi_response(resp).await?;
+    if let Some(ref entitlement) = data.desktop_zh_entitlement {
+        persist_desktop_zh_entitlement(entitlement).await;
+    }
     data.order.balance = data.balance;
     data.order.subscription = data.subscription;
+    data.order.desktop_zh_entitlement = data.desktop_zh_entitlement;
     Ok(data.order)
 }
 
@@ -3027,18 +3243,27 @@ fn open_desktop_app_blocking() -> Result<String, String> {
 }
 
 pub fn get_desktop_zh_launch() -> bool {
-    crate::settings::codex_desktop_zh_launch()
+    crate::settings::codex_desktop_zh_launch() && is_desktop_zh_launch_authorized()
 }
 
 pub fn set_desktop_zh_launch(enabled: bool) -> Result<bool, String> {
+    if enabled && !is_desktop_zh_launch_authorized() {
+        return Err(format!(
+            "{DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX}免代理一键汉化为账号买断功能，请先完成解锁"
+        ));
+    }
     crate::settings::set_codex_desktop_zh_launch(enabled).map_err(|e| e.to_string())?;
-    Ok(crate::settings::codex_desktop_zh_launch())
+    Ok(get_desktop_zh_launch())
 }
 
 pub async fn open_desktop_app(
     force_restart: bool,
 ) -> Result<crate::codex_desktop_zh::OiOiDesktopLaunchResult, String> {
-    if !crate::settings::codex_desktop_zh_launch() {
+    let zh_authorized = is_desktop_zh_launch_authorized();
+    if crate::settings::codex_desktop_zh_launch() && !zh_authorized {
+        let _ = crate::settings::set_codex_desktop_zh_launch(false);
+    }
+    if !zh_authorized || !crate::settings::codex_desktop_zh_launch() {
         let app_name = tokio::task::spawn_blocking(open_desktop_app_blocking)
             .await
             .map_err(|e| format!("启动客户端任务失败: {e}"))??;
@@ -5366,5 +5591,95 @@ mod tests {
         assert!(is_proxy_placeholder_key("PROXY_MANAGED"));
         assert!(is_proxy_placeholder_key("sk-PROXY_MANAGED"));
         assert!(!is_proxy_placeholder_key("sk-realkey123456"));
+    }
+
+    fn make_test_session(refresh_token: &str) -> OiOiSession {
+        OiOiSession {
+            origin: "https://oioiart.com".to_string(),
+            access_token: "test-access".to_string(),
+            refresh_token: refresh_token.to_string(),
+            expires_at: 9_999_999_999,
+            user: OiOiUserSummary {
+                id: 42,
+                username: "tester".to_string(),
+                display_name: "Tester".to_string(),
+                avatar: None,
+                role: "member".to_string(),
+                email: "tester@example.test".to_string(),
+                email_verified: true,
+            },
+            desktop_zh_entitlement: None,
+            desktop_zh_entitlement_sig: None,
+        }
+    }
+
+    #[test]
+    fn desktop_zh_entitlement_signature_rejects_missing_and_tampered_state() {
+        assert!(!is_desktop_zh_launch_authorized_for_session(None));
+
+        let mut session = make_test_session("rt-secret-1");
+        assert!(!is_desktop_zh_launch_authorized_for_session(Some(&session)));
+
+        // Valid signature while locked under paywall remains unauthorized.
+        apply_desktop_zh_entitlement_to_session(
+            &mut session,
+            OiOiDesktopZhEntitlement::default_locked(),
+        );
+        assert!(verify_desktop_zh_entitlement_sig(&session));
+        assert!(!is_desktop_zh_launch_authorized_for_session(Some(&session)));
+
+        // Direct JSON edits without valid signature must fail.
+        if let Some(ent) = session.desktop_zh_entitlement.as_mut() {
+            ent.unlocked = true;
+        }
+        assert!(!verify_desktop_zh_entitlement_sig(&session));
+        assert!(!is_desktop_zh_launch_authorized_for_session(Some(&session)));
+
+        if let Some(ent) = session.desktop_zh_entitlement.as_mut() {
+            ent.unlocked = false;
+            ent.paywall_enabled = false;
+        }
+        assert!(!verify_desktop_zh_entitlement_sig(&session));
+        assert!(!is_desktop_zh_launch_authorized_for_session(Some(&session)));
+    }
+
+    #[test]
+    fn desktop_zh_entitlement_signature_allows_signed_unlock_and_handles_revoke_and_rotation() {
+        let mut session = make_test_session("rt-secret-initial");
+        let mut unlocked_ent = OiOiDesktopZhEntitlement::default_locked();
+        unlocked_ent.unlocked = true;
+        unlocked_ent.source = "purchase".to_string();
+
+        apply_desktop_zh_entitlement_to_session(&mut session, unlocked_ent.clone());
+        assert!(verify_desktop_zh_entitlement_sig(&session));
+        assert!(is_desktop_zh_launch_authorized_for_session(Some(&session)));
+
+        // Copy-pasting signed session fields to another user or refresh token fails verification.
+        let mut forged_user = session.clone();
+        forged_user.user.id = 99;
+        assert!(!verify_desktop_zh_entitlement_sig(&forged_user));
+        assert!(!is_desktop_zh_launch_authorized_for_session(Some(
+            &forged_user
+        )));
+
+        let mut rotated = session.clone();
+        rotated.refresh_token = "rt-secret-rotated".to_string();
+        assert!(!verify_desktop_zh_entitlement_sig(&rotated));
+        apply_desktop_zh_entitlement_to_session(&mut rotated, unlocked_ent);
+        assert!(is_desktop_zh_launch_authorized_for_session(Some(&rotated)));
+
+        // Free mode (paywall disabled) with valid signature authorizes launch.
+        let mut free_mode = OiOiDesktopZhEntitlement::default_locked();
+        free_mode.paywall_enabled = false;
+        apply_desktop_zh_entitlement_to_session(&mut session, free_mode);
+        assert!(is_desktop_zh_launch_authorized_for_session(Some(&session)));
+
+        // Admin revocation revokes launch authorization immediately.
+        apply_desktop_zh_entitlement_to_session(
+            &mut session,
+            OiOiDesktopZhEntitlement::default_locked(),
+        );
+        assert!(verify_desktop_zh_entitlement_sig(&session));
+        assert!(!is_desktop_zh_launch_authorized_for_session(Some(&session)));
     }
 }

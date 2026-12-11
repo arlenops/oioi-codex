@@ -227,7 +227,9 @@ export function OiOiTopUpDialog({
         if (!notifiedOrdersRef.current.has(updated.orderNo)) {
           notifiedOrdersRef.current.add(updated.orderNo);
           toast.success(
-            t("oioiAccount.subActivatedToast", { plan: updated.planName }),
+            updated.planType === "feature_unlock"
+              ? t("oioiAccount.zhUnlockSuccessToast")
+              : t("oioiAccount.subActivatedToast", { plan: updated.planName }),
           );
           onSubscriptionUpdated(updated.subscription, updated.balance);
         }
@@ -373,6 +375,9 @@ export function OiOiTopUpDialog({
     unlimitedQuota?: boolean;
     quotaUsd?: number;
   }) => {
+    if (item.planType === "feature_unlock") {
+      return t("oioiAccount.featureUnlockSpecLabel");
+    }
     const quotaText = item.unlimitedQuota
       ? t("oioiAccount.unlimitedQuota")
       : formatShortQuotaUsd(item.quotaUsd);

@@ -1,0 +1,20 @@
+{
+  "version": "0.4.21",
+  "items": [
+    {
+      "type": "new",
+      "zh": "「免代理一键汉化」支持账号永久买断解锁，一次付费长期有效",
+      "en": "Added permanent per-account paid unlock for Proxy-free One-Click Chinese"
+    },
+    {
+      "type": "improve",
+      "zh": "支持桌面端内置解锁弹窗、浏览器收银台下单与支付后自动激活开关",
+      "en": "Added in-app unlock checkout dialog with automatic polling and activation"
+    },
+    {
+      "type": "improve",
+      "zh": "本地会话权益增加签名防篡改校验，同步支持后台实时控价与撤权",
+      "en": "Added signed session entitlement verification and live admin revoke sync"
+    }
+  ]
+}

@@ -58,8 +58,9 @@ flowchart LR
 
 ### Rust 后端 (`src-tauri/`)
 - [src-tauri/src/oioi_account.rs](src-tauri/src/oioi_account.rs)：核心业务实现：
-  - 常量：`DEFAULT_OIOI_ORIGIN = "https://oioiart.com"`、`OIOI_CLIENT_ID = "oioi-codex"`、`OIOI_MANAGED_PROVIDER_ID = "oioi-managed"`、本地会话文件 `oioi_session.json`。
+  - 常量：`DEFAULT_OIOI_ORIGIN = "https://oioiart.com"`、`OIOI_CLIENT_ID = "oioi-codex"`、`OIOI_MANAGED_PROVIDER_ID = "oioi-managed"`、`DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX = "DESKTOP_ZH_UNLOCK_REQUIRED:"`、本地会话文件 `oioi_session.json`。
   - OAuth2 PKCE + RFC 8252 本地回环服务、令牌自动刷新（`OIOI_SESSION_LOCK` 防并发双刷重放失效）、HTTP 客户端与错误提取。
+  - 「免代理一键汉化」永久买断权益守卫：在 `oioi_session.json` 持久化 `desktop_zh_entitlement` 及其与 `origin`、`user.id`、`refresh_token` 摘要、`paywall_enabled`、`unlocked` 绑定的 SHA-256 签名（token 轮换时重签，撤权/登出/401 自动复位本地开关），严格拦截 `get_desktop_zh_launch`、`set_desktop_zh_launch` 与 `open_desktop_app`，并提供 `create_desktop_zh_order` 下单接口。
   - 将受控配置（`base_url`、`model`、`sk-...` API Key）通过既有 `ProviderService` + `SyncProviderParams` 写入 `oioi-codex.db` 并同步 `~/.codex/config.toml` 与 `~/.codex/auth.json`，默认兜底模型 `gpt-6-sol`。
   - 额度包查询、下单、系统浏览器打开 `paymentUrl`（强校验 `https://`）、订单查重与历史订单读取。
   - 新手环境体检（macOS/Windows 探测 ChatGPT / Codex 桌面端安装、版本与内置 Codex 组件，以及 `~/.codex/config.toml` & `auth.json` 状态；Node.js ≥ 18 与 `codex` CLI 作为可选项展示）、一键启动桌面客户端，以及真实连通性测速（探活 OiOi `/api/health` 及 New API `/v1/models`）。
@@ -101,6 +102,7 @@ flowchart LR
 | `oioi_account_logout` | `logout()` | `POST /api/codex/auth/logout` | 吊销服务端 `codex_desktop_sessions` 并删除本地 `oioi_session.json` |
 | `oioi_account_list_plans` | `listPlans()` | `GET /api/codex/plans` | 获取已上架且上游启用的订阅套餐列表及当前环境 Dulupay 可用状态 |
 | `oioi_account_create_order` | `createOrder(planId)` | `POST /api/codex/orders` | 预检限购与上游启用状态后创建 `CX...` 订单并返回签名 `paymentUrl` |
+| `oioi_account_create_desktop_zh_order` | `createDesktopZhOrder()` | `POST /api/codex/features/desktop-zh/order` | 创建或复用「免代理一键汉化」永久买断订单并拉起系统浏览器付款 |
 | `oioi_account_open_payment_url` | `openPaymentUrl(url)` | 本地调用系统浏览器 | 校验 `https://` 后拉起系统浏览器付款 |
 | `oioi_account_get_order` | `getOrder(orderNo)` | `GET /api/codex/orders/:orderNo` | 轮询订单支付状态、订阅绑定结果、最新 `subscription` 与余额 |
 | `oioi_account_list_orders` | `listOrders()` | `GET /api/codex/orders` | 查询近期 Codex 订阅订单记录（兼容历史按量包订单） |

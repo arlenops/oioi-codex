@@ -85,6 +85,13 @@ pub async fn oioi_account_create_order(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_create_desktop_zh_order(
+    app: AppHandle,
+) -> Result<OiOiCreateOrderView, String> {
+    oioi_account::create_desktop_zh_order(&app).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_open_payment_url(app: AppHandle, url: String) -> Result<bool, String> {
     oioi_account::open_payment_url(&app, url).await?;
     Ok(true)
