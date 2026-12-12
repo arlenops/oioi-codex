@@ -48,7 +48,7 @@ const CHATGPT_IMAGE_FILES: &[BuiltinSkillFile] = &[
 const BUILTIN_SKILLS: &[BuiltinSkillSpec] = &[BuiltinSkillSpec {
     id: "builtin:chatgpt-image",
     directory: "chatgpt-image",
-    version: "1.1.0",
+    version: "1.2.0",
     model: "chatgpt-image",
     auto_install: true,
     files: CHATGPT_IMAGE_FILES,

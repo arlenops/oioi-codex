@@ -63,7 +63,16 @@ pub async fn install_builtin_skill(
 ) -> Result<InstalledSkill, String> {
     let app_type = parse_app_type(&current_app)?;
     run_db_task(&app_state, move |state| {
-        SkillService::install_builtin(&state.db, &id, &app_type).map_err(|e| e.to_string())
+        let installed =
+            SkillService::install_builtin(&state.db, &id, &app_type).map_err(|e| e.to_string())?;
+        if id == "builtin:chatgpt-image" && matches!(app_type, AppType::Codex) {
+            if let Err(err) =
+                crate::services::mcp::McpService::ensure_builtin_image_mcp_for_skill_install(state)
+            {
+                log::warn!("安装 chatgpt-image Skill 时同步内置绘图 MCP 失败: {err}");
+            }
+        }
+        Ok::<_, String>(installed)
     })
     .await
 }
@@ -161,6 +170,13 @@ pub async fn toggle_skill_app(
     let app_type = parse_app_type(&app)?;
     run_db_task(&app_state, move |state| {
         SkillService::toggle_app(&state.db, &id, &app_type, enabled).map_err(|e| e.to_string())?;
+        if enabled && id == "builtin:chatgpt-image" && matches!(app_type, AppType::Codex) {
+            if let Err(err) =
+                crate::services::mcp::McpService::ensure_builtin_image_mcp_for_skill_install(state)
+            {
+                log::warn!("启用 chatgpt-image Skill 时同步内置绘图 MCP 失败: {err}");
+            }
+        }
         Ok::<_, String>(true)
     })
     .await

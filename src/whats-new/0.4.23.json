@@ -1,0 +1,20 @@
+{
+  "version": "0.4.23",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增内置绘图 MCP（oioi_image），直连生图无需触发沙盒联网弹窗",
+      "en": "Added built-in oioi_image MCP server for popup-free image generation and editing in Codex"
+    },
+    {
+      "type": "improve",
+      "zh": "启动与开启绘图能力时自动注册并同步 oioi_image 及工具免确认配置",
+      "en": "Auto-register oioi_image MCP with nested tool approval config on startup and Skill enable"
+    },
+    {
+      "type": "improve",
+      "zh": "内置绘图技能升至 v1.2.0，强化中英文触发词并优先走 MCP 生图",
+      "en": "Upgraded chatgpt-image Skill to v1.2.0 with stronger triggers and MCP-first routing"
+    }
+  ]
+}

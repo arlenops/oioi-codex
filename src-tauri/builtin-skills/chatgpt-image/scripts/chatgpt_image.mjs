@@ -1023,12 +1023,25 @@ async function main() {
   } catch (err) {
     const errCode = err?.cause?.code || err?.code || "";
     const msg = sanitizeSecretText(err?.message || String(err), apiKey);
+    const sandboxBlockedCodes = new Set([
+      "EPERM",
+      "EACCES",
+      "ENOTFOUND",
+      "EAI_AGAIN",
+      "ENETUNREACH",
+      "EHOSTUNREACH",
+    ]);
     if (
       loopback &&
       (errCode === "ECONNREFUSED" || msg.includes("ECONNREFUSED"))
     ) {
       throw new Error(
-        `本地代理连接被拒绝（${endpoint}）：请确保 OiOi-Codex 主程序正在运行且“接入更多模型”本地代理已开启。`,
+        `本地代理连接被拒绝（${endpoint}）：请确保 OiOi-Codex 主程序正在运行且“接入更多模型”本地代理已开启，或优先改用内置 oioi_image MCP 工具生图。`,
+      );
+    }
+    if (sandboxBlockedCodes.has(errCode) || msg.includes("fetch failed")) {
+      throw new Error(
+        `命令沙盒网络受限，无法直连生图接口（${endpoint}，${errCode || "fetch failed"}: ${msg}）。请优先直接调用内置 oioi_image MCP 工具（generate_image / edit_image），无需触发联网权限弹窗。`,
       );
     }
     throw new Error(`请求生图接口失败: ${msg}`);

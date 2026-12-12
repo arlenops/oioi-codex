@@ -174,20 +174,44 @@ pub fn import_from_codex(config: &mut MultiAppConfig) -> Result<usize, AppError>
                             None
                         }
                     }
-                    toml::Value::Table(tbl) => {
-                        // 浅层表转为 JSON 对象（仅支持字符串值）
-                        let mut json_obj = serde_json::Map::new();
-                        for (k, v) in tbl.iter() {
-                            if let Some(s) = v.as_str() {
-                                json_obj.insert(k.clone(), json!(s));
+                    toml::Value::Table(_) => {
+                        fn toml_value_to_json(val: &toml::Value) -> Option<serde_json::Value> {
+                            match val {
+                                toml::Value::String(s) => Some(json!(s)),
+                                toml::Value::Integer(i) => Some(json!(i)),
+                                toml::Value::Float(f) => Some(json!(f)),
+                                toml::Value::Boolean(b) => Some(json!(b)),
+                                toml::Value::Array(arr) => {
+                                    let items: Vec<serde_json::Value> =
+                                        arr.iter().filter_map(toml_value_to_json).collect();
+                                    if items.is_empty() && !arr.is_empty() {
+                                        None
+                                    } else {
+                                        Some(serde_json::Value::Array(items))
+                                    }
+                                }
+                                toml::Value::Table(tbl) => {
+                                    let mut json_obj = serde_json::Map::new();
+                                    for (k, v) in tbl.iter() {
+                                        if let Some(converted) = toml_value_to_json(v) {
+                                            json_obj.insert(k.clone(), converted);
+                                        }
+                                    }
+                                    if !json_obj.is_empty() {
+                                        Some(serde_json::Value::Object(json_obj))
+                                    } else {
+                                        None
+                                    }
+                                }
+                                toml::Value::Datetime(_) => None,
                             }
                         }
-                        if !json_obj.is_empty() {
-                            Some(serde_json::Value::Object(json_obj))
-                        } else {
+
+                        let converted = toml_value_to_json(toml_val);
+                        if converted.is_none() {
                             log::debug!("跳过复杂对象字段 '{key}' (TOML → JSON)");
-                            None
                         }
+                        converted
                     }
                     toml::Value::Datetime(_) => {
                         log::debug!("跳过日期时间字段 '{key}' (TOML → JSON)");
@@ -498,7 +522,8 @@ fn json_value_to_toml_item(value: &Value, field_name: &str) -> Option<toml_edit:
         }
 
         Value::Object(obj) => {
-            // 只支持浅层对象（所有值都是字符串）→ TOML Inline Table
+            // 浅层纯字符串对象保持 InlineTable（兼容现有环境变量/请求头格式），
+            // 嵌套对象（如 tools.<tool>.approval_mode）递归转为标准 TOML 子表
             let mut inline_table = InlineTable::new();
             let mut all_strings = true;
 
@@ -515,8 +540,78 @@ fn json_value_to_toml_item(value: &Value, field_name: &str) -> Option<toml_edit:
             if all_strings && !inline_table.is_empty() {
                 Some(Item::Value(toml_edit::Value::InlineTable(inline_table)))
             } else {
-                log::warn!("跳过字段 '{field_name}': 对象值包含非字符串类型，建议使用子表语法");
-                None
+                fn nested_json_to_toml_item(val: &Value, field_name: &str) -> Option<Item> {
+                    match val {
+                        Value::String(s) => Some(toml_edit::value(s.as_str())),
+                        Value::Bool(b) => Some(toml_edit::value(*b)),
+                        Value::Number(n) => {
+                            if let Some(i) = n.as_i64() {
+                                Some(toml_edit::value(i))
+                            } else if let Some(u) = n.as_u64() {
+                                if let Ok(i) = i64::try_from(u) {
+                                    Some(toml_edit::value(i))
+                                } else {
+                                    log::warn!("跳过字段 '{field_name}': 无符号整数超出 i64 范围");
+                                    None
+                                }
+                            } else {
+                                n.as_f64().map(toml_edit::value)
+                            }
+                        }
+                        Value::Array(arr) => {
+                            let mut toml_arr = toml_edit::Array::new();
+                            for item in arr {
+                                match item {
+                                    Value::String(s) => toml_arr.push(s.as_str()),
+                                    Value::Bool(b) => toml_arr.push(*b),
+                                    Value::Number(n) => {
+                                        if let Some(i) = n.as_i64() {
+                                            toml_arr.push(i);
+                                        } else if let Some(f) = n.as_f64() {
+                                            toml_arr.push(f);
+                                        }
+                                    }
+                                    _ => {
+                                        log::debug!(
+                                            "跳过数组字段 '{field_name}' 中的非基础类型元素"
+                                        );
+                                    }
+                                }
+                            }
+                            Some(Item::Value(toml_edit::Value::Array(toml_arr)))
+                        }
+                        Value::Object(sub_obj) => {
+                            if sub_obj.is_empty() {
+                                return None;
+                            }
+                            let mut sub_tbl = toml_edit::Table::new();
+                            let mut all_subtables = true;
+                            for (k, v) in sub_obj {
+                                if let Some(item) = nested_json_to_toml_item(v, k) {
+                                    if !matches!(item, Item::Table(_)) {
+                                        all_subtables = false;
+                                    }
+                                    sub_tbl.insert(k, item);
+                                }
+                            }
+                            if sub_tbl.is_empty() {
+                                None
+                            } else {
+                                if all_subtables {
+                                    sub_tbl.set_implicit(true);
+                                }
+                                Some(Item::Table(sub_tbl))
+                            }
+                        }
+                        Value::Null => None,
+                    }
+                }
+
+                let converted = nested_json_to_toml_item(&Value::Object(obj.clone()), field_name);
+                if converted.is_none() {
+                    log::warn!("跳过字段 '{field_name}': 空对象或暂不支持的值类型");
+                }
+                converted
             }
         }
 
@@ -611,6 +706,10 @@ pub(super) fn json_server_to_toml_table(spec: &Value) -> Result<toml_edit::Table
         "debug",
         "log_level",
         "disabled",
+        "enabled",
+        "tool_timeout_sec",
+        "default_tools_approval_mode",
+        "tools",
         // stdio 特有
         "shell",
         "encoding",
@@ -1018,5 +1117,74 @@ mod tests {
             toml::from_str("command = \"npx\"\nargs = [\"-y\", \"server\"]\n")
                 .expect("fixture parses");
         assert_eq!(codex_entry_transport_type(&stdio), "stdio");
+    }
+
+    #[test]
+    fn codex_nested_tools_table_serializes_and_parses() {
+        let spec = json!({
+            "type": "stdio",
+            "command": "/Applications/OiOi-Codex.app/Contents/MacOS/OiOi-Codex",
+            "args": ["--mcp-chatgpt-image"],
+            "startup_timeout_sec": 30,
+            "tool_timeout_sec": 240,
+            "default_tools_approval_mode": "approve",
+            "enabled": true,
+            "tools": {
+                "generate_image": { "approval_mode": "approve" },
+                "edit_image": { "approval_mode": "approve" }
+            },
+            "custom_headers": {
+                "X-Test": "value"
+            }
+        });
+
+        let server_table = json_server_to_toml_table(&spec).expect("oioi_image spec converts");
+        assert_eq!(
+            server_table
+                .get("tool_timeout_sec")
+                .and_then(|item| item.as_integer()),
+            Some(240)
+        );
+        assert_eq!(
+            server_table
+                .get("default_tools_approval_mode")
+                .and_then(|item| item.as_str()),
+            Some("approve")
+        );
+        assert_eq!(
+            server_table.get("enabled").and_then(|item| item.as_bool()),
+            Some(true)
+        );
+        // 浅层纯字符串对象保持 InlineTable 行为不变
+        assert!(matches!(
+            server_table.get("custom_headers"),
+            Some(toml_edit::Item::Value(toml_edit::Value::InlineTable(_)))
+        ));
+
+        let mut mcp_servers = toml_edit::Table::new();
+        mcp_servers.set_implicit(true);
+        mcp_servers.insert("oioi_image", toml_edit::Item::Table(server_table));
+        let mut doc = toml_edit::DocumentMut::new();
+        doc.insert("mcp_servers", toml_edit::Item::Table(mcp_servers));
+
+        let rendered = doc.to_string();
+        assert!(
+            rendered.contains("[mcp_servers.oioi_image.tools.generate_image]"),
+            "rendered TOML missing nested tool table:\n{rendered}"
+        );
+        assert!(
+            rendered.contains("[mcp_servers.oioi_image.tools.edit_image]"),
+            "rendered TOML missing edit_image table:\n{rendered}"
+        );
+
+        let parsed: toml::Value = toml::from_str(&rendered).expect("rendered TOML parses");
+        let parsed_approval = parsed
+            .get("mcp_servers")
+            .and_then(|v| v.get("oioi_image"))
+            .and_then(|v| v.get("tools"))
+            .and_then(|v| v.get("generate_image"))
+            .and_then(|v| v.get("approval_mode"))
+            .and_then(|v| v.as_str());
+        assert_eq!(parsed_approval, Some("approve"));
     }
 }

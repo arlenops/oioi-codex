@@ -4999,7 +4999,7 @@
     },
     "builtin": {
       "sectionTitle": "OiOi 内置技能",
-      "sectionHint": "随客户端默认安装并启用到 Codex，可随时切换绘图模型或卸载",
+      "sectionHint": "随客户端默认安装并内置 oioi_image MCP 直连绘图（免沙盒联网弹窗），可随时切换绘图模型或卸载",
       "badge": "内置",
       "install": "一键安装",
       "installing": "安装中…",
@@ -5878,7 +5878,7 @@
     "zhLaunchDisabledToast": "已关闭免代理一键汉化",
     "zhLaunchSaveFailed": "保存免代理一键汉化设置失败",
     "imageSkillLabel": "开启绘图能力",
-    "imageSkillTooltip": "在 Codex 中快速开启或关闭内置 chatgpt-image 绘图技能（开启时会自动补装/同步技能文件，也可前往 Skills 页切换默认绘图模型）。",
+    "imageSkillTooltip": "在 Codex 中快速开启或关闭内置 chatgpt-image 绘图技能（开启时自动同步技能文件与内置 oioi_image MCP 服务以实现免弹窗直连绘图，也可前往 Skills 页切换默认绘图模型）。",
     "imageSkillEnabledToast": "已开启绘图能力（chatgpt-image 已同步至 Codex）",
     "imageSkillDisabledToast": "已关闭 Codex 绘图能力",
     "imageSkillSaveFailed": "切换绘图能力失败",

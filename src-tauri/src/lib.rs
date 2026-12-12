@@ -42,6 +42,7 @@ pub mod live;
 mod macos_tray_window;
 mod mcode_config;
 mod mcp;
+pub mod mcp_image_server;
 pub mod mode;
 mod model_capabilities;
 mod oioi_account;
@@ -1145,6 +1146,13 @@ pub fn run() {
                         Err(e) => log::warn!("✗ Failed to import {label} MCP: {e}"),
                     }
                 }
+            }
+
+            // 3.5 确保内置绘图 MCP (oioi_image) 在 Codex 中就绪（首次启动自动注册，后续按需更新路径）
+            match crate::services::mcp::McpService::ensure_builtin_image_mcp_on_startup(&app_state) {
+                Ok(true) => log::info!("✓ Builtin image MCP (oioi_image) registered/updated"),
+                Ok(false) => log::debug!("○ Builtin image MCP (oioi_image) already up to date"),
+                Err(e) => log::warn!("✗ Failed to ensure builtin image MCP (oioi_image): {e}"),
             }
 
             // 4. 导入提示词文件（表空时触发）

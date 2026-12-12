@@ -4999,7 +4999,7 @@
     },
     "builtin": {
       "sectionTitle": "OiOi Built-in Skills",
-      "sectionHint": "Pre-installed and enabled for Codex by default; switch image models or uninstall anytime",
+      "sectionHint": "Pre-installed for Codex with the built-in oioi_image MCP server (no sandbox network popups); switch image models or uninstall anytime",
       "badge": "Built-in",
       "install": "One-Click Install",
       "installing": "Installing…",
@@ -5878,7 +5878,7 @@
     "zhLaunchDisabledToast": "Disabled proxy-free one-click Chinese launch",
     "zhLaunchSaveFailed": "Failed to save proxy-free one-click Chinese launch setting",
     "imageSkillLabel": "Image Generation",
-    "imageSkillTooltip": "Quickly enable or disable the built-in chatgpt-image Skill in Codex (automatically installs/syncs Skill files when enabled; switch default image models on the Skills page).",
+    "imageSkillTooltip": "Quickly enable or disable the built-in chatgpt-image Skill in Codex (automatically syncs Skill files and the built-in oioi_image MCP server for popup-free image generation; switch default models on the Skills page).",
     "imageSkillEnabledToast": "Image generation enabled (chatgpt-image synced to Codex)",
     "imageSkillDisabledToast": "Disabled image generation in Codex",
     "imageSkillSaveFailed": "Failed to update image generation setting",

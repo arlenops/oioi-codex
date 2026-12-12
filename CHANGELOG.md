@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.23] - 2026-12-12
+
+### Added
+
+- Added the built-in native Rust stdio MCP server `oioi_image` (`oioi-codex --mcp-chatgpt-image`; [mcp_image_server.rs](src-tauri/src/mcp_image_server.rs), [main.rs](src-tauri/src/main.rs), [lib.rs](src-tauri/src/lib.rs)) exposing `generate_image` and `edit_image` tools that read `$CODEX_HOME` configuration and the selected image model directly on the host side, bypassing Codex command sandbox network isolation and eliminating repeated internet permission popups.
+- Added startup auto-registration and binary path self-healing ([services/mcp.rs](src-tauri/src/services/mcp.rs), [lib.rs](src-tauri/src/lib.rs)) plus linked synchronization when installing or enabling `builtin:chatgpt-image` ([commands/skill.rs](src-tauri/src/commands/skill.rs)), preserving user disable/delete preferences and leaving unmanaged custom `oioi_image` servers untouched.
+
+### Changed
+
+- Extended Codex `[mcp_servers.*]` TOML round-trip synchronization ([mcp/codex.rs](src-tauri/src/mcp/codex.rs)) to emit nested tables such as `tools.<tool>.approval_mode` cleanly alongside shallow string `InlineTable` entries and recognize `enabled`, `tool_timeout_sec`, `default_tools_approval_mode`, and `tools`.
+- Upgraded the bundled `chatgpt-image` Skill to `v1.2.0` ([SKILL.md](src-tauri/builtin-skills/chatgpt-image/SKILL.md), [chatgpt_image.mjs](src-tauri/builtin-skills/chatgpt-image/scripts/chatgpt_image.mjs), [builtin.rs](src-tauri/src/services/skill/builtin.rs)) with strengthened Chinese/English drawing triggers, MCP-first routing instructions forbidding built-in `imagegen`/ASCII/SVG fallback, sandbox network guidance on CLI fallback, and updated locale copy ([zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)).
+
 ## [0.4.22] - 2026-12-12
 
 ### Added
