@@ -23,7 +23,7 @@ Always prioritize calling the built-in **`oioi_image` MCP server** tools directl
 3. **Never yield to built-in `imagegen` or ASCII/SVG placeholders**:
    - Do **not** invoke Codex's built-in `.system/imagegen` skill or native `image_gen` tool; relay setups require OiOi-Codex's OpenAI Images routing.
    - If the request is `"画小猫"`, `"draw a cat"`, `"画一张海报"`, etc., produce a real bitmap image via `oioi_image`. Never substitute ASCII art (`/\_/\`) or a quick SVG sketch unless the user explicitly requested SVG/ASCII output.
-4. **Preserve OiOi-Codex default model choice**: Leave `model` omitted unless the user explicitly names an image model ID. When omitted, `oioi_image` uses the model selected in OiOi-Codex's Skills page (`$CODEX_HOME/oioi-builtin-skills.json`, defaulting to `chatgpt-image`).
+4. **Fixed image model (`chatgpt-image`)**: All image generation and editing requests are locked to `chatgpt-image` for stability; do not attempt to switch to other models.
 
 ## MCP Tools (`oioi_image`)
 
@@ -44,7 +44,6 @@ Common optional parameters:
 - `response_format` (string): `b64_json`, `url`.
 - `n` (integer): Number of image variants (`1`–`10`).
 - `overwrite` (boolean): Overwrite an existing `output_path` instead of auto-numbering (`-2`, `-3`).
-- `model` (string): Explicit override only when requested by the user.
 
 ### `edit_image`
 
@@ -78,4 +77,4 @@ node scripts/chatgpt_image.mjs edit \
   --out /abs/path/output.png
 ```
 
-Useful CLI options: `--out`, `--out-dir`, `--size`, `--model`, `--dry-run`. Environment variable `OIOI_IMAGE_MODEL` overrides `$CODEX_HOME/oioi-builtin-skills.json`, and `--model` overrides both. Remember to call `view_image` on the resulting file path afterward.
+Useful CLI options: `--out`, `--out-dir`, `--size`, `--dry-run`. Requests are locked to `chatgpt-image`. Remember to call `view_image` on the resulting file path afterward.

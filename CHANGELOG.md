@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.24] - 2026-12-12
+
+### Changed
+
+- Removed the built-in image model picker UI (`BuiltinModelPicker`, `useSetBuiltinSkillModel`, `skillsApi.setBuiltinModel`, and the `set_builtin_skill_model` Tauri command; [BuiltinSkillsSection.tsx](src/components/skills/BuiltinSkillsSection.tsx), [UnifiedSkillsPanel.tsx](src/components/skills/UnifiedSkillsPanel.tsx), [useSkills.ts](src/hooks/useSkills.ts), [skills.ts](src/lib/api/skills.ts), [commands/skill.rs](src-tauri/src/commands/skill.rs), [lib.rs](src-tauri/src/lib.rs)) and updated Skills/Home tooltip copy ([zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)) so image generation stays locked to `chatgpt-image`.
+- Locked [mcp_image_server.rs](src-tauri/src/mcp_image_server.rs) (removing `model` from tool schemas and ignoring env/file overrides) and upgraded the bundled `chatgpt-image` Skill to `v1.2.1` ([builtin.rs](src-tauri/src/services/skill/builtin.rs), [SKILL.md](src-tauri/builtin-skills/chatgpt-image/SKILL.md), [chatgpt_image.mjs](src-tauri/builtin-skills/chatgpt-image/scripts/chatgpt_image.mjs)), automatically clearing legacy `builtin_skill_model:*` settings and repairing `$CODEX_HOME/oioi-builtin-skills.json` back to `chatgpt-image` on startup.
+
 ## [0.4.23] - 2026-12-12
 
 ### Added

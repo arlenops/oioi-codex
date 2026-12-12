@@ -77,19 +77,6 @@ pub async fn install_builtin_skill(
     .await
 }
 
-/// 设置客户端内置 Skill 的默认调用模型，并同步写入 Codex 目录配置
-#[tauri::command]
-pub async fn set_builtin_skill_model(
-    id: String,
-    model: String,
-    app_state: State<'_, AppState>,
-) -> Result<BuiltinSkillInfo, String> {
-    run_db_task(&app_state, move |state| {
-        SkillService::set_builtin_model(&state.db, &id, &model).map_err(|e| e.to_string())
-    })
-    .await
-}
-
 /// 刷新本地 Skill 的过期元数据（手动编辑 SKILL.md 后同步名称/描述/哈希）。
 ///
 /// 全目录哈希可能读入较大的资源文件，放到阻塞线程池执行，避免占用同步命令

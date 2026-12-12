@@ -1817,7 +1817,6 @@ pub fn run() {
             commands::get_installed_skills,
             commands::get_builtin_skills,
             commands::install_builtin_skill,
-            commands::set_builtin_skill_model,
             commands::refresh_local_skill_metadata,
             commands::get_skill_backups,
             commands::delete_skill_backup,

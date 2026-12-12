@@ -20,8 +20,6 @@ pub const BUILTIN_IMAGE_MCP_ID: &str = "oioi_image";
 pub const BUILTIN_IMAGE_MCP_ARG: &str = "--mcp-chatgpt-image";
 
 const DEFAULT_MODEL: &str = "chatgpt-image";
-const BUILTIN_SKILL_KEY: &str = "chatgpt-image";
-const BUILTIN_SKILLS_CONFIG_FILENAME: &str = "oioi-builtin-skills.json";
 const REQUEST_TIMEOUT_SECS: u64 = 180;
 const DOWNLOAD_TIMEOUT_SECS: u64 = 120;
 const USER_AGENT: &str = concat!("oioi-codex-mcp-image/", env!("CARGO_PKG_VERSION"));
@@ -60,7 +58,6 @@ struct InputImage {
 struct ToolCallArgs {
     command: ImageCommand,
     prompt: String,
-    model: Option<String>,
     output_path: Option<String>,
     output_dir: Option<String>,
     images: Vec<String>,
@@ -313,10 +310,6 @@ fn server_instructions() -> &'static str {
 
 fn shared_optional_properties() -> Value {
     json!({
-        "model": {
-            "type": "string",
-            "description": "Optional image model ID (for example gpt-image-1.5 or dall-e-3). Leave omitted unless the user explicitly requested a specific model so OiOi-Codex's configured default model applies."
-        },
         "output_path": {
             "type": "string",
             "description": "Optional explicit output file path. Strongly prefer an absolute path inside the current workspace when creating project assets; omit to save into $CODEX_HOME/generated_images for chat previews."
@@ -474,7 +467,6 @@ fn parse_tool_call_args(tool_name: &str, raw_args: Value) -> Result<ToolCallArgs
         .ok_or_else(|| "缺少有效的 prompt 参数。".to_string())?
         .to_string();
 
-    let model = parse_optional_trimmed_string(&raw_args, "model")?;
     let output_path = parse_optional_trimmed_string(&raw_args, "output_path")?;
     let output_dir = parse_optional_trimmed_string(&raw_args, "output_dir")?;
     let mask = parse_optional_trimmed_string(&raw_args, "mask")?;
@@ -554,7 +546,6 @@ fn parse_tool_call_args(tool_name: &str, raw_args: Value) -> Result<ToolCallArgs
     Ok(ToolCallArgs {
         command,
         prompt,
-        model,
         output_path,
         output_dir,
         images,
@@ -583,11 +574,10 @@ fn read_toml_str(item: &Item) -> Option<&str> {
     item.as_str().map(str::trim).filter(|s| !s.is_empty())
 }
 
-fn resolve_connection(model_override: Option<&str>) -> Result<ResolvedConnection, String> {
+fn resolve_connection() -> Result<ResolvedConnection, String> {
     let codex_dir = resolve_codex_dir();
     let config_path = codex_dir.join("config.toml");
     let auth_path = codex_dir.join("auth.json");
-    let builtin_cfg_path = codex_dir.join(BUILTIN_SKILLS_CONFIG_FILENAME);
 
     let mut top_provider_id = String::new();
     let mut top_base_url = String::new();
@@ -651,32 +641,11 @@ fn resolve_connection(model_override: Option<&str>) -> Result<ResolvedConnection
         }
     }
 
-    let mut configured_model = String::new();
-    if builtin_cfg_path.is_file() {
-        if let Ok(raw_builtin) = std::fs::read_to_string(&builtin_cfg_path) {
-            if let Ok(builtin_json) = serde_json::from_str::<Value>(&raw_builtin) {
-                if let Some(m) = builtin_json
-                    .get(BUILTIN_SKILL_KEY)
-                    .and_then(|v| v.get("model"))
-                    .and_then(Value::as_str)
-                {
-                    configured_model = m.trim().to_string();
-                }
-            }
-        }
-    }
-
     let env_key_val = if active_env_key.is_empty() {
         None
     } else {
         env_non_empty(&active_env_key)
     };
-
-    let model = model_override
-        .and_then(non_empty_string)
-        .or_else(|| env_non_empty("OIOI_IMAGE_MODEL"))
-        .or_else(|| non_empty_string(&configured_model))
-        .unwrap_or_else(|| DEFAULT_MODEL.to_string());
 
     Ok(ResolvedConnection {
         endpoint: raw_base_url,
@@ -686,7 +655,7 @@ fn resolve_connection(model_override: Option<&str>) -> Result<ResolvedConnection
             .or_else(|| env_non_empty("OPENAI_API_KEY"))
             .unwrap_or_default(),
         loopback: false,
-        model,
+        model: DEFAULT_MODEL.to_string(),
         codex_dir,
     })
 }
@@ -1150,7 +1119,7 @@ async fn execute_tool_call(tool_name: &str, raw_args: Value) -> Result<String, S
         .map(|p| read_input_image(p, "遮罩"))
         .transpose()?;
 
-    let raw_conn = resolve_connection(args.model.as_deref())?;
+    let raw_conn = resolve_connection()?;
     let conn = finalize_connection(raw_conn, args.command)?;
     let optional_fields = collect_optional_fields(&args);
 
@@ -1464,34 +1433,27 @@ experimental_bearer_token = "PROXY_MANAGED"
         )
         .unwrap();
         std::fs::write(
-            codex_dir.join(BUILTIN_SKILLS_CONFIG_FILENAME),
+            codex_dir.join("oioi-builtin-skills.json"),
             r#"{"chatgpt-image":{"model":"gpt-image-1.5"}}"#,
         )
         .unwrap();
 
         let _env = crate::test_support::EnvVars::new()
             .remove("CODEX_HOME")
-            .remove("OIOI_IMAGE_MODEL")
+            .set("OIOI_IMAGE_MODEL", "dall-e-3")
             .remove("OIOI_IMAGE_BASE_URL")
             .remove("OPENAI_BASE_URL")
             .remove("OPENAI_API_KEY");
 
         let conn =
-            finalize_connection(resolve_connection(None).unwrap(), ImageCommand::Generate).unwrap();
+            finalize_connection(resolve_connection().unwrap(), ImageCommand::Generate).unwrap();
         assert_eq!(
             conn.endpoint,
             "http://127.0.0.1:15721/v1/images/generations"
         );
         assert_eq!(conn.api_key, "PROXY_MANAGED");
-        assert_eq!(conn.model, "gpt-image-1.5");
+        assert_eq!(conn.model, "chatgpt-image");
         assert!(conn.loopback);
-
-        let override_conn = finalize_connection(
-            resolve_connection(Some("dall-e-3")).unwrap(),
-            ImageCommand::Generate,
-        )
-        .unwrap();
-        assert_eq!(override_conn.model, "dall-e-3");
     }
 
     #[tokio::test]
@@ -1515,14 +1477,14 @@ experimental_bearer_token = "PROXY_MANAGED"
         )
         .unwrap();
         std::fs::write(
-            codex_dir.join(BUILTIN_SKILLS_CONFIG_FILENAME),
+            codex_dir.join("oioi-builtin-skills.json"),
             r#"{"chatgpt-image":{"model":"gpt-image-1"}}"#,
         )
         .unwrap();
 
         let _env = crate::test_support::EnvVars::new()
             .set("CODEX_HOME", &codex_dir)
-            .remove("OIOI_IMAGE_MODEL")
+            .set("OIOI_IMAGE_MODEL", "dall-e-3")
             .remove("OIOI_IMAGE_BASE_URL");
 
         let work_dir = tempfile::tempdir().unwrap();
@@ -1610,6 +1572,8 @@ experimental_bearer_token = "PROXY_MANAGED"
         assert_eq!(tools.len(), 2);
         assert_eq!(tools[0]["name"], "generate_image");
         assert_eq!(tools[1]["name"], "edit_image");
+        assert!(tools[0]["inputSchema"]["properties"].get("model").is_none());
+        assert!(tools[1]["inputSchema"]["properties"].get("model").is_none());
 
         let (_, m3) = read_jsonrpc_message(&mut out_reader)
             .await
@@ -1620,7 +1584,7 @@ experimental_bearer_token = "PROXY_MANAGED"
         assert!(m3["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("gpt-image-1"));
+            .contains("chatgpt-image"));
 
         let (s4, m4) = read_jsonrpc_message(&mut out_reader)
             .await
@@ -1636,7 +1600,7 @@ experimental_bearer_token = "PROXY_MANAGED"
         assert_eq!(calls[0].1, "Bearer sk-test-key-xyz");
         assert!(calls[0].2.contains("application/json"));
         let sent_json: Value = serde_json::from_slice(&calls[0].3).unwrap();
-        assert_eq!(sent_json["model"], "gpt-image-1");
+        assert_eq!(sent_json["model"], "chatgpt-image");
         assert_eq!(sent_json["size"], "1024x1024");
 
         assert_eq!(calls[1].0, "edit");

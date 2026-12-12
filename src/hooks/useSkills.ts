@@ -81,26 +81,6 @@ export function useInstallBuiltinSkill() {
   });
 }
 
-/** 更新客户端内置 Skill 使用的默认模型 */
-export function useSetBuiltinSkillModel() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, model }: { id: string; model: string }) =>
-      skillsApi.setBuiltinModel(id, model),
-    onSuccess: (updated) => {
-      queryClient.setQueryData<BuiltinSkillInfo[]>(
-        ["skills", "builtin"],
-        (oldData) =>
-          oldData
-            ? oldData.map((item) => (item.id === updated.id ? updated : item))
-            : [updated],
-      );
-    },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
-  });
-}
-
 /**
  * 后台刷新本地 Skill 的过期元数据（手动编辑 SSOT 的 SKILL.md 后同步描述与哈希）。
  *

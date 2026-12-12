@@ -366,12 +366,12 @@ describe("chatgpt-image skill script", () => {
     expect(errRes.stderr).not.toContain(secret);
   });
 
-  it("resolves model precedence: --model > OIOI_IMAGE_MODEL > oioi-builtin-skills.json > chatgpt-image", async () => {
+  it("locks model to chatgpt-image even when legacy config, env var, or --model are provided", async () => {
     const codexHome = makeTempDir("codex-home-model-");
     const outDir = makeTempDir("image-out-model-");
     writeCodexHome(codexHome, "http://127.0.0.1:4000", "sk-test-model-secret");
 
-    // 1. 无配置时回退默认 chatgpt-image
+    // 1. 默认锁定 chatgpt-image
     const fallbackRes = await runSkillScript(
       [
         "generate",
@@ -388,7 +388,7 @@ describe("chatgpt-image skill script", () => {
     expect(fallbackJson.model).toBe("chatgpt-image");
     expect(fallbackJson.fields.model).toBe("chatgpt-image");
 
-    // 2. 写入 $CODEX_HOME/oioi-builtin-skills.json 后立即生效
+    // 2. 即便存在旧版 $CODEX_HOME/oioi-builtin-skills.json，也强制锁定为 chatgpt-image
     fs.writeFileSync(
       path.join(codexHome, "oioi-builtin-skills.json"),
       JSON.stringify({ "chatgpt-image": { model: "gpt-image-1.5" } }),
@@ -406,19 +406,20 @@ describe("chatgpt-image skill script", () => {
     );
     expect(configuredRes.exitCode).toBe(0);
     const configuredJson = JSON.parse(configuredRes.stdout);
-    expect(configuredJson.model).toBe("gpt-image-1.5");
-    expect(configuredJson.fields.model).toBe("gpt-image-1.5");
+    expect(configuredJson.model).toBe("chatgpt-image");
+    expect(configuredJson.fields.model).toBe("chatgpt-image");
 
-    // 3. OIOI_IMAGE_MODEL 环境变量覆盖 oioi-builtin-skills.json
+    // 3. OIOI_IMAGE_MODEL 环境变量同样被忽略，保持 chatgpt-image
     const envRes = await runSkillScript(
       ["generate", "--prompt", "env model", "--out-dir", outDir, "--dry-run"],
       { CODEX_HOME: codexHome, OIOI_IMAGE_MODEL: "gpt-image-1" },
     );
     expect(envRes.exitCode).toBe(0);
     const envJson = JSON.parse(envRes.stdout);
-    expect(envJson.model).toBe("gpt-image-1");
+    expect(envJson.model).toBe("chatgpt-image");
+    expect(envJson.fields.model).toBe("chatgpt-image");
 
-    // 4. 显式 --model 优先级最高
+    // 4. 兼容保留 --model 参数不报错，但同样锁定使用 chatgpt-image
     const cliRes = await runSkillScript(
       [
         "generate",
@@ -434,7 +435,7 @@ describe("chatgpt-image skill script", () => {
     );
     expect(cliRes.exitCode).toBe(0);
     const cliJson = JSON.parse(cliRes.stdout);
-    expect(cliJson.model).toBe("dall-e-3");
-    expect(cliJson.fields.model).toBe("dall-e-3");
+    expect(cliJson.model).toBe("chatgpt-image");
+    expect(cliJson.fields.model).toBe("chatgpt-image");
   });
 });

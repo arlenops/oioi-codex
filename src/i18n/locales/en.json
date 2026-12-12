@@ -4999,7 +4999,7 @@
     },
     "builtin": {
       "sectionTitle": "OiOi Built-in Skills",
-      "sectionHint": "Pre-installed for Codex with the built-in oioi_image MCP server (no sandbox network popups); switch image models or uninstall anytime",
+      "sectionHint": "Pre-installed for Codex with the built-in oioi_image MCP server (locked to chatgpt-image, no sandbox network popups); disable or uninstall anytime",
       "badge": "Built-in",
       "install": "One-Click Install",
       "installing": "Installing…",
@@ -5011,17 +5011,7 @@
       "toastInstalled": "Installed {{name}} and enabled it in Codex",
       "toastUpdated": "Updated {{name}}",
       "toastEnabled": "Enabled {{name}} in Codex",
-      "toastFailed": "Failed to install built-in Skill",
-      "modelPickerAria": "Switch default image model for {{name}}, currently {{model}}",
-      "modelPickerTitle": "Default Image Model",
-      "modelPickerHint": "Takes effect immediately without restarting ChatGPT",
-      "modelRefreshAria": "Refresh relay model list",
-      "modelRelayBadge": "Available",
-      "modelCustomPlaceholder": "Enter custom model ID…",
-      "modelSave": "Save",
-      "modelReset": "Reset ({{model}})",
-      "toastModelSaved": "Default image model set to {{model}}",
-      "toastModelFailed": "Failed to update default image model"
+      "toastFailed": "Failed to install built-in Skill"
     },
     "bulk": {
       "selected": "{{count}} selected",
@@ -5878,7 +5868,7 @@
     "zhLaunchDisabledToast": "Disabled proxy-free one-click Chinese launch",
     "zhLaunchSaveFailed": "Failed to save proxy-free one-click Chinese launch setting",
     "imageSkillLabel": "Image Generation",
-    "imageSkillTooltip": "Quickly enable or disable the built-in chatgpt-image Skill in Codex (automatically syncs Skill files and the built-in oioi_image MCP server for popup-free image generation; switch default models on the Skills page).",
+    "imageSkillTooltip": "Quickly enable or disable the built-in chatgpt-image Skill in Codex (automatically syncs Skill files and the built-in oioi_image MCP server for popup-free image generation).",
     "imageSkillEnabledToast": "Image generation enabled (chatgpt-image synced to Codex)",
     "imageSkillDisabledToast": "Disabled image generation in Codex",
     "imageSkillSaveFailed": "Failed to update image generation setting",

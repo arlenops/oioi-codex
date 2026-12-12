@@ -1,0 +1,15 @@
+{
+  "version": "0.4.24",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "移除内置绘图模型选择下拉，统一锁定 chatgpt-image 避免误切报错",
+      "en": "Removed the built-in image model picker and locked image generation to chatgpt-image"
+    },
+    {
+      "type": "fix",
+      "zh": "启动时自动修复历史自定义绘图模型配置，并将内置技能升级至 v1.2.1",
+      "en": "Auto-heal legacy image model overrides on startup and upgraded chatgpt-image Skill to v1.2.1"
+    }
+  ]
+}
