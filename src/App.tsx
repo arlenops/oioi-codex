@@ -1674,6 +1674,14 @@ function App() {
     ]);
   }, [queryClient]);
 
+  const handleOiOiSkillsMutated = useCallback(() => {
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
+      queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+      queryClient.invalidateQueries({ queryKey: ["skills", "unmanaged"] }),
+    ]);
+  }, [queryClient]);
+
   const listCallbacks = {
     onEdit: (provider: Provider) =>
       editProviderStore.open(provider, currentModeView),
@@ -1792,6 +1800,7 @@ function App() {
                 managedBaseUrl={managedBaseUrl}
                 codexAppMode={codexAppModeView?.mode ?? "direct"}
                 onProvidersMutated={handleOiOiProvidersMutated}
+                onSkillsMutated={handleOiOiSkillsMutated}
                 onAuthStateChange={setOioiAuthenticated}
                 onUnreadPortalCountChange={setUnreadPortalCount}
                 onOpenTickets={openTicketsPage}
@@ -1837,6 +1846,7 @@ function App() {
               managedBaseUrl={managedBaseUrl}
               codexAppMode={codexAppModeView?.mode ?? "direct"}
               onProvidersMutated={handleOiOiProvidersMutated}
+              onSkillsMutated={handleOiOiSkillsMutated}
               onAuthStateChange={setOioiAuthenticated}
               onUnreadPortalCountChange={setUnreadPortalCount}
               onOpenTickets={openTicketsPage}

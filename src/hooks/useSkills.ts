@@ -356,6 +356,7 @@ export function useUninstallSkill() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["skills", "backups"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "unmanaged"] }),
+        queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
       ]),
   });
 }
@@ -374,6 +375,7 @@ export function useRestoreSkillBackup() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "backups"] }),
+        queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
       ]),
   });
 }
@@ -418,7 +420,10 @@ export function useToggleSkillApp() {
       }
     },
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
+        queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+      ]),
   });
 }
 
@@ -439,7 +444,10 @@ export function useBulkToggleSkillApp() {
         skillsApi.toggleApp(id, app, enabled),
       ),
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
+        queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+      ]),
   });
 }
 

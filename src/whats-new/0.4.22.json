@@ -1,0 +1,15 @@
+{
+  "version": "0.4.22",
+  "items": [
+    {
+      "type": "new",
+      "zh": "首页启动卡片新增「开启绘图能力」快捷开关，自动同步内置生图技能",
+      "en": "Added a quick Image Generation switch on the Home launch card to sync the chatgpt-image Skill"
+    },
+    {
+      "type": "improve",
+      "zh": "首页与 Skills 页技能状态实时同步，并补齐解锁弹窗缺失文案",
+      "en": "Synced Home and Skills page cache state and filled missing unlock dialog translations"
+    }
+  ]
+}

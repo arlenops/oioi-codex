@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.22] - 2026-12-12
+
+### Added
+
+- Added an **Image Generation** (`开启绘图能力`) quick toggle alongside the Proxy-free One-Click Chinese switch on the Home Launch Codex Client card ([OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx)), installing/syncing the built-in `chatgpt-image` Skill on enable via `skillsApi.installBuiltin` (preserving non-builtin custom `chatgpt-image` directories via `skillsApi.toggleApp`) and syncing React Query skill caches across Home and the Skills page ([App.tsx](src/App.tsx), [useSkills.ts](src/hooks/useSkills.ts)).
+
+### Fixed
+
+- Added the 3 missing `oioiAccount` locale keys (`subReopenPaymentBtn`, `subOpenPaymentFailed`, `subCheckOrderFailed`) referenced by [OiOiDesktopZhUnlockDialog.tsx](src/components/oioi/OiOiDesktopZhUnlockDialog.tsx) in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json).
+
+### Docs
+
+- Updated [oioi-ecosystem-integration-zh.md](docs/oioi-ecosystem-integration-zh.md) to reflect all additions and contract changes through `v0.4.22`.
+
 ## [0.4.21] - 2026-12-11
 
 ### Added

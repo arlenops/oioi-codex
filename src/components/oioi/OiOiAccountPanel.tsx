@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { settingsApi } from "@/lib/api";
+import { skillsApi, type BuiltinSkillInfo } from "@/lib/api/skills";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
 import {
@@ -78,6 +79,7 @@ interface OiOiAccountPanelProps {
   managedBaseUrl?: string;
   codexAppMode?: AppMode;
   onProvidersMutated?: () => void;
+  onSkillsMutated?: () => void;
   onAuthStateChange?: (authenticated: boolean) => void;
   onUnreadPortalCountChange?: (count: number) => void;
   onOpenTickets?: (category?: OiOiPortalTicketCategory) => void;
@@ -98,6 +100,15 @@ function formatQuotaPercent(pct: number): string {
 }
 
 const OIOI_HOME_URL = "https://oioibot.com";
+const BUILTIN_IMAGE_SKILL_ID = "builtin:chatgpt-image";
+
+async function fetchBuiltinImageSkill(): Promise<BuiltinSkillInfo | null> {
+  if (typeof skillsApi?.getBuiltin !== "function") {
+    return null;
+  }
+  const items = await skillsApi.getBuiltin();
+  return items.find((item) => item.id === BUILTIN_IMAGE_SKILL_ID) ?? null;
+}
 
 export const QUOTA_AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const COUNTDOWN_TICK_INTERVAL_MS = 60 * 1000;
@@ -149,6 +160,7 @@ export function OiOiAccountPanel({
   managedBaseUrl,
   codexAppMode = "direct",
   onProvidersMutated,
+  onSkillsMutated,
   onAuthStateChange,
   onUnreadPortalCountChange,
   onOpenTickets,
@@ -178,6 +190,11 @@ export function OiOiAccountPanel({
   const [zhLaunchEnabled, setZhLaunchEnabled] = useState(false);
   const [savingZhLaunch, setSavingZhLaunch] = useState(false);
   const [desktopZhUnlockOpen, setDesktopZhUnlockOpen] = useState(false);
+  const [imageSkillInfo, setImageSkillInfo] = useState<BuiltinSkillInfo | null>(
+    null,
+  );
+  const [imageSkillEnabled, setImageSkillEnabled] = useState(false);
+  const [savingImageSkill, setSavingImageSkill] = useState(false);
   const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
     null,
   );
@@ -223,17 +240,23 @@ export function OiOiAccountPanel({
     desktopZhEntitlement?.priceFen,
   );
 
+  const syncImageSkillInfo = useCallback((target: BuiltinSkillInfo | null) => {
+    setImageSkillInfo(target);
+    setImageSkillEnabled(Boolean(target?.installed && target?.enabledInCodex));
+  }, []);
+
   const loadBootstrap = useCallback(
     async (silent = false) => {
       syncingRef.current = true;
       setSyncing(true);
       setSyncError(null);
       try {
-        const [data, plansRes] = await Promise.all([
+        const [data, plansRes, builtinImageSkill] = await Promise.all([
           oioiAccountApi.bootstrap(),
           typeof oioiAccountApi.listPlans === "function"
             ? oioiAccountApi.listPlans().catch(() => null)
             : Promise.resolve(null),
+          fetchBuiltinImageSkill().catch(() => undefined),
         ]);
         const nowMs = Date.now();
         lastStatusRefreshAtRef.current = nowMs;
@@ -241,6 +264,9 @@ export function OiOiAccountPanel({
         if (plansRes) {
           setPlansByNewapiId(buildPlansMap(plansRes.items));
           plansLoadedRef.current = true;
+        }
+        if (builtinImageSkill !== undefined) {
+          syncImageSkillInfo(builtinImageSkill);
         }
         setBootstrap(data);
         if (
@@ -283,22 +309,31 @@ export function OiOiAccountPanel({
         setSyncing(false);
       }
     },
-    [onAuthStateChange, onProvidersMutated, onUnreadPortalCountChange],
+    [
+      onAuthStateChange,
+      onProvidersMutated,
+      onUnreadPortalCountChange,
+      syncImageSkillInfo,
+    ],
   );
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [sess, zhEnabled] = await Promise.all([
+        const [sess, zhEnabled, builtinImageSkill] = await Promise.all([
           oioiAccountApi.getSession(),
           typeof oioiAccountApi.getDesktopZhLaunch === "function"
             ? oioiAccountApi.getDesktopZhLaunch().catch(() => null)
             : Promise.resolve(null),
+          fetchBuiltinImageSkill().catch(() => undefined),
         ]);
         if (cancelled) return;
         if (typeof zhEnabled === "boolean") {
           setZhLaunchEnabled(zhEnabled);
+        }
+        if (builtinImageSkill !== undefined) {
+          syncImageSkillInfo(builtinImageSkill);
         }
         setSession(sess);
         onAuthStateChange?.(Boolean(sess.authenticated));
@@ -321,7 +356,7 @@ export function OiOiAccountPanel({
     return () => {
       cancelled = true;
     };
-  }, [loadBootstrap, onAuthStateChange]);
+  }, [loadBootstrap, onAuthStateChange, syncImageSkillInfo]);
 
   const handleLogin = useCallback(async () => {
     setLoggingIn(true);
@@ -666,6 +701,50 @@ export function OiOiAccountPanel({
       }
     } finally {
       setSavingZhLaunch(false);
+    }
+  };
+
+  const handleToggleImageSkill = async (checked: boolean) => {
+    if (savingImageSkill) return;
+    const prevEnabled = imageSkillEnabled;
+    const prevInfo = imageSkillInfo;
+    setImageSkillEnabled(checked);
+    setSavingImageSkill(true);
+    try {
+      if (checked) {
+        // 若用户本机已存在非内置的同名自定义技能目录，仅切换启用开关以免覆盖用户目录；
+        // 其余情况一律调用 installBuiltin 作为双重保险，补装缺失文件或修复同步状态。
+        if (
+          prevInfo?.installed &&
+          prevInfo.installedId &&
+          prevInfo.installedId !== BUILTIN_IMAGE_SKILL_ID
+        ) {
+          await skillsApi.toggleApp(prevInfo.installedId, "codex", true);
+        } else {
+          await skillsApi.installBuiltin(BUILTIN_IMAGE_SKILL_ID, "codex");
+        }
+      } else if (prevInfo?.installed && prevInfo.installedId) {
+        await skillsApi.toggleApp(prevInfo.installedId, "codex", false);
+      }
+
+      const latest = await fetchBuiltinImageSkill().catch(() => null);
+      if (latest) {
+        syncImageSkillInfo(latest);
+      }
+      onSkillsMutated?.();
+      toast.success(
+        t(
+          checked
+            ? "oioiAccount.imageSkillEnabledToast"
+            : "oioiAccount.imageSkillDisabledToast",
+        ),
+      );
+    } catch (err) {
+      setImageSkillEnabled(prevEnabled);
+      setImageSkillInfo(prevInfo);
+      toast.error(errorMessage(err, t("oioiAccount.imageSkillSaveFailed")));
+    } finally {
+      setSavingImageSkill(false);
     }
   };
 
@@ -1507,53 +1586,81 @@ export function OiOiAccountPanel({
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-white/80 px-3 py-2 dark:border-white/[0.08] dark:bg-[#141414]/80">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-[12px] font-medium text-zinc-700 dark:text-zinc-200">
-                    {t("oioiAccount.zhLaunchLabel")}
-                  </span>
-                  <Badge
-                    variant="outline"
-                    className="h-4 shrink-0 rounded-full border-zinc-200/80 bg-zinc-100/80 px-1.5 text-[10px] font-normal text-zinc-600 dark:border-white/15 dark:bg-white/[0.06] dark:text-zinc-300"
-                  >
-                    {t("oioiAccount.zhLaunchExperimentalBadge")}
-                  </Badge>
-                  <HoverTip content={t("oioiAccount.zhLaunchTooltip")}>
-                    <button
-                      type="button"
-                      aria-label={t("oioiAccount.zhLaunchTooltip")}
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" strokeWidth={2} />
-                    </button>
-                  </HoverTip>
-                </div>
-                {isDesktopZhLocked ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => setDesktopZhUnlockOpen(true)}
-                    disabled={launchingApp}
-                    className="h-7 shrink-0 gap-1 rounded-full bg-zinc-900 px-2.5 text-[11.5px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-                  >
-                    <Lock className="h-3 w-3" strokeWidth={2.2} />
-                    <span>
-                      {t("oioiAccount.zhLaunchUnlockButton", {
-                        price: compactZhUnlockPrice,
-                      })}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-zinc-200/80 bg-white/80 px-3 py-2 dark:border-white/[0.08] dark:bg-[#141414]/80">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[12px] font-medium text-zinc-700 dark:text-zinc-200">
+                      {t("oioiAccount.zhLaunchLabel")}
                     </span>
-                  </Button>
-                ) : (
+                    <Badge
+                      variant="outline"
+                      className="h-4 shrink-0 rounded-full border-zinc-200/80 bg-zinc-100/80 px-1.5 text-[10px] font-normal text-zinc-600 dark:border-white/15 dark:bg-white/[0.06] dark:text-zinc-300"
+                    >
+                      {t("oioiAccount.zhLaunchExperimentalBadge")}
+                    </Badge>
+                    <HoverTip content={t("oioiAccount.zhLaunchTooltip")}>
+                      <button
+                        type="button"
+                        aria-label={t("oioiAccount.zhLaunchTooltip")}
+                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" strokeWidth={2} />
+                      </button>
+                    </HoverTip>
+                  </div>
+                  {isDesktopZhLocked ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setDesktopZhUnlockOpen(true)}
+                      disabled={launchingApp}
+                      className="h-7 shrink-0 gap-1 rounded-full bg-zinc-900 px-2.5 text-[11.5px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                    >
+                      <Lock className="h-3 w-3" strokeWidth={2.2} />
+                      <span>
+                        {t("oioiAccount.zhLaunchUnlockButton", {
+                          price: compactZhUnlockPrice,
+                        })}
+                      </span>
+                    </Button>
+                  ) : (
+                    <Switch
+                      size="sm"
+                      checked={zhLaunchEnabled}
+                      disabled={savingZhLaunch || launchingApp}
+                      onCheckedChange={(checked) =>
+                        void handleToggleZhLaunch(checked)
+                      }
+                      aria-label={t("oioiAccount.zhLaunchLabel")}
+                    />
+                  )}
+                </div>
+
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[12px] font-medium text-zinc-700 dark:text-zinc-200">
+                      {t("oioiAccount.imageSkillLabel")}
+                    </span>
+                    <HoverTip content={t("oioiAccount.imageSkillTooltip")}>
+                      <button
+                        type="button"
+                        aria-label={t("oioiAccount.imageSkillTooltip")}
+                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-colors hover:text-zinc-700 dark:text-zinc-500 dark:hover:text-zinc-200"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5" strokeWidth={2} />
+                      </button>
+                    </HoverTip>
+                  </div>
                   <Switch
                     size="sm"
-                    checked={zhLaunchEnabled}
-                    disabled={savingZhLaunch || launchingApp}
+                    checked={imageSkillEnabled}
+                    disabled={savingImageSkill || launchingApp}
                     onCheckedChange={(checked) =>
-                      void handleToggleZhLaunch(checked)
+                      void handleToggleImageSkill(checked)
                     }
-                    aria-label={t("oioiAccount.zhLaunchLabel")}
+                    aria-label={t("oioiAccount.imageSkillLabel")}
                   />
-                )}
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2.5">

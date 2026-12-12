@@ -20,6 +20,7 @@ import type {
   OiOiSessionView,
   OiOiStatusView,
 } from "@/lib/api/oioiAccount";
+import type { BuiltinSkillInfo, InstalledSkill } from "@/lib/api/skills";
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<OiOiSessionView>>(),
@@ -29,6 +30,11 @@ const mocks = vi.hoisted(() => ({
   createDesktopZhOrder: vi.fn<() => Promise<OiOiCreateOrderView>>(),
   getDesktopZhLaunch: vi.fn<() => Promise<boolean>>(),
   setDesktopZhLaunch: vi.fn<(enabled: boolean) => Promise<boolean>>(),
+  getBuiltin: vi.fn<() => Promise<BuiltinSkillInfo[]>>(),
+  installBuiltin:
+    vi.fn<(id: string, currentApp: string) => Promise<InstalledSkill>>(),
+  toggleApp:
+    vi.fn<(id: string, app: string, enabled: boolean) => Promise<boolean>>(),
   openDesktopApp:
     vi.fn<
       (options?: { forceRestart?: boolean }) => Promise<OiOiDesktopLaunchResult>
@@ -90,6 +96,14 @@ vi.mock("@/lib/clipboard", () => ({
 vi.mock("@/lib/api", () => ({
   settingsApi: {
     openExternal: mocks.openExternal,
+  },
+}));
+
+vi.mock("@/lib/api/skills", () => ({
+  skillsApi: {
+    getBuiltin: mocks.getBuiltin,
+    installBuiltin: mocks.installBuiltin,
+    toggleApp: mocks.toggleApp,
   },
 }));
 
@@ -252,6 +266,26 @@ function makeBootstrap(
   };
 }
 
+function makeBuiltinImageSkill(
+  overrides: Partial<BuiltinSkillInfo> = {},
+): BuiltinSkillInfo {
+  return {
+    id: "builtin:chatgpt-image",
+    name: "chatgpt-image",
+    description: "Generate images",
+    directory: "chatgpt-image",
+    version: "1.1.0",
+    model: "chatgpt-image",
+    defaultModel: "chatgpt-image",
+    contentHash: "hash-1",
+    installed: true,
+    installedId: "builtin:chatgpt-image",
+    enabledInCodex: true,
+    updateAvailable: false,
+    ...overrides,
+  };
+}
+
 function makeStatus(overrides: Partial<OiOiStatusView> = {}): OiOiStatusView {
   const base = makeBootstrap();
   return {
@@ -310,6 +344,24 @@ describe("OiOiAccountPanel", () => {
     });
     mocks.getDesktopZhLaunch.mockResolvedValue(false);
     mocks.setDesktopZhLaunch.mockResolvedValue(true);
+    mocks.getBuiltin.mockResolvedValue([makeBuiltinImageSkill()]);
+    mocks.installBuiltin.mockResolvedValue({
+      id: "builtin:chatgpt-image",
+      name: "chatgpt-image",
+      directory: "chatgpt-image",
+      apps: {
+        claude: false,
+        codex: true,
+        gemini: false,
+        opencode: false,
+        openclaw: false,
+        hermes: false,
+        pi: false,
+      },
+      installedAt: 1700000000,
+      updatedAt: 1700000000,
+    });
+    mocks.toggleApp.mockResolvedValue(true);
     mocks.openDesktopApp.mockResolvedValue({
       appName: "ChatGPT",
       outcome: "launchedNormal",
@@ -936,5 +988,147 @@ describe("OiOiAccountPanel", () => {
         name: "oioiAccount.zhLaunchUnlockButton:8.8",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("renders the image generation skill switch synced with built-in status and toggles Codex enablement", async () => {
+    const onSkillsMutated = vi.fn();
+    render(<OiOiAccountPanel onSkillsMutated={onSkillsMutated} />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.imageSkillLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({ enabledInCodex: false }),
+    ]);
+    await act(async () => {
+      fireEvent.click(toggle);
+      await Promise.resolve();
+    });
+
+    expect(mocks.toggleApp).toHaveBeenCalledWith(
+      "builtin:chatgpt-image",
+      "codex",
+      false,
+    );
+    expect(mocks.installBuiltin).not.toHaveBeenCalled();
+    expect(onSkillsMutated).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.imageSkillDisabledToast",
+    );
+  });
+
+  it("installs and enables built-in chatgpt-image skill when switch is turned on from uninstalled state", async () => {
+    const onSkillsMutated = vi.fn();
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: false,
+        installedId: undefined,
+        enabledInCodex: false,
+      }),
+    ]);
+
+    render(<OiOiAccountPanel onSkillsMutated={onSkillsMutated} />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.imageSkillLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: true,
+        installedId: "builtin:chatgpt-image",
+        enabledInCodex: true,
+      }),
+    ]);
+    await act(async () => {
+      fireEvent.click(toggle);
+      await Promise.resolve();
+    });
+
+    expect(mocks.installBuiltin).toHaveBeenCalledWith(
+      "builtin:chatgpt-image",
+      "codex",
+    );
+    expect(mocks.toggleApp).not.toHaveBeenCalled();
+    expect(onSkillsMutated).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.imageSkillEnabledToast",
+    );
+  });
+
+  it("uses toggleApp instead of overwriting when enabling a non-builtin custom chatgpt-image skill", async () => {
+    const onSkillsMutated = vi.fn();
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: true,
+        installedId: "custom:chatgpt-image",
+        enabledInCodex: false,
+      }),
+    ]);
+
+    render(<OiOiAccountPanel onSkillsMutated={onSkillsMutated} />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.imageSkillLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: true,
+        installedId: "custom:chatgpt-image",
+        enabledInCodex: true,
+      }),
+    ]);
+    await act(async () => {
+      fireEvent.click(toggle);
+      await Promise.resolve();
+    });
+
+    expect(mocks.toggleApp).toHaveBeenCalledWith(
+      "custom:chatgpt-image",
+      "codex",
+      true,
+    );
+    expect(mocks.installBuiltin).not.toHaveBeenCalled();
+    expect(onSkillsMutated).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("rolls back image skill switch state and shows error toast when mutation fails", async () => {
+    const onSkillsMutated = vi.fn();
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: false,
+        installedId: undefined,
+        enabledInCodex: false,
+      }),
+    ]);
+    mocks.installBuiltin.mockRejectedValue(new Error("disk full"));
+
+    render(<OiOiAccountPanel onSkillsMutated={onSkillsMutated} />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.imageSkillLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    await act(async () => {
+      fireEvent.click(toggle);
+      await Promise.resolve();
+    });
+
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(onSkillsMutated).not.toHaveBeenCalled();
+    expect(mocks.toastError).toHaveBeenCalledWith("disk full");
   });
 });
