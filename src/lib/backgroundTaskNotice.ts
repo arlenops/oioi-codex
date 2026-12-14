@@ -1,18 +1,15 @@
 import i18n from "@/i18n";
 import { toast } from "@/lib/toast";
-import { usageApi } from "@/lib/api/usage";
-import { queryClient } from "@/lib/query";
-import { MODELS_DEV_SYNC_CONFIG_QUERY_KEY } from "@/lib/modelsDevAutoSync";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
 /**
- * OiOi-Codex 自己在后台发的请求（检查更新、同步模型定价）失败时，告诉用户是哪个请求、
+ * OiOi-Codex 自己在后台检查更新失败时，告诉用户是哪个请求、
  * 连的哪个域名、用来做什么。
  *
  * 防火墙弹窗只显示进程和 IP，应用这边又一声不吭，用户就只能猜「它在偷偷连什么」(#9911)。
  * 失败不阻塞启动（离线照常用），但要说一次：每类失败每次启动最多提示一次。
  */
-export type BackgroundTask = "updateCheck" | "modelsDevSync";
+export type BackgroundTask = "updateCheck";
 
 const MUTE_KEY_PREFIX = "oioi-codex:backgroundTaskNotice:muted:";
 const shownThisLaunch = new Set<BackgroundTask>();
@@ -48,26 +45,6 @@ function detailOf(error: unknown): string {
     : text;
 }
 
-async function disableModelsDevAutoSync() {
-  try {
-    const state = await usageApi.getModelsDevSyncConfig();
-    await usageApi.saveModelsDevSyncConfig({
-      ...state.config,
-      autoSyncEnabled: false,
-    });
-    await queryClient.invalidateQueries({
-      queryKey: MODELS_DEV_SYNC_CONFIG_QUERY_KEY,
-    });
-    toast.success(i18n.t("backgroundTask.modelsDevSyncDisabled"), {
-      duration: 6000,
-    });
-  } catch (error) {
-    toast.error(
-      i18n.t("backgroundTask.disableFailed", { error: detailOf(error) }),
-    );
-  }
-}
-
 export function notifyBackgroundTaskFailed(
   task: BackgroundTask,
   error: unknown,
@@ -79,28 +56,14 @@ export function notifyBackgroundTaskFailed(
   // 启动时可能正盖着别的对话框，给足时间看清楚、点按钮
   const common = { duration: 20000, closeButton: true } as const;
 
-  if (task === "updateCheck") {
-    toast.warning(i18n.t("backgroundTask.updateCheckFailed.title"), {
-      ...common,
-      description: i18n.t("backgroundTask.updateCheckFailed.description", {
-        detail,
-      }),
-      action: {
-        label: i18n.t("backgroundTask.mute"),
-        onClick: () => mute(task),
-      },
-    });
-    return;
-  }
-
-  toast.warning(i18n.t("backgroundTask.modelsDevSyncFailed.title"), {
+  toast.warning(i18n.t("backgroundTask.updateCheckFailed.title"), {
     ...common,
-    description: i18n.t("backgroundTask.modelsDevSyncFailed.description", {
+    description: i18n.t("backgroundTask.updateCheckFailed.description", {
       detail,
     }),
     action: {
-      label: i18n.t("backgroundTask.disableModelsDevSync"),
-      onClick: () => void disableModelsDevAutoSync(),
+      label: i18n.t("backgroundTask.mute"),
+      onClick: () => mute(task),
     },
   });
 }

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.27] - 2026-12-14
+
+### Changed
+
+- Removed the startup `models.dev` pricing sync failure warning toast ("同步模型定价失败") and its unused `modelsDevSync` handler ([main.tsx](src/main.tsx), [backgroundTaskNotice.ts](src/lib/backgroundTaskNotice.ts), [backgroundTaskNotice.test.ts](tests/lib/backgroundTaskNotice.test.ts)), keeping silent frontend error reporting and config state invalidation on offline/network failures while preserving app update check notifications.
+
 ## [0.4.26] - 2026-12-14
 
 ### Fixed

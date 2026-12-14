@@ -1,0 +1,10 @@
+{
+  "version": "0.4.27",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "移除启动同步 models.dev 模型定价失败时的提示弹窗，改为静默记录",
+      "en": "Removed the startup models.dev pricing sync failure toast while keeping silent error logs"
+    }
+  ]
+}
