@@ -1679,6 +1679,7 @@ function App() {
       queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
       queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
       queryClient.invalidateQueries({ queryKey: ["skills", "unmanaged"] }),
+      queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
     ]);
   }, [queryClient]);
 

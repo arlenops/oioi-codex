@@ -1,0 +1,20 @@
+{
+  "version": "0.4.26",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "关闭绘图能力时同步停用 oioi_image MCP 并清理配置残留",
+      "en": "Disabling image generation now also disables oioi_image MCP and cleans config residue"
+    },
+    {
+      "type": "improve",
+      "zh": "首页绘图开关感知 MCP 状态并联动刷新 Skills/MCP 页面",
+      "en": "Home image toggle now reflects oioi_image MCP state and syncs Skills/MCP caches"
+    },
+    {
+      "type": "improve",
+      "zh": "优化未订阅状态卡片，将「订阅套餐」按钮居中突出展示",
+      "en": "Centered and highlighted the Subscribe CTA button in the unsubscribed account card"
+    }
+  ]
+}

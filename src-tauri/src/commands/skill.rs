@@ -27,6 +27,15 @@ fn parse_app_type(app: &str) -> Result<AppType, AppError> {
     AppType::from_str(app)
 }
 
+fn is_codex_image_skill(db: &crate::database::Database, id: &str) -> bool {
+    id == "builtin:chatgpt-image"
+        || db
+            .get_installed_skill(id)
+            .ok()
+            .flatten()
+            .is_some_and(|skill| skill.directory.eq_ignore_ascii_case("chatgpt-image"))
+}
+
 // ========== 统一管理命令 ==========
 
 /// 获取所有已安装的 Skills
@@ -49,7 +58,16 @@ pub async fn get_builtin_skills(
     app_state: State<'_, AppState>,
 ) -> Result<Vec<BuiltinSkillInfo>, String> {
     run_db_task(&app_state, |state| {
-        SkillService::list_builtin(&state.db).map_err(|e| e.to_string())
+        let mut items = SkillService::list_builtin(&state.db).map_err(|e| e.to_string())?;
+        if let Some(image_item) = items
+            .iter_mut()
+            .find(|item| item.id == "builtin:chatgpt-image")
+        {
+            image_item.mcp_enabled_in_codex =
+                crate::services::mcp::McpService::is_builtin_image_mcp_enabled_for_codex(state)
+                    .unwrap_or(false);
+        }
+        Ok::<_, String>(items)
     })
     .await
 }
@@ -62,6 +80,11 @@ pub async fn install_builtin_skill(
     app_state: State<'_, AppState>,
 ) -> Result<InstalledSkill, String> {
     let app_type = parse_app_type(&current_app)?;
+    let _codex_lock = if id == "builtin:chatgpt-image" && matches!(app_type, AppType::Codex) {
+        Some(app_state.proxy_service.lock_switch_for_app("codex").await)
+    } else {
+        None
+    };
     run_db_task(&app_state, move |state| {
         let installed =
             SkillService::install_builtin(&state.db, &id, &app_type).map_err(|e| e.to_string())?;
@@ -127,10 +150,26 @@ pub async fn uninstall_skill_unified(
     id: String,
     app_state: State<'_, AppState>,
 ) -> Result<SkillUninstallResult, String> {
-    run_db_task(&app_state, move |state| {
-        SkillService::uninstall(&state.db, &id).map_err(|e| e.to_string())
+    let (result, is_image_skill) = run_db_task(&app_state, move |state| {
+        let is_image_skill = is_codex_image_skill(&state.db, &id);
+        let result = SkillService::uninstall(&state.db, &id).map_err(|e| e.to_string())?;
+        Ok::<_, String>((result, is_image_skill))
     })
-    .await
+    .await?;
+
+    if is_image_skill {
+        let _codex_lock = app_state.proxy_service.lock_switch_for_app("codex").await;
+        if let Err(err) = run_db_task(&app_state, |state| {
+            crate::services::mcp::McpService::disable_builtin_image_mcp_for_codex(state)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        {
+            log::warn!("卸载 chatgpt-image Skill 时停用内置绘图 MCP 失败: {err}");
+        }
+    }
+
+    Ok(result)
 }
 
 #[tauri::command]
@@ -155,13 +194,27 @@ pub async fn toggle_skill_app(
     app_state: State<'_, AppState>,
 ) -> Result<bool, String> {
     let app_type = parse_app_type(&app)?;
+    let _codex_lock = if matches!(app_type, AppType::Codex) {
+        Some(app_state.proxy_service.lock_switch_for_app("codex").await)
+    } else {
+        None
+    };
     run_db_task(&app_state, move |state| {
+        let is_image_skill =
+            matches!(app_type, AppType::Codex) && is_codex_image_skill(&state.db, &id);
         SkillService::toggle_app(&state.db, &id, &app_type, enabled).map_err(|e| e.to_string())?;
-        if enabled && id == "builtin:chatgpt-image" && matches!(app_type, AppType::Codex) {
-            if let Err(err) =
-                crate::services::mcp::McpService::ensure_builtin_image_mcp_for_skill_install(state)
-            {
-                log::warn!("启用 chatgpt-image Skill 时同步内置绘图 MCP 失败: {err}");
+        if is_image_skill {
+            if enabled {
+                if let Err(err) =
+                    crate::services::mcp::McpService::ensure_builtin_image_mcp_for_skill_install(
+                        state,
+                    )
+                {
+                    log::warn!("启用 chatgpt-image Skill 时同步内置绘图 MCP 失败: {err}");
+                }
+            } else {
+                crate::services::mcp::McpService::disable_builtin_image_mcp_for_codex(state)
+                    .map_err(|e| e.to_string())?;
             }
         }
         Ok::<_, String>(true)

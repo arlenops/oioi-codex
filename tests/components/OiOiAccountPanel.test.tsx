@@ -35,6 +35,8 @@ const mocks = vi.hoisted(() => ({
     vi.fn<(id: string, currentApp: string) => Promise<InstalledSkill>>(),
   toggleApp:
     vi.fn<(id: string, app: string, enabled: boolean) => Promise<boolean>>(),
+  toggleMcpApp:
+    vi.fn<(serverId: string, app: string, enabled: boolean) => Promise<void>>(),
   openDesktopApp:
     vi.fn<
       (options?: { forceRestart?: boolean }) => Promise<OiOiDesktopLaunchResult>
@@ -107,6 +109,12 @@ vi.mock("@/lib/api/skills", () => ({
   },
 }));
 
+vi.mock("@/lib/api/mcp", () => ({
+  mcpApi: {
+    toggleApp: mocks.toggleMcpApp,
+  },
+}));
+
 vi.mock("@/lib/toast", () => ({
   toast: {
     success: mocks.toastSuccess,
@@ -148,7 +156,8 @@ vi.mock("@/components/ConfirmDialog", () => ({
 }));
 
 vi.mock("@/components/oioi/OiOiTopUpDialog", () => ({
-  OiOiTopUpDialog: () => null,
+  OiOiTopUpDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="oioi-topup-dialog" /> : null,
 }));
 
 vi.mock("@/components/oioi/OiOiEnvCheckDialog", () => ({
@@ -362,6 +371,7 @@ describe("OiOiAccountPanel", () => {
       updatedAt: 1700000000,
     });
     mocks.toggleApp.mockResolvedValue(true);
+    mocks.toggleMcpApp.mockResolvedValue(undefined);
     mocks.openDesktopApp.mockResolvedValue({
       appName: "ChatGPT",
       outcome: "launchedNormal",
@@ -1132,6 +1142,96 @@ describe("OiOiAccountPanel", () => {
     expect(mocks.toastError).toHaveBeenCalledWith("disk full");
   });
 
+  it("shows image switch as enabled when only oioi_image MCP is active (skill uninstalled) and disables MCP directly", async () => {
+    const onSkillsMutated = vi.fn();
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: false,
+        installedId: undefined,
+        enabledInCodex: false,
+        mcpEnabledInCodex: true,
+      }),
+    ]);
+
+    render(<OiOiAccountPanel onSkillsMutated={onSkillsMutated} />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.imageSkillLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: false,
+        installedId: undefined,
+        enabledInCodex: false,
+        mcpEnabledInCodex: false,
+      }),
+    ]);
+    await act(async () => {
+      fireEvent.click(toggle);
+      await Promise.resolve();
+    });
+
+    expect(mocks.toggleMcpApp).toHaveBeenCalledWith(
+      "oioi_image",
+      "codex",
+      false,
+    );
+    expect(mocks.toggleApp).not.toHaveBeenCalled();
+    expect(onSkillsMutated).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.imageSkillDisabledToast",
+    );
+  });
+
+  it("shows image switch as enabled when skill is installed-off but oioi_image MCP is enabled, and disables via skillsApi.toggleApp", async () => {
+    const onSkillsMutated = vi.fn();
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: true,
+        installedId: "builtin:chatgpt-image",
+        enabledInCodex: false,
+        mcpEnabledInCodex: true,
+      }),
+    ]);
+
+    render(<OiOiAccountPanel onSkillsMutated={onSkillsMutated} />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.imageSkillLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: true,
+        installedId: "builtin:chatgpt-image",
+        enabledInCodex: false,
+        mcpEnabledInCodex: false,
+      }),
+    ]);
+    await act(async () => {
+      fireEvent.click(toggle);
+      await Promise.resolve();
+    });
+
+    expect(mocks.toggleApp).toHaveBeenCalledWith(
+      "builtin:chatgpt-image",
+      "codex",
+      false,
+    );
+    expect(mocks.toggleMcpApp).not.toHaveBeenCalled();
+    expect(onSkillsMutated).toHaveBeenCalledTimes(1);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.imageSkillDisabledToast",
+    );
+  });
+
   it("shows distinct toast on manual resync depending on syncedToLive", async () => {
     mocks.bootstrap.mockResolvedValue(makeBootstrap({ syncedToLive: false }));
     render(<OiOiAccountPanel />);
@@ -1159,5 +1259,46 @@ describe("OiOiAccountPanel", () => {
     expect(mocks.toastSuccess).toHaveBeenLastCalledWith(
       "已同步 OiOi 托管配置到 Codex",
     );
+  });
+
+  it("centers a single prominent subscribe CTA inside the empty subscription card and opens TopUpDialog", async () => {
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        subscription: {
+          hasActive: false,
+          activeCount: 0,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 0,
+          usedUsd: 0,
+          remainingUsd: 0,
+          totalQuotaUnits: 0,
+          usedQuotaUnits: 0,
+          remainQuotaUnits: 0,
+          quotaPerUnit: 500000,
+          activeSubscriptions: [],
+        },
+      }),
+    );
+
+    const { container } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const emptyCard = container.querySelector('[data-quota-layout="empty"]');
+    expect(emptyCard).not.toBeNull();
+
+    const subscribeButtons = screen.getAllByRole("button", {
+      name: "oioiAccount.subscribePlan",
+    });
+    expect(subscribeButtons).toHaveLength(1);
+    expect(emptyCard).toContainElement(subscribeButtons[0]);
+    expect(screen.queryByTestId("oioi-topup-dialog")).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(subscribeButtons[0]);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId("oioi-topup-dialog")).toBeInTheDocument();
   });
 });

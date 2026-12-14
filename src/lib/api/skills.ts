@@ -80,6 +80,7 @@ export interface BuiltinSkillInfo {
   installed: boolean;
   installedId?: string;
   enabledInCodex: boolean;
+  mcpEnabledInCodex?: boolean;
   updateAvailable: boolean;
 }
 

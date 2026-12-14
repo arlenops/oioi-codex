@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.26] - 2026-12-14
+
+### Fixed
+
+- Linked disabling or uninstalling the `chatgpt-image` Skill (from both the Home quick toggle and the Skills panel) to disabling the built-in `oioi_image` MCP server for Codex and completely stripping `[mcp_servers.oioi_image]`, nested `tools.*` subtables, legacy `[mcp.servers.oioi_image]`, and emptied `[mcp_servers]` / `[mcp]` headers from `~/.codex/config.toml` while preserving non-builtin custom `oioi_image` servers ([codex.rs](src-tauri/src/mcp/codex.rs), [mcp/mod.rs](src-tauri/src/mcp/mod.rs), [services/mcp.rs](src-tauri/src/services/mcp.rs), [commands/skill.rs](src-tauri/src/commands/skill.rs)), preventing failed image tool calls after switching back to `Codex Official`.
+
+### Changed
+
+- Updated `BuiltinSkillInfo` (`mcpEnabledInCodex`) and Home quick image switch state detection so the toggle reflects active or lingering managed `oioi_image` MCP configs even when the Skill is disabled/uninstalled, and mutually invalidated Skills (`["skills", "builtin"]`) and MCP (`["mcp", "all"]`) React Query caches across hooks and panels ([builtin.rs](src-tauri/src/services/skill/builtin.rs), [skills.ts](src/lib/api/skills.ts), [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), [App.tsx](src/App.tsx), [useSkills.ts](src/hooks/useSkills.ts), [useMcp.ts](src/hooks/useMcp.ts), [zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)) with updated Rust and Vitest coverage ([OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx), [useMcpBulkToggle.test.tsx](tests/hooks/useMcpBulkToggle.test.tsx), [useSkillsBulkToggle.test.tsx](tests/hooks/useSkillsBulkToggle.test.tsx)).
+- Centered and enlarged the Subscribe CTA (`订阅套餐`) inside the unsubscribed subscription empty state in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) and removed the duplicate footer button.
+
 ## [0.4.25] - 2026-12-14
 
 ### Fixed

@@ -77,6 +77,7 @@ export function useInstallBuiltinSkill() {
         queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "unmanaged"] }),
+        queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
       ]),
   });
 }
@@ -337,6 +338,7 @@ export function useUninstallSkill() {
         queryClient.invalidateQueries({ queryKey: ["skills", "backups"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "unmanaged"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+        queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
       ]),
   });
 }
@@ -403,6 +405,7 @@ export function useToggleSkillApp() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+        queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
       ]),
   });
 }
@@ -427,6 +430,7 @@ export function useBulkToggleSkillApp() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
         queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+        queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
       ]),
   });
 }

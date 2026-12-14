@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -33,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { settingsApi } from "@/lib/api";
+import { mcpApi } from "@/lib/api/mcp";
 import { skillsApi, type BuiltinSkillInfo } from "@/lib/api/skills";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
@@ -101,6 +103,7 @@ function formatQuotaPercent(pct: number): string {
 
 const OIOI_HOME_URL = "https://oioibot.com";
 const BUILTIN_IMAGE_SKILL_ID = "builtin:chatgpt-image";
+const BUILTIN_IMAGE_MCP_ID = "oioi_image";
 
 async function fetchBuiltinImageSkill(): Promise<BuiltinSkillInfo | null> {
   if (typeof skillsApi?.getBuiltin !== "function") {
@@ -242,7 +245,12 @@ export function OiOiAccountPanel({
 
   const syncImageSkillInfo = useCallback((target: BuiltinSkillInfo | null) => {
     setImageSkillInfo(target);
-    setImageSkillEnabled(Boolean(target?.installed && target?.enabledInCodex));
+    setImageSkillEnabled(
+      Boolean(
+        (target?.installed && target?.enabledInCodex) ||
+          target?.mcpEnabledInCodex,
+      ),
+    );
   }, []);
 
   const loadBootstrap = useCallback(
@@ -729,6 +737,8 @@ export function OiOiAccountPanel({
         }
       } else if (prevInfo?.installed && prevInfo.installedId) {
         await skillsApi.toggleApp(prevInfo.installedId, "codex", false);
+      } else if (prevInfo?.mcpEnabledInCodex) {
+        await mcpApi.toggleApp(BUILTIN_IMAGE_MCP_ID, "codex", false);
       }
 
       const latest = await fetchBuiltinImageSkill().catch(() => null);
@@ -1295,7 +1305,11 @@ export function OiOiAccountPanel({
                   data-quota-layout={quotaLayout}
                   className={cn(
                     "mt-4 flex flex-1 flex-col justify-center rounded-xl border border-zinc-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141414] dark:shadow-none",
-                    quotaLayout === "dual" ? "space-y-4 p-4" : "px-5 py-5",
+                    quotaLayout === "dual"
+                      ? "space-y-4 p-4"
+                      : quotaLayout === "empty"
+                        ? "relative overflow-hidden bg-gradient-to-b from-amber-50/60 via-white to-white px-6 py-8 text-center dark:from-amber-500/[0.07] dark:via-[#141414] dark:to-[#141414]"
+                        : "px-5 py-5",
                   )}
                 >
                   {hasSub && activeItem && resolved ? (
@@ -1411,10 +1425,17 @@ export function OiOiAccountPanel({
                       </div>
                     )
                   ) : (
-                    <div>
+                    <div className="flex flex-col items-center justify-center text-center">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-200/80 bg-amber-50 text-amber-600 shadow-[0_2px_10px_-3px_rgba(245,158,11,0.35)] dark:border-amber-500/25 dark:bg-amber-500/15 dark:text-amber-400 dark:shadow-none">
+                        {subUnavailable ? (
+                          <RefreshCw className="h-5 w-5" strokeWidth={2} />
+                        ) : (
+                          <Crown className="h-5 w-5" strokeWidth={2} />
+                        )}
+                      </span>
                       <div
                         className={cn(
-                          "text-[15px] font-semibold tracking-tight",
+                          "mt-3.5 text-[17px] font-semibold tracking-tight",
                           subUnavailable
                             ? "text-amber-600 dark:text-amber-400"
                             : "text-zinc-950 dark:text-white",
@@ -1424,56 +1445,88 @@ export function OiOiAccountPanel({
                           ? t("oioiAccount.subscriptionUnavailable")
                           : t("oioiAccount.noActiveSubscription")}
                       </div>
-                      <div className="mt-1 truncate text-[12px] text-zinc-500 dark:text-zinc-400">
+                      <div className="mt-1.5 max-w-[300px] text-[13px] leading-relaxed text-zinc-500 dark:text-zinc-400">
                         {subUnavailable
                           ? t("oioiAccount.subscriptionUnavailableHint")
                           : t("oioiAccount.noSubStartHint")}
+                      </div>
+                      <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setTopUpOpen(true)}
+                          className="group inline-flex h-11 min-w-[168px] items-center justify-center gap-2 rounded-full bg-zinc-950 px-6 text-[14px] font-semibold text-white shadow-[0_8px_20px_-8px_rgba(9,9,11,0.55)] transition-all duration-150 hover:-translate-y-[1px] hover:bg-zinc-800 hover:shadow-[0_10px_24px_-8px_rgba(9,9,11,0.65)] active:translate-y-0 active:scale-[0.98] dark:bg-white dark:text-zinc-950 dark:shadow-[0_8px_20px_-8px_rgba(255,255,255,0.22)] dark:hover:bg-zinc-200"
+                        >
+                          <Crown
+                            className="h-4 w-4 text-amber-300 dark:text-amber-500"
+                            strokeWidth={2.2}
+                          />
+                          <span>{t("oioiAccount.subscribePlan")}</span>
+                          <ArrowRight
+                            className="h-4 w-4 opacity-80 transition-transform duration-150 group-hover:translate-x-0.5"
+                            strokeWidth={2}
+                          />
+                        </button>
+                        {subUnavailable ? (
+                          <button
+                            type="button"
+                            onClick={() => void refreshStatus(false)}
+                            disabled={refreshingStatus || syncing}
+                            className={cn(ACTION_PILL_CLASS, "h-11 px-4")}
+                          >
+                            <RefreshCw
+                              className={cn(
+                                "h-3.5 w-3.5",
+                                refreshingStatus && "animate-spin",
+                              )}
+                              strokeWidth={2}
+                            />
+                            <span>{t("oioiAccount.refreshStatusTip")}</span>
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   )}
                 </div>
 
                 {/* Card Footer: 7-Day Weekly Reset Countdown / Expiration + Renew/Upgrade Button */}
-                <div className="mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="min-w-0 flex-1">
-                    {hasSub && resolved ? (
-                      resolved.hasWeeklyLimit && countdownNode ? (
-                        resetDateText ? (
-                          <HoverTip
-                            content={`${t("oioiAccount.nextResetPrefix")}${resetDateText}`}
-                          >
-                            {countdownNode}
-                          </HoverTip>
-                        ) : (
-                          countdownNode
-                        )
-                      ) : endDateText ? (
-                        <div className="inline-flex max-w-full items-center gap-1.5 truncate text-[12px] text-zinc-400 dark:text-zinc-400">
-                          <span>{t("oioiAccount.expiresAtPrefix")}</span>
-                          <span className="font-mono font-medium text-zinc-600 tabular-nums dark:text-zinc-300">
-                            {endDateText}
-                          </span>
-                        </div>
-                      ) : null
-                    ) : null}
-                  </div>
+                {hasSub ? (
+                  <div className="mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="min-w-0 flex-1">
+                      {resolved ? (
+                        resolved.hasWeeklyLimit && countdownNode ? (
+                          resetDateText ? (
+                            <HoverTip
+                              content={`${t("oioiAccount.nextResetPrefix")}${resetDateText}`}
+                            >
+                              {countdownNode}
+                            </HoverTip>
+                          ) : (
+                            countdownNode
+                          )
+                        ) : endDateText ? (
+                          <div className="inline-flex max-w-full items-center gap-1.5 truncate text-[12px] text-zinc-400 dark:text-zinc-400">
+                            <span>{t("oioiAccount.expiresAtPrefix")}</span>
+                            <span className="font-mono font-medium text-zinc-600 tabular-nums dark:text-zinc-300">
+                              {endDateText}
+                            </span>
+                          </div>
+                        ) : null
+                      ) : null}
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setTopUpOpen(true)}
-                    className={PRIMARY_PILL_CLASS}
-                  >
-                    <Crown
-                      className="h-3.5 w-3.5 text-amber-300 dark:text-amber-500"
-                      strokeWidth={2}
-                    />
-                    <span>
-                      {hasSub
-                        ? t("oioiAccount.renewOrUpgrade")
-                        : t("oioiAccount.subscribePlan")}
-                    </span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setTopUpOpen(true)}
+                      className={PRIMARY_PILL_CLASS}
+                    >
+                      <Crown
+                        className="h-3.5 w-3.5 text-amber-300 dark:text-amber-500"
+                        strokeWidth={2}
+                      />
+                      <span>{t("oioiAccount.renewOrUpgrade")}</span>
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })()}

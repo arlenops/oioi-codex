@@ -27,7 +27,11 @@ pub(crate) mod validation;
 
 // 重新导出公共 API
 pub use claude::{import_from_claude, remove_server_from_claude, sync_single_server_to_claude};
-pub use codex::{import_from_codex, remove_server_from_codex, sync_single_server_to_codex};
+pub use codex::{
+    has_managed_builtin_image_mcp_in_codex_live, import_from_codex,
+    remove_managed_builtin_image_mcp_from_codex, remove_server_from_codex,
+    sync_single_server_to_codex,
+};
 pub use gemini::{import_from_gemini, remove_server_from_gemini, sync_single_server_to_gemini};
 pub use grokbuild::{
     import_from_grokbuild, remove_server_from_grokbuild, sync_single_server_to_grokbuild,

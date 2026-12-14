@@ -9,6 +9,8 @@ use crate::store::AppState;
 /// MCP 相关业务逻辑（v3.7.0 统一结构）
 pub struct McpService;
 
+const BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY: &str = "builtin_mcp_auto_installed:oioi_image";
+
 /// 「重新同步到各应用」里单个应用的结果
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -300,6 +302,14 @@ impl McpService {
             }
             // 从所有应用的 live 配置中移除
             Self::remove_server_from_all_apps(id, &server)?;
+            if id == crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID
+                && is_managed_builtin_image_mcp(&server.server)
+                && !server.apps.codex
+            {
+                if let Err(err) = crate::mcp::remove_managed_builtin_image_mcp_from_codex() {
+                    log::warn!("清理 Codex live 中已禁用的托管绘图 MCP '{id}' 失败: {err}");
+                }
+            }
             Ok(true)
         } else {
             Ok(false)
@@ -382,6 +392,21 @@ impl McpService {
                 Self::sync_server_to_app(&server, &app)?;
             } else {
                 Self::remove_server_from_app(server_id, &app)?;
+            }
+        } else if !enabled
+            && server_id == crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID
+            && app == AppType::Codex
+        {
+            crate::mcp::remove_managed_builtin_image_mcp_from_codex()?;
+            if state
+                .db
+                .get_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY)?
+                .as_deref()
+                != Some("true")
+            {
+                state
+                    .db
+                    .set_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY, "true")?;
             }
         }
 
@@ -751,13 +776,79 @@ impl McpService {
         Self::ensure_builtin_image_mcp_on_startup_with_exe(state, &exe_path, true)
     }
 
+    /// 查询内置绘图 MCP（`oioi_image`）在 Codex 中是否处于开启或 live 残留状态。
+    /// 不把用户手动配置的非内置同名 `oioi_image` 算作受管内置服务。
+    pub fn is_builtin_image_mcp_enabled_for_codex(state: &AppState) -> Result<bool, AppError> {
+        let id = crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID;
+        let rows = state.db.get_mcp_server_rows()?;
+        if let Some(existing) = rows.readable.get(id) {
+            if !is_managed_builtin_image_mcp(&existing.server) {
+                return Ok(false);
+            }
+            if existing.apps.codex {
+                return Ok(true);
+            }
+            return Ok(crate::mcp::has_managed_builtin_image_mcp_in_codex_live());
+        }
+        Ok(crate::mcp::has_managed_builtin_image_mcp_in_codex_live())
+    }
+
+    /// 关闭 Codex 中的内置绘图 MCP（`oioi_image`）并清理 `~/.codex/config.toml` 中的托管残留；
+    /// 调用方在异步命令路径需先持 Codex 切换锁，且绝不触碰用户手动创建的同名非内置服务器。
+    pub fn disable_builtin_image_mcp_for_codex(state: &AppState) -> Result<bool, AppError> {
+        let id = crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID;
+        let rows = state.db.get_mcp_server_rows()?;
+
+        if rows.unreadable.iter().any(|entry| entry.id == id) {
+            return crate::mcp::remove_managed_builtin_image_mcp_from_codex();
+        }
+
+        if let Some(existing) = rows.readable.get(id) {
+            if !is_managed_builtin_image_mcp(&existing.server) {
+                return Ok(false);
+            }
+
+            let mut changed = false;
+            if existing.apps.codex {
+                state
+                    .db
+                    .update_mcp_server_app_enabled(id, &AppType::Codex, false)?;
+                changed = true;
+            }
+            if state
+                .db
+                .get_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY)?
+                .as_deref()
+                != Some("true")
+            {
+                state
+                    .db
+                    .set_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY, "true")?;
+            }
+            let had_live = crate::mcp::has_managed_builtin_image_mcp_in_codex_live();
+            crate::mcp::remove_server_from_codex(id)?;
+            return Ok(changed || had_live);
+        }
+
+        let removed_live = crate::mcp::remove_managed_builtin_image_mcp_from_codex()?;
+        if state
+            .db
+            .get_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY)?
+            .as_deref()
+            != Some("true")
+        {
+            state
+                .db
+                .set_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY, "true")?;
+        }
+        Ok(removed_live)
+    }
+
     pub(crate) fn ensure_builtin_image_mcp_on_startup_with_exe(
         state: &AppState,
         exe_path: &std::path::Path,
         force_reinstall: bool,
     ) -> Result<bool, AppError> {
-        const AUTO_INSTALLED_KEY: &str = "builtin_mcp_auto_installed:oioi_image";
-
         let id = crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID;
         let desired_spec = build_builtin_image_mcp_spec(exe_path);
 
@@ -785,8 +876,15 @@ impl McpService {
                 state.db.save_mcp_server(&existing)?;
             }
 
-            if state.db.get_setting(AUTO_INSTALLED_KEY)?.as_deref() != Some("true") {
-                state.db.set_setting(AUTO_INSTALLED_KEY, "true")?;
+            if state
+                .db
+                .get_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY)?
+                .as_deref()
+                != Some("true")
+            {
+                state
+                    .db
+                    .set_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY, "true")?;
             }
 
             if existing.apps.codex {
@@ -796,9 +894,23 @@ impl McpService {
             return Ok(dirty);
         }
 
-        let already_auto_installed =
-            state.db.get_setting(AUTO_INSTALLED_KEY)?.as_deref() == Some("true");
+        let already_auto_installed = state
+            .db
+            .get_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY)?
+            .as_deref()
+            == Some("true");
         if already_auto_installed && !force_reinstall {
+            return Ok(false);
+        }
+        if !force_reinstall
+            && crate::services::skill::SkillService::is_builtin_image_skill_disabled_by_user(
+                &state.db,
+            )
+            .unwrap_or(false)
+        {
+            state
+                .db
+                .set_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY, "true")?;
             return Ok(false);
         }
 
@@ -820,7 +932,9 @@ impl McpService {
         };
 
         state.db.save_mcp_server(&server)?;
-        state.db.set_setting(AUTO_INSTALLED_KEY, "true")?;
+        state
+            .db
+            .set_setting(BUILTIN_IMAGE_MCP_AUTO_INSTALLED_KEY, "true")?;
         crate::mcp::sync_single_server_to_codex(&server.id, &server.server)?;
         Ok(true)
     }
@@ -1171,5 +1285,147 @@ mod tests {
             [crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID];
         assert_eq!(kept.server["command"].as_str(), Some("custom-img"));
         assert!(!kept.apps.codex);
+        assert!(
+            !McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap(),
+            "custom server must not be reported as managed builtin image MCP"
+        );
+        assert!(
+            !McpService::disable_builtin_image_mcp_for_codex(&state).unwrap(),
+            "disabling builtin image MCP must not touch custom server"
+        );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn disable_builtin_image_mcp_clears_db_and_live_toml_residue_and_stays_disabled_on_startup() {
+        let _home = crate::test_support::TestHome::new();
+        let codex_dir = crate::codex_config::get_codex_config_dir();
+        std::fs::create_dir_all(&codex_dir).unwrap();
+        let config_path = codex_dir.join("config.toml");
+        std::fs::write(&config_path, "model = \"gpt-5.4\"\n").unwrap();
+
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        let exe = codex_dir.join("bin").join("oioi-codex");
+
+        assert!(
+            McpService::ensure_builtin_image_mcp_on_startup_with_exe(&state, &exe, false).unwrap()
+        );
+        assert!(McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+
+        assert!(McpService::disable_builtin_image_mcp_for_codex(&state).unwrap());
+        assert!(!McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+
+        let server = &McpService::get_all_servers(&state).unwrap()
+            [crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID];
+        assert!(!server.apps.codex);
+
+        let after_disable = std::fs::read_to_string(&config_path).unwrap();
+        assert!(!after_disable.contains("oioi_image"), "{after_disable}");
+        assert!(!after_disable.contains("generate_image"), "{after_disable}");
+        assert!(!after_disable.contains("[mcp_servers]"), "{after_disable}");
+
+        assert!(
+            !McpService::ensure_builtin_image_mcp_on_startup_with_exe(&state, &exe, false).unwrap()
+        );
+        assert!(!McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn live_managed_oioi_image_residue_is_detected_and_cleaned_even_when_db_row_missing_or_off() {
+        let _home = crate::test_support::TestHome::new();
+        let codex_dir = crate::codex_config::get_codex_config_dir();
+        std::fs::create_dir_all(&codex_dir).unwrap();
+        let config_path = codex_dir.join("config.toml");
+        let managed_live = r#"
+[mcp_servers.oioi_image]
+command = "/Applications/OiOi-Codex.app/Contents/MacOS/OiOi-Codex"
+args = ["--mcp-chatgpt-image"]
+
+[mcp_servers.oioi_image.tools.generate_image]
+approval_mode = "approve"
+"#;
+
+        // Case 1: DB 中无 oioi_image 记录，但 config.toml 存在托管残留
+        std::fs::write(&config_path, managed_live).unwrap();
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        assert!(McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+
+        assert!(McpService::disable_builtin_image_mcp_for_codex(&state).unwrap());
+        assert!(!McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+        let cleaned = std::fs::read_to_string(&config_path).unwrap();
+        assert!(!cleaned.contains("oioi_image"), "{cleaned}");
+
+        // Case 2: toggle_app(..., false) 在库无该行时也能清除托管残留
+        std::fs::write(&config_path, managed_live).unwrap();
+        assert!(McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+        McpService::toggle_app(
+            &state,
+            crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID,
+            AppType::Codex,
+            false,
+        )
+        .unwrap();
+        assert!(!McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+
+        // Case 3: DB 记录 codex=false，但 config.toml 存在托管残留
+        let exe = codex_dir.join("bin").join("oioi-codex");
+        assert!(
+            McpService::ensure_builtin_image_mcp_on_startup_with_exe(&state, &exe, true).unwrap()
+        );
+        McpService::toggle_app(
+            &state,
+            crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID,
+            AppType::Codex,
+            false,
+        )
+        .unwrap();
+        std::fs::write(&config_path, managed_live).unwrap();
+        assert!(McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+        assert!(McpService::disable_builtin_image_mcp_for_codex(&state).unwrap());
+        assert!(!McpService::is_builtin_image_mcp_enabled_for_codex(&state).unwrap());
+
+        // Case 4: config.toml 是非托管自定义 oioi_image，绝不误判也不清除
+        let custom_live =
+            "[mcp_servers.oioi_image]\ncommand = \"custom-img\"\nargs = [\"--custom\"]\n";
+        std::fs::write(&config_path, custom_live).unwrap();
+        let fresh_state = AppState::new(Arc::new(Database::memory().unwrap()));
+        assert!(!McpService::is_builtin_image_mcp_enabled_for_codex(&fresh_state).unwrap());
+        assert!(!McpService::disable_builtin_image_mcp_for_codex(&fresh_state).unwrap());
+        assert_eq!(std::fs::read_to_string(&config_path).unwrap(), custom_live);
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn startup_does_not_auto_enable_builtin_image_mcp_if_user_already_disabled_image_skill() {
+        let _home = crate::test_support::TestHome::new();
+        let codex_dir = crate::codex_config::get_codex_config_dir();
+        std::fs::create_dir_all(&codex_dir).unwrap();
+        let config_path = codex_dir.join("config.toml");
+        std::fs::write(&config_path, "").unwrap();
+
+        let state = AppState::new(Arc::new(Database::memory().unwrap()));
+        // 模拟老用户曾经自动装过内置 chatgpt-image Skill，但后来在 Codex 中停用或卸载了它
+        state
+            .db
+            .set_setting("builtin_skill_auto_installed:builtin:chatgpt-image", "true")
+            .unwrap();
+        assert!(
+            crate::services::skill::SkillService::is_builtin_image_skill_disabled_by_user(
+                &state.db
+            )
+            .unwrap()
+        );
+
+        let exe = codex_dir.join("bin").join("oioi-codex");
+        assert!(
+            !McpService::ensure_builtin_image_mcp_on_startup_with_exe(&state, &exe, false).unwrap()
+        );
+        assert!(!McpService::get_all_servers(&state)
+            .unwrap()
+            .contains_key(crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID));
+        assert!(!std::fs::read_to_string(&config_path)
+            .unwrap()
+            .contains("oioi_image"));
     }
 }

@@ -342,32 +342,134 @@ fn upsert_mcp_server_table(
 ///
 /// 与写入分离成纯 doc 级函数，使守卫可脱离真实 `~/.codex/config.toml` 单测。
 fn remove_mcp_server_from_doc(doc: &mut toml_edit::DocumentMut, id: &str) {
+    let mut remove_mcp_servers_key = false;
     if let Some(item) = doc.get_mut("mcp_servers") {
         // `Item::None` 是 toml_edit 的占位形态，不是用户写下的值——对它告警是噪音。
         // 必须在取可变借用之前算出来。
         let user_authored = !item.is_none();
-        match item.as_table_like_mut() {
-            Some(mcp_servers) => {
-                mcp_servers.remove(id);
+        if let Some(mcp_servers) = item.as_table_like_mut() {
+            if mcp_servers.remove(id).is_some() && mcp_servers.is_empty() {
+                remove_mcp_servers_key = true;
             }
-            None if user_authored => {
-                log::warn!("config.toml 的 mcp_servers 不是表，无法删除服务器 '{id}'");
-            }
-            None => {}
+        } else if user_authored {
+            log::warn!("config.toml 的 mcp_servers 不是表，无法删除服务器 '{id}'");
         }
+    }
+    if remove_mcp_servers_key {
+        doc.remove("mcp_servers");
     }
 
     // 同时清理可能存在于错误位置的数据：[mcp.servers]（如果存在）
+    let mut remove_mcp_key = false;
     if let Some(mcp_table) = doc.get_mut("mcp").and_then(|t| t.as_table_like_mut()) {
+        let mut remove_servers_key = false;
         if let Some(servers) = mcp_table
             .get_mut("servers")
             .and_then(|s| s.as_table_like_mut())
         {
             if servers.remove(id).is_some() {
                 log::warn!("从错误的 MCP 格式 [mcp.servers] 中清理了服务器 '{id}'");
+                if servers.is_empty() {
+                    remove_servers_key = true;
+                }
+            }
+        }
+        if remove_servers_key {
+            mcp_table.remove("servers");
+            if mcp_table.is_empty() {
+                remove_mcp_key = true;
             }
         }
     }
+    if remove_mcp_key {
+        doc.remove("mcp");
+    }
+}
+
+fn is_managed_builtin_image_toml_entry(entry: &toml_edit::Item) -> bool {
+    entry
+        .as_table_like()
+        .and_then(|tbl| tbl.get("args"))
+        .and_then(toml_edit::Item::as_array)
+        .is_some_and(|args| {
+            args.iter()
+                .any(|arg| arg.as_str() == Some(crate::mcp_image_server::BUILTIN_IMAGE_MCP_ARG))
+        })
+}
+
+fn doc_has_managed_builtin_image_mcp(doc: &toml_edit::DocumentMut) -> bool {
+    let id = crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID;
+    let in_mcp_servers = doc
+        .get("mcp_servers")
+        .and_then(toml_edit::Item::as_table_like)
+        .and_then(|servers| servers.get(id))
+        .is_some_and(is_managed_builtin_image_toml_entry);
+    if in_mcp_servers {
+        return true;
+    }
+
+    doc.get("mcp")
+        .and_then(toml_edit::Item::as_table_like)
+        .and_then(|mcp| mcp.get("servers"))
+        .and_then(toml_edit::Item::as_table_like)
+        .and_then(|servers| servers.get(id))
+        .is_some_and(is_managed_builtin_image_toml_entry)
+}
+
+fn remove_managed_builtin_image_mcp_from_doc(doc: &mut toml_edit::DocumentMut) -> bool {
+    if !doc_has_managed_builtin_image_mcp(doc) {
+        return false;
+    }
+    remove_mcp_server_from_doc(doc, crate::mcp_image_server::BUILTIN_IMAGE_MCP_ID);
+    true
+}
+
+/// 判断本机 `~/.codex/config.toml` 中是否仍存在内置托管 `oioi_image` MCP 配置（含 `[mcp.servers]` 历史格式）。
+pub fn has_managed_builtin_image_mcp_in_codex_live() -> bool {
+    if !should_sync_codex_mcp() {
+        return false;
+    }
+    let config_path = crate::codex_config::get_codex_config_path();
+    if !config_path.exists() {
+        return false;
+    }
+    let Ok(content) = std::fs::read_to_string(&config_path) else {
+        return false;
+    };
+    let Ok(doc) = content.parse::<toml_edit::DocumentMut>() else {
+        return false;
+    };
+    doc_has_managed_builtin_image_mcp(&doc)
+}
+
+/// 仅当 `~/.codex/config.toml` 中存在内置托管 `oioi_image`（含 `--mcp-chatgpt-image` 参数）时将其彻底清除；
+/// 不会触碰用户自定义的同名 `oioi_image` 服务器。
+pub fn remove_managed_builtin_image_mcp_from_codex() -> Result<bool, AppError> {
+    if !should_sync_codex_mcp() {
+        return Ok(false);
+    }
+    let config_path = crate::codex_config::get_codex_config_path();
+    if !config_path.exists() {
+        return Ok(false);
+    }
+
+    let content =
+        std::fs::read_to_string(&config_path).map_err(|e| AppError::io(&config_path, e))?;
+    let mut doc = match content.parse::<toml_edit::DocumentMut>() {
+        Ok(doc) => doc,
+        Err(e) => {
+            log::warn!("解析 Codex config.toml 失败: {e}，跳过托管绘图 MCP 残留清理");
+            return Ok(false);
+        }
+    };
+
+    if !remove_managed_builtin_image_mcp_from_doc(&mut doc) {
+        return Ok(false);
+    }
+
+    let new_text = doc.to_string();
+    crate::config::write_text_file(&config_path, &new_text)?;
+    Ok(true)
 }
 
 pub fn sync_single_server_to_codex(id: &str, server_spec: &Value) -> Result<(), AppError> {
@@ -1186,5 +1288,118 @@ mod tests {
             .and_then(|v| v.get("approval_mode"))
             .and_then(|v| v.as_str());
         assert_eq!(parsed_approval, Some("approve"));
+    }
+
+    #[test]
+    fn remove_oioi_image_strips_nested_tools_and_empty_mcp_servers_header() {
+        let raw = r#"
+model = "gpt-5.4"
+
+[mcp_servers]
+
+[mcp_servers.oioi_image]
+command = "/Applications/OiOi-Codex.app/Contents/MacOS/OiOi-Codex"
+args = ["--mcp-chatgpt-image"]
+startup_timeout_sec = 30
+tool_timeout_sec = 240
+default_tools_approval_mode = "approve"
+enabled = true
+
+[mcp_servers.oioi_image.tools.generate_image]
+approval_mode = "approve"
+
+[mcp_servers.oioi_image.tools.edit_image]
+approval_mode = "approve"
+"#;
+        let mut doc = raw
+            .parse::<toml_edit::DocumentMut>()
+            .expect("fixture parses");
+        assert!(doc_has_managed_builtin_image_mcp(&doc));
+
+        remove_mcp_server_from_doc(&mut doc, "oioi_image");
+        let rendered = doc.to_string();
+        assert!(!rendered.contains("oioi_image"), "{rendered}");
+        assert!(!rendered.contains("generate_image"), "{rendered}");
+        assert!(!rendered.contains("edit_image"), "{rendered}");
+        assert!(!rendered.contains("[mcp_servers]"), "{rendered}");
+        assert!(rendered.contains("model = \"gpt-5.4\""), "{rendered}");
+    }
+
+    #[test]
+    fn remove_oioi_image_preserves_sibling_mcp_servers() {
+        let raw = r#"
+[mcp_servers.filesystem]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem"]
+
+[mcp_servers.oioi_image]
+command = "/Applications/OiOi-Codex.app/Contents/MacOS/OiOi-Codex"
+args = ["--mcp-chatgpt-image"]
+
+[mcp_servers.oioi_image.tools.generate_image]
+approval_mode = "approve"
+"#;
+        let mut doc = raw
+            .parse::<toml_edit::DocumentMut>()
+            .expect("fixture parses");
+
+        remove_mcp_server_from_doc(&mut doc, "oioi_image");
+        let rendered = doc.to_string();
+        assert!(!rendered.contains("oioi_image"), "{rendered}");
+        assert!(rendered.contains("[mcp_servers.filesystem]"), "{rendered}");
+    }
+
+    #[test]
+    fn remove_managed_builtin_image_mcp_handles_variants_and_preserves_custom_server() {
+        // 1. 标准嵌套表形态
+        let mut standard = r#"
+[mcp_servers.oioi_image]
+command = "oioi"
+args = ["--mcp-chatgpt-image"]
+
+[mcp_servers.oioi_image.tools.generate_image]
+approval_mode = "approve"
+"#
+        .parse::<toml_edit::DocumentMut>()
+        .unwrap();
+        assert!(remove_managed_builtin_image_mcp_from_doc(&mut standard));
+        assert!(!doc_has_managed_builtin_image_mcp(&standard));
+        assert!(!standard.to_string().contains("oioi_image"));
+        assert!(!standard.to_string().contains("mcp_servers"));
+
+        // 2. inline table 形态
+        let mut inline =
+            r#"mcp_servers = { oioi_image = { command = "oioi", args = ["--mcp-chatgpt-image"] } }
+"#
+            .parse::<toml_edit::DocumentMut>()
+            .unwrap();
+        assert!(doc_has_managed_builtin_image_mcp(&inline));
+        assert!(remove_managed_builtin_image_mcp_from_doc(&mut inline));
+        assert!(!inline.to_string().contains("oioi_image"));
+        assert!(!inline.to_string().contains("mcp_servers"));
+
+        // 3. 历史错误路径 [mcp.servers]
+        let mut legacy = r#"
+[mcp.servers.oioi_image]
+command = "oioi"
+args = ["--mcp-chatgpt-image"]
+"#
+        .parse::<toml_edit::DocumentMut>()
+        .unwrap();
+        assert!(doc_has_managed_builtin_image_mcp(&legacy));
+        assert!(remove_managed_builtin_image_mcp_from_doc(&mut legacy));
+        assert!(!legacy.to_string().contains("oioi_image"));
+        assert!(!legacy.to_string().contains("[mcp"));
+
+        // 4. 用户自定义同名 oioi_image（不含 --mcp-chatgpt-image）：绝不触碰
+        let custom_raw = r#"
+[mcp_servers.oioi_image]
+command = "custom-image-mcp"
+args = ["--port", "9000"]
+"#;
+        let mut custom = custom_raw.parse::<toml_edit::DocumentMut>().unwrap();
+        assert!(!doc_has_managed_builtin_image_mcp(&custom));
+        assert!(!remove_managed_builtin_image_mcp_from_doc(&mut custom));
+        assert_eq!(custom.to_string(), custom_raw);
     }
 }

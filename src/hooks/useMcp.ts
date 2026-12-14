@@ -1,8 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { mcpApi } from "@/lib/api/mcp";
 import type { McpServer, McpServersMap } from "@/types";
 import type { AppId } from "@/lib/api/types";
 import { runSequentialBulkAction } from "@/lib/utils/sequentialBulkAction";
+
+function invalidateMcpAndBuiltinSkills(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
+    queryClient.invalidateQueries({ queryKey: ["skills", "builtin"] }),
+  ]);
+}
 
 /**
  * 查询所有 MCP 服务器（统一管理）
@@ -27,8 +39,7 @@ export function useUpsertMcpServer() {
     mutationFn: (server: McpServer) => mcpApi.upsertUnifiedServer(server),
     // The database is updated before live configs are synchronized, so an
     // error can still leave a persisted change that the list must reflect.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
+    onSettled: () => invalidateMcpAndBuiltinSkills(queryClient),
   });
 }
 
@@ -48,8 +59,7 @@ export function useBulkToggleMcpApp() {
       runSequentialBulkAction(serverIds, (serverId) =>
         mcpApi.toggleApp(serverId, app, enabled),
       ),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
+    onSettled: () => invalidateMcpAndBuiltinSkills(queryClient),
   });
 }
 
@@ -88,8 +98,7 @@ export function useToggleMcpApp() {
     },
     // The backend may update the database before a live-config write fails.
     // Always refresh so the UI reflects the persisted state after an error.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
+    onSettled: () => invalidateMcpAndBuiltinSkills(queryClient),
   });
 }
 
@@ -102,8 +111,7 @@ export function useDeleteMcpServer() {
     mutationFn: (id: string) => mcpApi.deleteUnifiedServer(id),
     // Deletion reaches the database before live-config cleanup, so refresh
     // after both success and failure to avoid operating on a removed entry.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
+    onSettled: () => invalidateMcpAndBuiltinSkills(queryClient),
   });
 }
 
@@ -114,8 +122,7 @@ export function useResyncMcpToApps() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (apps?: AppId[]) => mcpApi.resyncToApps(apps),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
+    onSettled: () => invalidateMcpAndBuiltinSkills(queryClient),
   });
 }
 
@@ -128,7 +135,6 @@ export function useImportMcpFromApps() {
     mutationFn: () => mcpApi.importFromApps(),
     // 后端是 best-effort 导入：部分应用失败会返回错误，但其余应用的
     // 服务器已经入库，失败时也要刷新列表。
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: ["mcp", "all"] }),
+    onSettled: () => invalidateMcpAndBuiltinSkills(queryClient),
   });
 }

@@ -31,6 +31,8 @@ pub struct BuiltinSkillInfo {
     pub installed: bool,
     pub installed_id: Option<String>,
     pub enabled_in_codex: bool,
+    #[serde(default)]
+    pub mcp_enabled_in_codex: bool,
     pub update_available: bool,
 }
 
@@ -76,6 +78,18 @@ fn is_builtin_auto_install_done(db: &Arc<Database>, id: &str) -> Result<bool> {
 fn mark_builtin_auto_install_done(db: &Arc<Database>, id: &str) -> Result<()> {
     db.set_setting(&builtin_skill_auto_installed_setting_key(id), "true")?;
     Ok(())
+}
+
+pub(crate) fn is_builtin_image_skill_disabled_by_user(db: &Arc<Database>) -> Result<bool> {
+    const BUILTIN_IMAGE_ID: &str = "builtin:chatgpt-image";
+    if !is_builtin_auto_install_done(db, BUILTIN_IMAGE_ID)? {
+        return Ok(false);
+    }
+    let installed = db.get_all_installed_skills()?;
+    let enabled = installed
+        .get(BUILTIN_IMAGE_ID)
+        .is_some_and(|skill| skill.apps.is_enabled_for(&AppType::Codex));
+    Ok(!enabled)
 }
 
 fn has_external_codex_skill_conflict(ssot_dir: &Path, directory: &str) -> bool {
@@ -148,6 +162,7 @@ fn build_builtin_info(
         installed: existing.is_some(),
         installed_id: existing.map(|skill| skill.id.clone()),
         enabled_in_codex: existing.is_some_and(|skill| skill.apps.is_enabled_for(&AppType::Codex)),
+        mcp_enabled_in_codex: false,
         update_available: existing
             .is_some_and(|skill| skill.content_hash.as_deref() != Some(content_hash.as_str())),
         content_hash,
@@ -248,6 +263,10 @@ impl SkillService {
     pub fn ensure_builtin_skills_on_startup(db: &Arc<Database>) -> Result<usize> {
         let ssot_dir = Self::get_ssot_dir()?;
         Self::ensure_builtin_skills_on_startup_in(&ssot_dir, db)
+    }
+
+    pub(crate) fn is_builtin_image_skill_disabled_by_user(db: &Arc<Database>) -> Result<bool> {
+        self::is_builtin_image_skill_disabled_by_user(db)
     }
 
     pub(super) fn ensure_builtin_skills_on_startup_in(
