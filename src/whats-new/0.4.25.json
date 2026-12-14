@@ -1,0 +1,15 @@
+{
+  "version": "0.4.25",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复切换为 Codex 官方版后被后台同步自动跳回镜像版的问题",
+      "en": "Fixed background OiOi sync forcibly switching Codex Official back to Codex Mirror"
+    },
+    {
+      "type": "improve",
+      "zh": "手动重新同步区分实时写入与仅刷新缓存提示，避免误导",
+      "en": "Manual resync now reports clearly when preserving another active Codex provider"
+    }
+  ]
+}

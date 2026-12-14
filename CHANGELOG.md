@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.25] - 2026-12-14
+
+### Fixed
+
+- Preserved the active Codex provider during background and resync `oioi_account_bootstrap` / `bootstrap_and_sync` calls ([oioi_account.rs](src-tauri/src/oioi_account.rs)): introduced `SyncProviderActivation::PreserveExistingCurrent` so refreshing `oioi-managed` only updates database rows when another mode (such as `codex-official`) is active instead of hijacking `ProviderService::switch` back to `Codex Mirror` or overwriting live `~/.codex/` config, while keeping `ForceActivate` for explicit `login_and_bootstrap` and `set_model`.
+- Added `syncedToLive` (`synced_to_live`) to `OiOiBootstrapView` ([oioi_account.rs](src-tauri/src/oioi_account.rs), [oioiAccount.ts](src/lib/api/oioiAccount.ts)) and updated manual resync toast copy in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) with regression tests ([oioi_account.rs](src-tauri/src/oioi_account.rs), [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx)).
+
 ## [0.4.24] - 2026-12-12
 
 ### Changed

@@ -284,7 +284,11 @@ export function OiOiAccountPanel({
         onUnreadPortalCountChange?.(data.unreadPortalCount ?? 0);
         onProvidersMutated?.();
         if (!silent) {
-          toast.success("已同步 OiOi 托管配置到 Codex");
+          toast.success(
+            data.syncedToLive === false
+              ? "已刷新 OiOi 托管配置（当前仍保持其他算力模式）"
+              : "已同步 OiOi 托管配置到 Codex",
+          );
         }
       } catch (err) {
         const msg = errorMessage(err, "同步 OiOi 托管配置失败");

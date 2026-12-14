@@ -724,6 +724,7 @@ pub struct OiOiBootstrapView {
     pub models: Vec<String>,
     pub masked_api_key: String,
     pub config_ready: bool,
+    pub synced_to_live: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1716,12 +1717,28 @@ async fn get_authed_session() -> Result<(reqwest::Client, OiOiSession), String> 
     Ok((client, session))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SyncProviderActivation {
+    /// 始终激活托管供应商（显式登录 OiOi 账号、在托管面板保存/设置模型等主动操作）
+    ForceActivate,
+    /// 仅在首次创建托管供应商或当前无激活供应商时激活；若托管供应商已存在且用户已切换到其它模式（如 Codex官方版），仅刷新 DB，绝不抢切。
+    PreserveExistingCurrent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SyncProviderOutcome {
+    chosen_model: String,
+    switched_to_managed: bool,
+    managed_active: bool,
+}
+
 struct SyncProviderParams<'a> {
     base_url: &'a str,
     site_url: &'a str,
     api_key: &'a str,
     forced_model: Option<&'a str>,
     fallback_model: &'a str,
+    activation: SyncProviderActivation,
 }
 
 fn extract_provider_endpoints(existing: &Provider) -> (String, String) {
@@ -1739,11 +1756,10 @@ fn extract_provider_endpoints(existing: &Provider) -> (String, String) {
     (base_url, site_url)
 }
 
-fn sync_provider_blocking(
+fn sync_provider_core(
     state: &AppState,
-    app_handle: &AppHandle,
     params: SyncProviderParams<'_>,
-) -> Result<String, String> {
+) -> Result<SyncProviderOutcome, String> {
     let existing = state
         .db
         .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
@@ -1757,6 +1773,7 @@ fn sync_provider_blocking(
         params.fallback_model,
     )?;
 
+    let created_first_time = existing.is_none();
     if existing.is_some() {
         ProviderService::update(
             state,
@@ -1770,9 +1787,36 @@ fn sync_provider_blocking(
     }
 
     let current = ProviderService::current(state, AppType::Codex).map_err(|e| e.to_string())?;
-    if current != OIOI_MANAGED_PROVIDER_ID {
+    let should_switch = current != OIOI_MANAGED_PROVIDER_ID
+        && (matches!(params.activation, SyncProviderActivation::ForceActivate)
+            || created_first_time
+            || current.trim().is_empty());
+
+    if should_switch {
         ProviderService::switch(state, AppType::Codex, OIOI_MANAGED_PROVIDER_ID)
             .map_err(|e| e.to_string())?;
+        return Ok(SyncProviderOutcome {
+            chosen_model,
+            switched_to_managed: true,
+            managed_active: true,
+        });
+    }
+
+    Ok(SyncProviderOutcome {
+        chosen_model,
+        switched_to_managed: false,
+        managed_active: current == OIOI_MANAGED_PROVIDER_ID,
+    })
+}
+
+fn sync_provider_blocking(
+    state: &AppState,
+    app_handle: &AppHandle,
+    params: SyncProviderParams<'_>,
+) -> Result<SyncProviderOutcome, String> {
+    let outcome = sync_provider_core(state, params)?;
+    if outcome.switched_to_managed {
+        crate::tray::refresh_tray_menu(app_handle);
         let _ = app_handle.emit(
             "provider-switched",
             json!({
@@ -1781,7 +1825,7 @@ fn sync_provider_blocking(
             }),
         );
     }
-    Ok(chosen_model)
+    Ok(outcome)
 }
 
 pub async fn login_and_bootstrap(
@@ -1852,12 +1896,21 @@ pub async fn login_and_bootstrap(
         save_session_to_disk(&session)?;
     }
 
-    bootstrap_and_sync(app, state).await
+    bootstrap_and_sync_with_activation(app, state, SyncProviderActivation::ForceActivate).await
 }
 
 pub async fn bootstrap_and_sync(
     app: &AppHandle,
     state: &AppState,
+) -> Result<OiOiBootstrapView, String> {
+    bootstrap_and_sync_with_activation(app, state, SyncProviderActivation::PreserveExistingCurrent)
+        .await
+}
+
+async fn bootstrap_and_sync_with_activation(
+    app: &AppHandle,
+    state: &AppState,
+    activation: SyncProviderActivation,
 ) -> Result<OiOiBootstrapView, String> {
     let (client, session) = get_authed_session().await?;
     let url = format!("{}/api/codex/bootstrap", session.origin);
@@ -1899,7 +1952,7 @@ pub async fn bootstrap_and_sync(
     let site_url_for_task = site_url.clone();
     let api_key = payload.provider.api_key.clone();
     let fallback_model = payload.provider.default_model.clone();
-    let chosen_model = tokio::task::spawn_blocking(move || {
+    let outcome = tokio::task::spawn_blocking(move || {
         sync_provider_blocking(
             &app_state,
             &app_handle,
@@ -1909,6 +1962,7 @@ pub async fn bootstrap_and_sync(
                 api_key: &api_key,
                 forced_model: None,
                 fallback_model: &fallback_model,
+                activation,
             },
         )
     })
@@ -1926,11 +1980,12 @@ pub async fn bootstrap_and_sync(
         desktop_zh_entitlement,
         base_url,
         site_url,
-        current_model: chosen_model,
+        current_model: outcome.chosen_model,
         default_model: payload.provider.default_model,
         models: payload.provider.models,
         masked_api_key: mask_api_key(&payload.provider.api_key),
         config_ready: true,
+        synced_to_live: outcome.managed_active,
     })
 }
 
@@ -2021,8 +2076,10 @@ pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Resu
                 api_key: &api_key,
                 forced_model: Some(&target),
                 fallback_model: &target,
+                activation: SyncProviderActivation::ForceActivate,
             },
         )
+        .map(|outcome| outcome.chosen_model)
     })
     .await
     .map_err(|e| format!("更新模型配置任务失败: {e}"))?
@@ -5681,5 +5738,283 @@ mod tests {
         );
         assert!(verify_desktop_zh_entitlement_sig(&session));
         assert!(!is_desktop_zh_launch_authorized_for_session(Some(&session)));
+    }
+
+    struct SyncTestHome {
+        _dir: tempfile::TempDir,
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    impl SyncTestHome {
+        fn new() -> Self {
+            let dir = tempfile::TempDir::new().expect("temp home");
+            let saved = ["HOME", "USERPROFILE", "CC_SWITCH_TEST_HOME"]
+                .into_iter()
+                .map(|key| {
+                    let old = std::env::var_os(key);
+                    std::env::set_var(key, dir.path());
+                    (key, old)
+                })
+                .collect();
+            crate::settings::reload_settings().expect("reload test settings");
+            Self { _dir: dir, saved }
+        }
+    }
+
+    impl Drop for SyncTestHome {
+        fn drop(&mut self) {
+            for (key, old) in self.saved.drain(..) {
+                match old {
+                    Some(value) => std::env::set_var(key, value),
+                    None => std::env::remove_var(key),
+                }
+            }
+            let _ = crate::settings::reload_settings();
+        }
+    }
+
+    fn make_codex_official_provider() -> Provider {
+        let mut official = Provider::with_id(
+            crate::database::CODEX_OFFICIAL_PROVIDER_ID.to_string(),
+            "Codex Official".to_string(),
+            json!({ "auth": {}, "config": "" }),
+            None,
+        );
+        official.category = Some("official".to_string());
+        official
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn sync_provider_preserve_current_does_not_hijack_codex_official() {
+        let _home = SyncTestHome::new();
+        let db = std::sync::Arc::new(crate::database::Database::memory().expect("memory db"));
+        let official = make_codex_official_provider();
+        db.save_provider(&AppType::Codex, &official)
+            .expect("save codex-official");
+        let state = AppState::new(db);
+
+        // Initial managed creation activates oioi-managed.
+        let first = sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://api.oioibot.com/v1",
+                site_url: "https://api.oioibot.com",
+                api_key: "sk-initial-001",
+                forced_model: None,
+                fallback_model: "gpt-5.3-codex",
+                activation: SyncProviderActivation::ForceActivate,
+            },
+        )
+        .expect("initial sync");
+        assert!(first.managed_active);
+        assert_eq!(
+            ProviderService::current(&state, AppType::Codex).unwrap(),
+            OIOI_MANAGED_PROVIDER_ID
+        );
+
+        // User switches to Codex Official.
+        ProviderService::switch(
+            &state,
+            AppType::Codex,
+            crate::database::CODEX_OFFICIAL_PROVIDER_ID,
+        )
+        .expect("switch to codex-official");
+        assert_eq!(
+            ProviderService::current(&state, AppType::Codex).unwrap(),
+            crate::database::CODEX_OFFICIAL_PROVIDER_ID
+        );
+
+        // In-flight or remount bootstrap completes afterwards with PreserveExistingCurrent:
+        // DB row must be refreshed, but Codex Official must remain active and live files untouched.
+        let outcome = sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://new-relay.oioibot.com/v1",
+                site_url: "https://new-relay.oioibot.com",
+                api_key: "sk-refreshed-999",
+                forced_model: None,
+                fallback_model: "gpt-6-new",
+                activation: SyncProviderActivation::PreserveExistingCurrent,
+            },
+        )
+        .expect("preserve current sync");
+
+        assert!(!outcome.switched_to_managed);
+        assert!(!outcome.managed_active);
+        assert_eq!(
+            ProviderService::current(&state, AppType::Codex).unwrap(),
+            crate::database::CODEX_OFFICIAL_PROVIDER_ID
+        );
+
+        let managed_row = state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            .unwrap()
+            .expect("managed row exists");
+        assert_eq!(
+            managed_row.settings_config.pointer("/auth/OPENAI_API_KEY"),
+            Some(&json!("sk-refreshed-999"))
+        );
+        let managed_toml = managed_row
+            .settings_config
+            .get("config")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(managed_toml.contains("https://new-relay.oioibot.com/v1"));
+
+        let live_config = std::fs::read_to_string(crate::codex_config::get_codex_config_path())
+            .unwrap_or_default();
+        assert!(
+            !live_config.contains("new-relay.oioibot.com")
+                && !live_config.contains("sk-refreshed-999"),
+            "live config.toml must not be overwritten while codex-official is active: {live_config}"
+        );
+        let auth_path = crate::codex_config::get_codex_auth_path();
+        if auth_path.exists() {
+            let live_auth = std::fs::read_to_string(auth_path).unwrap_or_default();
+            assert!(
+                !live_auth.contains("sk-refreshed-999"),
+                "live auth.json must not receive managed key while codex-official is active"
+            );
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn sync_provider_preserve_current_updates_live_when_managed_active() {
+        let _home = SyncTestHome::new();
+        let db = std::sync::Arc::new(crate::database::Database::memory().expect("memory db"));
+        let state = AppState::new(db);
+
+        sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://api.oioibot.com/v1",
+                site_url: "https://api.oioibot.com",
+                api_key: "sk-initial-001",
+                forced_model: None,
+                fallback_model: "gpt-5.3-codex",
+                activation: SyncProviderActivation::ForceActivate,
+            },
+        )
+        .expect("initial sync");
+
+        let outcome = sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://updated.oioibot.com/v1",
+                site_url: "https://updated.oioibot.com",
+                api_key: "sk-updated-222",
+                forced_model: None,
+                fallback_model: "gpt-5.3-codex",
+                activation: SyncProviderActivation::PreserveExistingCurrent,
+            },
+        )
+        .expect("update managed live");
+
+        assert!(!outcome.switched_to_managed);
+        assert!(outcome.managed_active);
+        assert_eq!(
+            ProviderService::current(&state, AppType::Codex).unwrap(),
+            OIOI_MANAGED_PROVIDER_ID
+        );
+
+        let live_config = std::fs::read_to_string(crate::codex_config::get_codex_config_path())
+            .expect("live config.toml exists");
+        assert!(live_config.contains("https://updated.oioibot.com/v1"));
+        assert!(
+            live_config.contains("sk-updated-222"),
+            "live config.toml must contain updated experimental_bearer_token: {live_config}"
+        );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn sync_provider_force_activate_switches_back_to_managed() {
+        let _home = SyncTestHome::new();
+        let db = std::sync::Arc::new(crate::database::Database::memory().expect("memory db"));
+        let official = make_codex_official_provider();
+        db.save_provider(&AppType::Codex, &official)
+            .expect("save codex-official");
+        let state = AppState::new(db);
+
+        sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://api.oioibot.com/v1",
+                site_url: "https://api.oioibot.com",
+                api_key: "sk-initial-001",
+                forced_model: None,
+                fallback_model: "gpt-5.3-codex",
+                activation: SyncProviderActivation::ForceActivate,
+            },
+        )
+        .expect("initial sync");
+
+        ProviderService::switch(
+            &state,
+            AppType::Codex,
+            crate::database::CODEX_OFFICIAL_PROVIDER_ID,
+        )
+        .expect("switch to codex-official");
+
+        let outcome = sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://api.oioibot.com/v1",
+                site_url: "https://api.oioibot.com",
+                api_key: "sk-relogin-333",
+                forced_model: None,
+                fallback_model: "gpt-5.3-codex",
+                activation: SyncProviderActivation::ForceActivate,
+            },
+        )
+        .expect("force activate on explicit login");
+
+        assert!(outcome.switched_to_managed);
+        assert!(outcome.managed_active);
+        assert_eq!(
+            ProviderService::current(&state, AppType::Codex).unwrap(),
+            OIOI_MANAGED_PROVIDER_ID
+        );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn sync_provider_preserve_current_activates_when_managed_created_first_time() {
+        let _home = SyncTestHome::new();
+        let db = std::sync::Arc::new(crate::database::Database::memory().expect("memory db"));
+        let official = make_codex_official_provider();
+        db.save_provider(&AppType::Codex, &official)
+            .expect("save codex-official");
+        db.set_current_provider(&AppType::Codex, crate::database::CODEX_OFFICIAL_PROVIDER_ID)
+            .expect("set current db");
+        crate::settings::set_current_provider(
+            &AppType::Codex,
+            Some(crate::database::CODEX_OFFICIAL_PROVIDER_ID),
+        )
+        .expect("set current settings");
+        let state = AppState::new(db);
+
+        let outcome = sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://api.oioibot.com/v1",
+                site_url: "https://api.oioibot.com",
+                api_key: "sk-first-time-444",
+                forced_model: None,
+                fallback_model: "gpt-5.3-codex",
+                activation: SyncProviderActivation::PreserveExistingCurrent,
+            },
+        )
+        .expect("first time creation sync");
+
+        assert!(outcome.switched_to_managed);
+        assert!(outcome.managed_active);
+        assert_eq!(
+            ProviderService::current(&state, AppType::Codex).unwrap(),
+            OIOI_MANAGED_PROVIDER_ID
+        );
     }
 }

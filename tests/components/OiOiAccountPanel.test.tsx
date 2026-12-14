@@ -1131,4 +1131,33 @@ describe("OiOiAccountPanel", () => {
     expect(onSkillsMutated).not.toHaveBeenCalled();
     expect(mocks.toastError).toHaveBeenCalledWith("disk full");
   });
+
+  it("shows distinct toast on manual resync depending on syncedToLive", async () => {
+    mocks.bootstrap.mockResolvedValue(makeBootstrap({ syncedToLive: false }));
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const resyncBtn = screen.getByRole("button", {
+      name: "oioiAccount.resync",
+    });
+
+    await act(async () => {
+      fireEvent.click(resyncBtn);
+      await Promise.resolve();
+    });
+
+    expect(mocks.toastSuccess).toHaveBeenLastCalledWith(
+      "已刷新 OiOi 托管配置（当前仍保持其他算力模式）",
+    );
+
+    mocks.bootstrap.mockResolvedValue(makeBootstrap({ syncedToLive: true }));
+    await act(async () => {
+      fireEvent.click(resyncBtn);
+      await Promise.resolve();
+    });
+
+    expect(mocks.toastSuccess).toHaveBeenLastCalledWith(
+      "已同步 OiOi 托管配置到 Codex",
+    );
+  });
 });

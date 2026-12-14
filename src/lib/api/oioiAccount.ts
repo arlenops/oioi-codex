@@ -122,6 +122,7 @@ export interface OiOiBootstrapView {
   models: string[];
   maskedApiKey: string;
   configReady: boolean;
+  syncedToLive?: boolean;
 }
 
 export interface OiOiStatusView {
