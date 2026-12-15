@@ -30,7 +30,9 @@ import { initializeWindowActivity } from "@/lib/windowActivity";
 import { initializeInputModality } from "@/lib/inputModality";
 import { initializeInterfacePrefs } from "@/lib/interfacePrefs";
 import { disableContextMenu } from "@/lib/disableContextMenu";
+import { APP_DISPLAY_NAME } from "@/config/edition";
 
+document.title = APP_DISPLAY_NAME;
 installGlobalErrorHandlers();
 disableContextMenu();
 

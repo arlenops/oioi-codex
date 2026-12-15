@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OiOi-GPT",
+  "identifier": "com.oioibot.gpt",
+  "build": {
+    "beforeDevCommand": "node scripts/run-edition-renderer.mjs --edition agent --mode dev",
+    "beforeBuildCommand": "node scripts/run-edition-renderer.mjs --edition agent --mode build",
+    "features": ["agent-edition"]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["oioi-gpt"]
+      }
+    },
+    "updater": {
+      "endpoints": [
+        "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-gpt/latest.json"
+      ]
+    }
+  }
+}

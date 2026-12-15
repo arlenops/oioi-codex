@@ -14,6 +14,7 @@ import {
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { Switch } from "@/components/ui/switch";
 import { HelpTip } from "@/components/ui/help-tip";
+import { APP_DISPLAY_NAME } from "@/config/edition";
 
 let updatePageVersionCache: string | null = null;
 
@@ -186,7 +187,7 @@ export function UpdatePage() {
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-[#0d0d0d] dark:text-white">
-                  OiOi-Codex
+                  {APP_DISPLAY_NAME}
                 </span>
                 {loadingVersion ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#888]" />

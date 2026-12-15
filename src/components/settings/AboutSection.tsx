@@ -24,6 +24,7 @@ import { WHATS_NEW_ENTRIES, entriesUpTo } from "@/lib/whatsNew";
 import logo from "@/assets/icons/logo.png";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { Switch } from "@/components/ui/switch";
+import { APP_DISPLAY_NAME, IS_AGENT_EDITION } from "@/config/edition";
 import { SettingsRow } from "./SettingsLayout";
 
 interface AboutSectionProps {
@@ -238,7 +239,7 @@ export function AboutSection({
           className="h-10 w-10 shrink-0 p-1"
         />
         <div className="min-w-0 flex-1">
-          <div className="text-title text-fg-1">OiOi-Codex</div>
+          <div className="text-title text-fg-1">{APP_DISPLAY_NAME}</div>
           <button
             type="button"
             className="text-caption text-fg-2 underline-offset-2 hover:underline"
@@ -358,7 +359,7 @@ export function AboutSection({
       )}
 
       <div className="flex flex-wrap items-center gap-2 px-5 py-4">
-        {starPromptDismissed && (
+        {!IS_AGENT_EDITION && starPromptDismissed && (
           <Button
             type="button"
             variant="neutral"
@@ -380,15 +381,17 @@ export function AboutSection({
           <Globe className="h-3.5 w-3.5" />
           Based on CC Switch (MIT)
         </Button>
-        <Button
-          type="button"
-          variant="neutral"
-          size="compact"
-          onClick={handleOpenReleaseNotes}
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-          {t("settings.releaseNotes")}
-        </Button>
+        {!IS_AGENT_EDITION && (
+          <Button
+            type="button"
+            variant="neutral"
+            size="compact"
+            onClick={handleOpenReleaseNotes}
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            {t("settings.releaseNotes")}
+          </Button>
+        )}
         {recentEntries.length > 0 && (
           <Button
             type="button"
@@ -404,7 +407,7 @@ export function AboutSection({
 
       {/* 下载与更新都走 ccswitch.io，用户不再经过仓库页，邀 Star 单独占一行；按钮即 GitHub 入口。
           关掉后链接行补回 GitHub 按钮 */}
-      {!starPromptDismissed && (
+      {!IS_AGENT_EDITION && !starPromptDismissed && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 bg-action-soft py-3.5 ps-5 pe-3">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Star

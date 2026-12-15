@@ -6,8 +6,10 @@ import "./tray-panel.css";
 import { FrontendErrorBoundary } from "@/components/FrontendErrorBoundary";
 import { installGlobalErrorHandlers } from "@/lib/frontendLogger";
 import { disableContextMenu } from "@/lib/disableContextMenu";
+import { APP_DISPLAY_NAME } from "@/config/edition";
 import { TrayPanel } from "./TrayPanel";
 
+document.title = APP_DISPLAY_NAME;
 installGlobalErrorHandlers();
 disableContextMenu();
 

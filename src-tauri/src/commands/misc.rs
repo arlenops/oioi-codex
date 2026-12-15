@@ -80,9 +80,12 @@ pub async fn copy_text_to_clipboard(text: String) -> Result<bool, String> {
     .map_err(|e| format!("剪贴板任务执行失败: {e}"))?
 }
 
-/// 便携版新版本压缩包的下载地址，命名与 release.yml 的「Prepare Windows Assets」一致：
-/// `OiOi-Codex-v<版本>-Windows[-arm64]-Portable.zip`。版本号不像版本号时返回 None。
-fn portable_zip_url(version: &str, arm64: bool) -> Option<String> {
+/// 便携版新版本压缩包的下载地址，按版本发行渠道构造：
+/// - 官方版：`https://github.com/arlenops/oioi-codex/releases/download/v<版本>/OiOi-Codex-v<版本>-Windows[-arm64]-Portable.zip`
+/// - 代理版：`https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-gpt/v<版本>/OiOi-GPT-v<版本>-Windows[-arm64]-Portable.zip`
+///
+/// 版本号不像版本号时返回 None。
+fn portable_zip_url_for_edition(version: &str, arm64: bool, is_agent: bool) -> Option<String> {
     let version = version.trim().trim_start_matches('v');
     let looks_like_version = version.starts_with(|c: char| c.is_ascii_digit())
         && version
@@ -92,9 +95,20 @@ fn portable_zip_url(version: &str, arm64: bool) -> Option<String> {
         return None;
     }
     let suffix = if arm64 { "-arm64" } else { "" };
-    Some(format!(
-        "https://github.com/arlenops/oioi-codex/releases/download/v{version}/OiOi-Codex-v{version}-Windows{suffix}-Portable.zip"
-    ))
+    if is_agent {
+        Some(format!(
+            "{}/releases/oioi-gpt/v{version}/OiOi-GPT-v{version}-Windows{suffix}-Portable.zip",
+            crate::edition::DEFAULT_R2_PUBLIC_BASE
+        ))
+    } else {
+        Some(format!(
+            "https://github.com/arlenops/oioi-codex/releases/download/v{version}/OiOi-Codex-v{version}-Windows{suffix}-Portable.zip"
+        ))
+    }
+}
+
+fn portable_zip_url(version: &str, arm64: bool) -> Option<String> {
+    portable_zip_url_for_edition(version, arm64, crate::edition::IS_AGENT_EDITION)
 }
 
 /// 便携版更新：直接下载对应架构的新版压缩包（解压覆盖即可，数据在 ~/.oioi-codex 不受影响）。
@@ -104,8 +118,13 @@ pub async fn open_portable_update_download(
     handle: AppHandle,
     version: String,
 ) -> Result<bool, String> {
-    let url = portable_zip_url(&version, cfg!(target_arch = "aarch64"))
-        .unwrap_or_else(|| "https://github.com/arlenops/oioi-codex/releases/latest".to_string());
+    let url = portable_zip_url(&version, cfg!(target_arch = "aarch64")).unwrap_or_else(|| {
+        if crate::edition::IS_AGENT_EDITION {
+            crate::edition::AGENT_R2_DOWNLOAD_PAGE_URL.to_string()
+        } else {
+            "https://github.com/arlenops/oioi-codex/releases/latest".to_string()
+        }
+    });
     crate::host_open::open_url(&handle, &url).map_err(|e| format!("打开更新页面失败: {e}"))?;
 
     Ok(true)
@@ -1295,15 +1314,34 @@ mod tests {
     #[test]
     fn portable_zip_url_matches_release_asset_names() {
         assert_eq!(
-            portable_zip_url("4.0.12", false).as_deref(),
+            portable_zip_url_for_edition("4.0.12", false, false).as_deref(),
             Some("https://github.com/arlenops/oioi-codex/releases/download/v4.0.12/OiOi-Codex-v4.0.12-Windows-Portable.zip")
         );
         assert_eq!(
-            portable_zip_url("v4.1.0-beta.1", true).as_deref(),
+            portable_zip_url_for_edition("v4.1.0-beta.1", true, false).as_deref(),
             Some("https://github.com/arlenops/oioi-codex/releases/download/v4.1.0-beta.1/OiOi-Codex-v4.1.0-beta.1-Windows-arm64-Portable.zip")
         );
+        assert_eq!(
+            portable_zip_url_for_edition("0.4.28", false, true).as_deref(),
+            Some("https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-gpt/v0.4.28/OiOi-GPT-v0.4.28-Windows-Portable.zip")
+        );
+        assert_eq!(
+            portable_zip_url_for_edition("v0.4.28", true, true).as_deref(),
+            Some("https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-gpt/v0.4.28/OiOi-GPT-v0.4.28-Windows-arm64-Portable.zip")
+        );
+        assert_eq!(
+            portable_zip_url("0.4.28", false),
+            portable_zip_url_for_edition("0.4.28", false, crate::edition::IS_AGENT_EDITION)
+        );
         for bad in ["", "v", "latest", "4.0/../x", "4.0.0?x=1"] {
-            assert!(portable_zip_url(bad, false).is_none(), "{bad}");
+            assert!(
+                portable_zip_url_for_edition(bad, false, false).is_none(),
+                "{bad}"
+            );
+            assert!(
+                portable_zip_url_for_edition(bad, false, true).is_none(),
+                "{bad}"
+            );
         }
     }
 

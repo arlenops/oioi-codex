@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.28] - 2026-12-15
+
+### Added
+
+- Implemented single-repository dual-edition build architecture (`OiOi-Codex` official default vs `OiOi-GPT` agent distribution via `--features agent-edition` and [tauri.agent.conf.json](src-tauri/tauri.agent.conf.json) / [tauri.agent.linux.conf.json](src-tauri/tauri.agent.linux.conf.json), plus [edition.rs](src-tauri/src/edition.rs), [edition.ts](src/config/edition.ts), and [run-edition-renderer.mjs](scripts/run-edition-renderer.mjs)) with isolated bundle identifier (`com.oioibot.gpt`), deep-link scheme (`oioi-gpt`), and R2 updater endpoint (`releases/oioi-gpt/latest.json`).
+- Added subscription activation code redemption and redemption history commands (`oioi_account_redeem_code` -> `POST /api/codex/redeem`, `oioi_account_list_redemptions` -> `GET /api/codex/redemptions`) and the [OiOiRedeemDialog.tsx](src/components/oioi/OiOiRedeemDialog.tsx) dialog.
+- Extended [sync-release-r2.mjs](scripts/sync-release-r2.mjs) with `--slug`, `--app-name`, `--generate-download-page`, and `--no-github-release-page`, and added [release-agent.yml](.github/workflows/release-agent.yml) to build cross-platform `OiOi-GPT` installers and publish a standalone R2 promotion download page (`releases/oioi-gpt/index.html`).
+
+### Changed
+
+- Updated OAuth authorization URLs (`?channel=agent`), token exchange payloads (`"edition"`), tray menus/tooltips, auto-launch names, portable update URLs, window/HTML titles, and frontend UI panels/menus to isolate Agent Edition branding and hide official homepage/GitHub/web-pricing links while preserving paid proxy-free Chinese unlock ([OiOiDesktopZhUnlockDialog.tsx](src/components/oioi/OiOiDesktopZhUnlockDialog.tsx)) and portal tickets.
+
 ## [0.4.27] - 2026-12-14
 
 ### Changed

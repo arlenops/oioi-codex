@@ -1,5 +1,6 @@
 import i18n, { type BackendModule, type ResourceKey } from "i18next";
 import { initReactI18next } from "react-i18next";
+import { applyEditionBrand, IS_AGENT_EDITION } from "@/config/edition";
 import { isLanguage, languageFromLocale, type Language } from "./languages";
 
 const LOCALE_LOADERS: Record<
@@ -12,11 +13,32 @@ const LOCALE_LOADERS: Record<
 
 const inFlightLoads = new Map<Language, Promise<ResourceKey>>();
 
+function transformLocaleBrand(value: unknown): unknown {
+  if (typeof value === "string") {
+    return applyEditionBrand(value, "agent");
+  }
+  if (Array.isArray(value)) {
+    return value.map(transformLocaleBrand);
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = transformLocaleBrand(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 const loadLocaleResource = (language: Language): Promise<ResourceKey> => {
   const existing = inFlightLoads.get(language);
   if (existing) return existing;
   const promise = LOCALE_LOADERS[language]()
-    .then((module) => module.default)
+    .then((module) =>
+      IS_AGENT_EDITION
+        ? (transformLocaleBrand(module.default) as ResourceKey)
+        : module.default,
+    )
     .finally(() => {
       inFlightLoads.delete(language);
     });

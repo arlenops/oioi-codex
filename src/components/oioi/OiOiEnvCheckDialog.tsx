@@ -39,6 +39,7 @@ import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedb
 import { toast } from "@/lib/toast";
 import type { ToolVersion } from "@/components/apps/useToolManagement";
 import { isUpdateAvailable } from "@/lib/version";
+import { IS_AGENT_EDITION } from "@/config/edition";
 
 interface OiOiEnvCheckDialogProps {
   open: boolean;
@@ -834,7 +835,9 @@ export function OiOiEnvCheckDialog({
                           onOpenTopUp();
                         }}
                       >
-                        {t("oioiAccount.subscribePlan")}
+                        {IS_AGENT_EDITION
+                          ? t("oioiAccount.activateWithCode")
+                          : t("oioiAccount.subscribePlan")}
                       </Button>
                     </div>
                   ) : null}

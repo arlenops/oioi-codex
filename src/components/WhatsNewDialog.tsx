@@ -24,6 +24,7 @@ import {
   resolveWhatsNewLanguage,
   type WhatsNewEntry,
 } from "@/lib/whatsNew";
+import { IS_AGENT_EDITION } from "@/config/edition";
 
 /** 默认展开的版本数，更早的折叠起来，跳了很多版本也不会撑满弹窗 */
 const EXPANDED_VERSIONS = 3;
@@ -130,9 +131,11 @@ export function WhatsNewDialog({
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={handleViewFull}>
-            {t("whatsNew.viewFull")}
-          </Button>
+          {!IS_AGENT_EDITION && (
+            <Button variant="outline" onClick={handleViewFull}>
+              {t("whatsNew.viewFull")}
+            </Button>
+          )}
           <Button onClick={onClose}>{t("whatsNew.confirm")}</Button>
         </DialogFooter>
       </DialogContent>

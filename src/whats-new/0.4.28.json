@@ -1,0 +1,15 @@
+{
+  "version": "0.4.28",
+  "items": [
+    {
+      "type": "new",
+      "zh": "支持激活码订阅兑换及兑换记录查询",
+      "en": "Added subscription activation code redemption and history"
+    },
+    {
+      "type": "improve",
+      "zh": "优化多版本客户端构建隔离与独立自动更新通道",
+      "en": "Improved multi-edition build isolation and independent auto-update channels"
+    }
+  ]
+}

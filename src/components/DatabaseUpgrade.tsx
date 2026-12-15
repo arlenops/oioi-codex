@@ -13,8 +13,15 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  AGENT_DOWNLOAD_PAGE_URL,
+  IS_AGENT_EDITION,
+  applyEditionBrand,
+} from "@/config/edition";
 
-const RELEASES_URL = "https://github.com/arlenops/oioi-codex/releases";
+const RELEASES_URL = IS_AGENT_EDITION
+  ? AGENT_DOWNLOAD_PAGE_URL
+  : "https://github.com/arlenops/oioi-codex/releases";
 
 interface DatabaseUpgradeProps {
   payload: {
@@ -149,7 +156,9 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
             <p className="text-sm text-fg-2">
               {t(
                 "dbUpgrade.description",
-                "当前数据库由更新版本的 OiOi-Codex 创建，需要升级应用后才能继续使用。升级不会删除你的数据。",
+                applyEditionBrand(
+                  "当前数据库由更新版本的 OiOi-Codex 创建，需要升级应用后才能继续使用。升级不会删除你的数据。",
+                ),
               )}
             </p>
             {dbVersion != null && supportedVersion != null && (

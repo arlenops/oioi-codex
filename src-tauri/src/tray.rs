@@ -2380,7 +2380,7 @@ fn build_menu_model(
             let count = (problems.len() - MAX_PROBLEM_ROWS).to_string();
             menu.push(TrayEntry::item(
                 "nav:main",
-                fill(texts.problem_more, &[("count", &count)]),
+                crate::edition::apply_brand_name(&fill(texts.problem_more, &[("count", &count)])),
             ));
         }
     }
@@ -2395,8 +2395,11 @@ fn build_menu_model(
         menu.push(TrayEntry::Separator);
     }
 
-    // 窗口找不回来时托盘是唯一入口，「打开 OiOi-Codex」一直放在最上面。
-    menu.push(TrayEntry::item("show_main", texts.show_main));
+    // 窗口找不回来时托盘是唯一入口，「打开 OiOi-Codex / OiOi-GPT」一直放在最上面。
+    menu.push(TrayEntry::item(
+        "show_main",
+        crate::edition::apply_brand_name(texts.show_main),
+    ));
     if let Some(version) = &status.update_ready {
         menu.push(TrayEntry::item(
             INSTALL_UPDATE_ID,
@@ -2417,17 +2420,19 @@ fn build_menu_model(
         lightweight,
     ));
     menu.push(TrayEntry::Separator);
-    menu.push(TrayEntry::item("open_website", texts.open_website));
+    if !crate::edition::IS_AGENT_EDITION {
+        menu.push(TrayEntry::item("open_website", texts.open_website));
+    }
     // 不换成系统自带的 quit：它不经过 app.exit(0) 的退出流程，客户端指回直连、停服务只能在
     // RunEvent::Exit 里限时补做（见 lib.rs 的 cleanup_before_system_exit）。
     // 有应用在用路由服务时把这个后果写在「退出」上（后果不进说明，写在按钮文字里）。
     menu.push(TrayEntry::item(
         "quit",
-        if status.routing_in_use {
+        crate::edition::apply_brand_name(if status.routing_in_use {
             texts.quit_stops_routing
         } else {
             texts.quit
-        },
+        }),
     ));
     menu
 }
@@ -2851,7 +2856,7 @@ pub(crate) fn collect_panel_model(app_state: &AppState) -> Result<PanelModel, Ap
         lightweight: crate::lightweight::is_lightweight_mode(),
         quit_hint: status
             .routing_in_use
-            .then(|| texts.quit_stops_routing.to_string()),
+            .then(|| crate::edition::apply_brand_name(texts.quit_stops_routing)),
     })
 }
 
@@ -3032,15 +3037,15 @@ fn icon_with_problem_dot(icon: &Image<'_>, template: bool) -> Image<'static> {
 /// 出现在鼠标停留的别处，只有退出应用才消失。macOS 上出问题时照样有图标圆点，点开面板能看到问题区。
 pub const TRAY_TOOLTIP_ENABLED: bool = cfg!(not(target_os = "macos"));
 
-/// 悬停提示：平时 `OiOi-Codex`，出问题时 `OiOi-Codex · 需要处理：<问题区第一条>`。额度不算问题。
+/// 悬停提示：平时 `OiOi-Codex` / `OiOi-GPT`，出问题时 `<品牌名> · 需要处理：<问题区第一条>`。额度不算问题。
 fn tray_tooltip(texts: &TrayTexts, problems: &[TrayProblem]) -> String {
     match problems.first() {
-        None => "OiOi-Codex".to_string(),
+        None => crate::edition::APP_DISPLAY_NAME.to_string(),
         Some(problem) => truncate_chars(
-            &fill(
+            &crate::edition::apply_brand_name(&fill(
                 texts.tooltip_problem,
                 &[("problem", &problem_text(texts, problem))],
-            ),
+            )),
             MAX_TOOLTIP_CHARS,
         ),
     }
@@ -3724,10 +3729,12 @@ pub fn handle_tray_menu_event(app: &tauri::AppHandle, event_id: &str) {
             });
         }
         "open_website" => {
-            if let Err(e) =
-                crate::host_open::open_url(app, "https://github.com/arlenops/oioi-codex")
-            {
-                log::error!("打开官方网站失败: {e}");
+            if !crate::edition::IS_AGENT_EDITION {
+                if let Err(e) =
+                    crate::host_open::open_url(app, "https://github.com/arlenops/oioi-codex")
+                {
+                    log::error!("打开官方网站失败: {e}");
+                }
             }
         }
         "lightweight_mode" => {

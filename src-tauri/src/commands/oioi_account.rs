@@ -5,8 +5,8 @@ use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
     OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
     OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView, OiOiPortalInboxView,
-    OiOiPortalTicket, OiOiSaveModelConfigRequest, OiOiSaveModelConfigView, OiOiSessionView,
-    OiOiStatusView, OiOiSwitchGroupView,
+    OiOiPortalTicket, OiOiRedeemCodeView, OiOiRedemptionHistoryItem, OiOiSaveModelConfigRequest,
+    OiOiSaveModelConfigView, OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
 };
 use crate::store::AppState;
 
@@ -105,6 +105,16 @@ pub async fn oioi_account_get_order(order_no: String) -> Result<OiOiCodexOrderVi
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_list_orders() -> Result<Vec<OiOiCodexOrderView>, String> {
     oioi_account::list_orders().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_redeem_code(code: String) -> Result<OiOiRedeemCodeView, String> {
+    oioi_account::redeem_code(code).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_list_redemptions() -> Result<Vec<OiOiRedemptionHistoryItem>, String> {
+    oioi_account::list_redemptions().await
 }
 
 #[tauri::command(rename_all = "camelCase")]

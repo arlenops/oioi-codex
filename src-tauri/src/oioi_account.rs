@@ -575,6 +575,93 @@ struct OiOiGetOrderResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct OiOiRedemptionSummary {
+    pub id: u64,
+    #[serde(default)]
+    pub code_masked: String,
+    #[serde(default)]
+    pub plan_id: u64,
+    #[serde(default)]
+    pub plan_name: String,
+    #[serde(default)]
+    pub plan_type: String,
+    #[serde(default)]
+    pub quota_usd: f64,
+    #[serde(default)]
+    pub unlimited_quota: bool,
+    #[serde(default)]
+    pub duration_unit: String,
+    #[serde(default)]
+    pub duration_value: i64,
+    #[serde(default)]
+    pub custom_seconds: i64,
+    #[serde(default)]
+    pub quota_reset_period: String,
+    #[serde(default)]
+    pub upgrade_group: String,
+    #[serde(default)]
+    pub subscription_end_at: i64,
+    #[serde(default)]
+    pub redeemed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiRedemptionHistoryItem {
+    pub id: u64,
+    #[serde(default)]
+    pub code_masked: String,
+    #[serde(default)]
+    pub plan_id: u64,
+    #[serde(default)]
+    pub plan_name: String,
+    #[serde(default)]
+    pub plan_type: String,
+    #[serde(default)]
+    pub quota_usd: f64,
+    #[serde(default)]
+    pub unlimited_quota: bool,
+    #[serde(default)]
+    pub duration_unit: String,
+    #[serde(default)]
+    pub duration_value: i64,
+    #[serde(default)]
+    pub custom_seconds: i64,
+    #[serde(default)]
+    pub quota_reset_period: String,
+    #[serde(default)]
+    pub upgrade_group: String,
+    #[serde(default)]
+    pub subscription_end_at: i64,
+    #[serde(default)]
+    pub redeemed_at: Option<String>,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub fulfill_error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiRedeemCodeView {
+    pub redemption: OiOiRedemptionSummary,
+    #[serde(default)]
+    pub subscription: Option<OiOiSubscriptionSummary>,
+    #[serde(default)]
+    pub balance: Option<OiOiBalanceSummary>,
+    #[serde(default)]
+    pub state_sync_partial: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiListRedemptionsResponse {
+    #[serde(default)]
+    items: Vec<OiOiRedemptionHistoryItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OiOiNodeStatus {
     pub installed: bool,
     pub version: Option<String>,
@@ -1606,14 +1693,13 @@ async fn wait_for_loopback_code(
         }
 
         if params.state.as_deref() != Some(expected_state) {
+            let state_err_msg = crate::edition::apply_brand_name(
+                "state 参数不匹配，请回到 OiOi-Codex 重新发起登录。",
+            );
             let _ = stream
                 .write_all(
-                    html_page_response(
-                        "400 Bad Request",
-                        "安全校验失败",
-                        "state 参数不匹配，请回到 OiOi-Codex 重新发起登录。",
-                    )
-                    .as_bytes(),
+                    html_page_response("400 Bad Request", "安全校验失败", &state_err_msg)
+                        .as_bytes(),
                 )
                 .await;
             let _ = stream.shutdown().await;
@@ -1621,9 +1707,9 @@ async fn wait_for_loopback_code(
         }
 
         if let Some(err_code) = params.error {
-            let desc = params
-                .error_description
-                .unwrap_or_else(|| "授权未通过，请返回 OiOi-Codex 重试。".to_string());
+            let desc = params.error_description.unwrap_or_else(|| {
+                crate::edition::apply_brand_name("授权未通过，请返回 OiOi-Codex 重试。")
+            });
             let _ = stream
                 .write_all(
                     html_page_response(
@@ -1653,15 +1739,11 @@ async fn wait_for_loopback_code(
             return Err("登录回调缺少授权码".to_string());
         };
 
+        let success_msg = crate::edition::apply_brand_name(
+            "已登录 OiOi-Codex 桌面端，正在自动同步配置。您可以安全关闭此浏览器页面。",
+        );
         let _ = stream
-            .write_all(
-                html_page_response(
-                    "200 OK",
-                    "OiOi 账号授权成功",
-                    "已登录 OiOi-Codex 桌面端，正在自动同步配置。您可以安全关闭此浏览器页面。",
-                )
-                .as_bytes(),
-            )
+            .write_all(html_page_response("200 OK", "OiOi 账号授权成功", &success_msg).as_bytes())
             .await;
         let _ = stream.shutdown().await;
         return Ok(code);
@@ -1828,6 +1910,50 @@ fn sync_provider_blocking(
     Ok(outcome)
 }
 
+pub fn build_oauth_authorize_url(
+    origin: &str,
+    redirect_uri: &str,
+    oauth_state: &str,
+    code_challenge: &str,
+    is_agent: bool,
+) -> Result<Url, String> {
+    let mut auth_url = Url::parse(&format!("{origin}/oauth/authorize"))
+        .map_err(|_| "构建 OiOi 登录地址失败".to_string())?;
+    {
+        let mut query = auth_url.query_pairs_mut();
+        query
+            .append_pair("response_type", "code")
+            .append_pair("client_id", OIOI_CLIENT_ID)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("scope", "openid profile email")
+            .append_pair("state", oauth_state)
+            .append_pair("code_challenge", code_challenge)
+            .append_pair("code_challenge_method", "S256");
+        if is_agent {
+            query.append_pair("channel", "agent");
+        }
+    }
+    Ok(auth_url)
+}
+
+pub fn build_auth_exchange_body(
+    code: &str,
+    redirect_uri: &str,
+    code_verifier: &str,
+    device_name: &str,
+    edition: &str,
+) -> Value {
+    json!({
+        "code": code,
+        "redirectUri": redirect_uri,
+        "codeVerifier": code_verifier,
+        "deviceName": device_name,
+        "platform": std::env::consts::OS,
+        "appVersion": env!("CARGO_PKG_VERSION"),
+        "edition": edition,
+    })
+}
+
 pub async fn login_and_bootstrap(
     app: &AppHandle,
     state: &AppState,
@@ -1845,17 +1971,13 @@ pub async fn login_and_bootstrap(
     let (code_verifier, code_challenge) = generate_pkce_pair();
     let oauth_state = generate_random_state();
 
-    let mut auth_url = Url::parse(&format!("{origin}/oauth/authorize"))
-        .map_err(|_| "构建 OiOi 登录地址失败".to_string())?;
-    auth_url
-        .query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("client_id", OIOI_CLIENT_ID)
-        .append_pair("redirect_uri", &redirect_uri)
-        .append_pair("scope", "openid profile email")
-        .append_pair("state", &oauth_state)
-        .append_pair("code_challenge", &code_challenge)
-        .append_pair("code_challenge_method", "S256");
+    let auth_url = build_oauth_authorize_url(
+        &origin,
+        &redirect_uri,
+        &oauth_state,
+        &code_challenge,
+        crate::edition::IS_AGENT_EDITION,
+    )?;
 
     crate::host_open::open_url(app, auth_url.as_str())
         .map_err(|e| format!("打开系统浏览器失败: {e}"))?;
@@ -1866,17 +1988,17 @@ pub async fn login_and_bootstrap(
     let exchange_url = format!("{origin}/api/codex/auth/exchange");
     let device_name = std::env::var("HOSTNAME")
         .or_else(|_| std::env::var("COMPUTERNAME"))
-        .unwrap_or_else(|_| "OiOi-Codex Desktop".to_string());
+        .unwrap_or_else(|_| format!("{} Desktop", crate::edition::APP_DISPLAY_NAME));
+    let exchange_body = build_auth_exchange_body(
+        &code,
+        &redirect_uri,
+        &code_verifier,
+        &device_name,
+        crate::edition::APP_EDITION,
+    );
     let resp = client
         .post(&exchange_url)
-        .json(&json!({
-            "code": code,
-            "redirectUri": redirect_uri,
-            "codeVerifier": code_verifier,
-            "deviceName": device_name,
-            "platform": std::env::consts::OS,
-            "appVersion": env!("CARGO_PKG_VERSION"),
-        }))
+        .json(&exchange_body)
         .send()
         .await
         .map_err(|e| format!("换取 OiOi 登录凭证失败: {e}"))?;
@@ -2606,6 +2728,52 @@ pub async fn list_orders() -> Result<Vec<OiOiCodexOrderView>, String> {
         return Err("OiOi 登录已失效，请重新登录".to_string());
     }
     let data: OiOiListOrdersResponse = parse_oioi_response(resp).await?;
+    Ok(data.items)
+}
+
+pub fn normalize_redeem_code_input(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("请输入激活码".to_string());
+    }
+    if trimmed.chars().count() > 64 {
+        return Err("激活码格式不正确".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub async fn redeem_code(code: String) -> Result<OiOiRedeemCodeView, String> {
+    let normalized = normalize_redeem_code_input(&code)?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/redeem", session.origin);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({ "code": normalized }))
+        .send()
+        .await
+        .map_err(|e| format!("兑换激活码失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("登录状态已失效，请重新登录".to_string());
+    }
+    parse_oioi_response(resp).await
+}
+
+pub async fn list_redemptions() -> Result<Vec<OiOiRedemptionHistoryItem>, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/redemptions", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("读取兑换记录失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("登录状态已失效，请重新登录".to_string());
+    }
+    let data: OiOiListRedemptionsResponse = parse_oioi_response(resp).await?;
     Ok(data.items)
 }
 
@@ -6016,5 +6184,169 @@ mod tests {
             ProviderService::current(&state, AppType::Codex).unwrap(),
             OIOI_MANAGED_PROVIDER_ID
         );
+    }
+
+    #[test]
+    fn oauth_authorize_url_includes_agent_channel_only_when_requested() {
+        let official_url = build_oauth_authorize_url(
+            "https://oioiart.com",
+            "http://127.0.0.1:43210/callback",
+            "state-1",
+            "challenge-1",
+            false,
+        )
+        .expect("official authorize url");
+        let official_params: HashMap<String, String> =
+            official_url.query_pairs().into_owned().collect();
+        assert_eq!(
+            official_params.get("client_id").map(String::as_str),
+            Some("oioi-codex")
+        );
+        assert!(!official_params.contains_key("channel"));
+
+        let agent_url = build_oauth_authorize_url(
+            "https://oioiart.com",
+            "http://127.0.0.1:43210/callback",
+            "state-2",
+            "challenge-2",
+            true,
+        )
+        .expect("agent authorize url");
+        let agent_params: HashMap<String, String> = agent_url.query_pairs().into_owned().collect();
+        assert_eq!(
+            agent_params.get("channel").map(String::as_str),
+            Some("agent")
+        );
+        assert_eq!(
+            agent_params.get("redirect_uri").map(String::as_str),
+            Some("http://127.0.0.1:43210/callback")
+        );
+    }
+
+    #[test]
+    fn auth_exchange_body_includes_edition() {
+        let official = build_auth_exchange_body(
+            "code-1",
+            "http://127.0.0.1:1234/callback",
+            "verifier-1",
+            "Mac",
+            "official",
+        );
+        assert_eq!(official["edition"], json!("official"));
+
+        let agent = build_auth_exchange_body(
+            "code-2",
+            "http://127.0.0.1:1234/callback",
+            "verifier-2",
+            "OiOi-GPT Desktop",
+            "agent",
+        );
+        assert_eq!(agent["edition"], json!("agent"));
+        assert_eq!(agent["deviceName"], json!("OiOi-GPT Desktop"));
+    }
+
+    #[test]
+    fn normalize_redeem_code_input_validates_bounds() {
+        assert_eq!(
+            normalize_redeem_code_input("  CDX-ABCD-EFGH-JKLM-9A2F \n").unwrap(),
+            "CDX-ABCD-EFGH-JKLM-9A2F"
+        );
+        assert!(normalize_redeem_code_input("   ").is_err());
+        assert!(normalize_redeem_code_input(&"A".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn redeem_code_and_history_dtos_deserialize_backend_payloads() {
+        let redeem_body = json!({
+            "success": true,
+            "data": {
+                "redemption": {
+                    "id": 12,
+                    "codeMasked": "CDX-****-****-****-9A2F",
+                    "planId": 3,
+                    "planName": "月卡 Pro",
+                    "planType": "subscription",
+                    "quotaUsd": 50.0,
+                    "unlimitedQuota": false,
+                    "durationUnit": "month",
+                    "durationValue": 1,
+                    "customSeconds": 0,
+                    "quotaResetPeriod": "week",
+                    "upgradeGroup": "codex",
+                    "subscriptionEndAt": 1769900000i64,
+                    "redeemedAt": "2026-12-15T12:00:00Z"
+                },
+                "subscription": {
+                    "hasActive": true,
+                    "activeCount": 1,
+                    "primaryPlanTitle": "月卡 Pro"
+                },
+                "balance": {
+                    "remainingUsd": 0.0,
+                    "usedUsd": 0.0,
+                    "totalUsd": 0.0,
+                    "quotaUnits": 0,
+                    "usedQuotaUnits": 0,
+                    "quotaPerUnit": 500000
+                },
+                "stateSyncPartial": true
+            }
+        })
+        .to_string();
+
+        let redeemed: OiOiRedeemCodeView =
+            parse_oioi_envelope_str_with_error(reqwest::StatusCode::OK, &redeem_body)
+                .expect("deserialize redeem response");
+        assert_eq!(redeemed.redemption.id, 12);
+        assert_eq!(redeemed.redemption.code_masked, "CDX-****-****-****-9A2F");
+        assert!(redeemed.state_sync_partial);
+        assert_eq!(
+            redeemed.subscription.as_ref().map(|s| s.has_active),
+            Some(true)
+        );
+        assert!(redeemed.balance.is_some());
+
+        let list_body = json!({
+            "success": true,
+            "data": {
+                "items": [
+                    {
+                        "id": 12,
+                        "codeMasked": "CDX-****-****-****-9A2F",
+                        "planId": 3,
+                        "planName": "月卡 Pro",
+                        "planType": "subscription",
+                        "quotaUsd": 50.0,
+                        "unlimitedQuota": false,
+                        "durationUnit": "month",
+                        "durationValue": 1,
+                        "customSeconds": 0,
+                        "quotaResetPeriod": "week",
+                        "upgradeGroup": "codex",
+                        "subscriptionEndAt": 1769900000i64,
+                        "redeemedAt": "2026-12-15T12:00:00Z",
+                        "status": "redeemed",
+                        "fulfillError": ""
+                    },
+                    {
+                        "id": 13,
+                        "codeMasked": "CDX-****-****-****-1234",
+                        "planId": 3,
+                        "planName": "月卡 Pro",
+                        "status": "fulfill_failed",
+                        "fulfillError": "upstream timeout"
+                    }
+                ]
+            }
+        })
+        .to_string();
+
+        let history: OiOiListRedemptionsResponse =
+            parse_oioi_envelope_str_with_error(reqwest::StatusCode::OK, &list_body)
+                .expect("deserialize redemptions response");
+        assert_eq!(history.items.len(), 2);
+        assert_eq!(history.items[0].status, "redeemed");
+        assert_eq!(history.items[1].status, "fulfill_failed");
+        assert_eq!(history.items[1].fulfill_error, "upstream timeout");
     }
 }

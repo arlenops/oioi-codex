@@ -1,6 +1,6 @@
 [package]
 name = "oioi-codex"
-version = "0.4.27"
+version = "0.4.28"
 description = "Codex provider manager"
 authors = ["Jason Young"]
 license = "MIT"
@@ -25,6 +25,7 @@ test = false
 
 [features]
 default = []
+agent-edition = []
 test-hooks = []
 
 [build-dependencies]

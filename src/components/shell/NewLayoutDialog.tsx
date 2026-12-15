@@ -17,6 +17,7 @@ import { useSettingsQuery } from "@/lib/query";
 import { markSeen } from "@/lib/whatsNew";
 import type { Settings } from "@/types";
 import { APP_IDS } from "@/config/appSpecs";
+import { IS_AGENT_EDITION } from "@/config/edition";
 
 const RELEASES_URL = "https://github.com/arlenops/oioi-codex/releases";
 
@@ -125,9 +126,11 @@ export function NewLayoutDialog() {
           </DialogDescription>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={handleViewReleaseNotes}>
-            {t("newLayoutNotice.viewReleaseNotes")}
-          </Button>
+          {!IS_AGENT_EDITION && (
+            <Button variant="outline" onClick={handleViewReleaseNotes}>
+              {t("newLayoutNotice.viewReleaseNotes")}
+            </Button>
+          )}
           <Button onClick={handleAcknowledge}>
             {t("newLayoutNotice.confirm")}
           </Button>

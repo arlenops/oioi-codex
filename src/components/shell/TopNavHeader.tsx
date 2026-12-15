@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { DRAG_REGION_ATTR, DRAG_REGION_STYLE, isMac } from "@/lib/platform";
+import { APP_DISPLAY_NAME } from "@/config/edition";
 import { cn } from "@/lib/utils";
 import oioiLogo from "@/assets/icons/logo.png";
 
@@ -284,11 +285,11 @@ export function TopNavHeader({
           >
             <img
               src={oioiLogo}
-              alt="OiOi-Codex"
+              alt={APP_DISPLAY_NAME}
               className="h-7 w-7 shrink-0 rounded-lg object-cover shadow-sm"
             />
             <span className="text-sm font-semibold tracking-tight text-[#0d0d0d] dark:text-white sm:text-[15px]">
-              OiOi-Codex
+              {APP_DISPLAY_NAME}
             </span>
           </button>
 

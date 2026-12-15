@@ -27,6 +27,7 @@ import type { ModelsDevResponse } from "@/lib/modelsDev";
 import { toast } from "@/lib/toast";
 import type { CodexCatalogModel } from "@/types";
 import type { AppMode } from "@/types/proxy";
+import { applyEditionBrand } from "@/config/edition";
 import {
   buildCatalogEntriesForSave,
   buildModelConfigGroups,
@@ -926,8 +927,9 @@ export function OiOiModelConfigDialog({
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
                 {t("oioiAccount.modelConfigAutoRouteNotice", {
-                  defaultValue:
+                  defaultValue: applyEditionBrand(
                     "已包含扩展模型，保存后将自动开启路由模式（需保持 OiOi-Codex 后台运行，并重启 Codex 客户端生效）",
+                  ),
                 })}
               </span>
             </div>

@@ -266,6 +266,34 @@ export interface OiOiCreateOrderView {
   createdAt: string;
 }
 
+export interface OiOiRedemptionSummary {
+  id: number;
+  codeMasked: string;
+  planId: number;
+  planName: string;
+  planType: string;
+  quotaUsd: number;
+  unlimitedQuota: boolean;
+  durationUnit?: string;
+  durationValue?: number;
+  customSeconds?: number;
+  quotaResetPeriod?: string;
+  upgradeGroup?: string;
+  subscriptionEndAt: number;
+  redeemedAt: string;
+  status: string;
+  fulfillError?: string;
+}
+
+export type OiOiRedemptionHistoryItem = OiOiRedemptionSummary;
+
+export interface OiOiRedeemCodeView {
+  redemption: OiOiRedemptionSummary;
+  subscription?: OiOiSubscriptionSummary | null;
+  balance?: OiOiBalanceSummary | null;
+  stateSyncPartial?: boolean;
+}
+
 export interface OiOiNodeStatus {
   installed: boolean;
   version?: string | null;
@@ -539,6 +567,12 @@ export const oioiAccountApi = {
 
   listOrders: (): Promise<OiOiCodexOrderView[]> =>
     invoke("oioi_account_list_orders"),
+
+  redeemCode: (code: string): Promise<OiOiRedeemCodeView> =>
+    invoke("oioi_account_redeem_code", { code }),
+
+  listRedemptions: (): Promise<OiOiRedemptionHistoryItem[]> =>
+    invoke("oioi_account_list_redemptions"),
 
   checkEnvironment: (): Promise<OiOiEnvironmentCheckView> =>
     invoke("oioi_account_check_environment"),

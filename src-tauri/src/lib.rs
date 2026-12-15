@@ -21,6 +21,7 @@ mod copilot_vscode;
 mod database;
 mod deeplink;
 mod dsh_config;
+pub mod edition;
 mod error;
 #[cfg(test)]
 mod frontend_parity_tests;
@@ -627,7 +628,12 @@ pub fn run() {
 
                 // 用户配置存在数据库中，数据库尚未打开时使用保守的 Info 级别。
                 log::set_max_level(log::LevelFilter::Info);
-                log::info!("=== OiOi-Codex v{} started ===", env!("CARGO_PKG_VERSION"));
+                log::info!(
+                    "=== {} ({}) v{} started ===",
+                    edition::APP_DISPLAY_NAME,
+                    edition::APP_EDITION,
+                    env!("CARGO_PKG_VERSION")
+                );
             }
 
             #[cfg(unix)]
@@ -1566,6 +1572,7 @@ pub fn run() {
             // 静默启动：根据设置决定是否显示主窗口
             let settings = crate::settings::get_settings();
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_title(crate::edition::APP_DISPLAY_NAME);
                 // 在窗口首次显示前同步装饰状态，避免前端加载后再切换导致标题栏闪烁
                 // Linux：由设置决定（解决 Wayland 下系统窗口按钮不可用的问题）
                 #[cfg(target_os = "linux")]
@@ -1708,6 +1715,8 @@ pub fn run() {
             commands::oioi_account_open_payment_url,
             commands::oioi_account_get_order,
             commands::oioi_account_list_orders,
+            commands::oioi_account_redeem_code,
+            commands::oioi_account_list_redemptions,
             commands::oioi_account_check_environment,
             commands::oioi_account_open_desktop_app,
             commands::oioi_account_get_desktop_zh_launch,

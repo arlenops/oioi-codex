@@ -59,8 +59,10 @@ import {
 } from "@/components/oioi/OiOiDesktopZhUnlockDialog";
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
+import { OiOiRedeemDialog } from "@/components/oioi/OiOiRedeemDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
 import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
+import { IS_AGENT_EDITION } from "@/config/edition";
 import type { CodexCatalogModel } from "@/types";
 import type { AppMode } from "@/types/proxy";
 import {
@@ -930,7 +932,7 @@ export function OiOiAccountPanel({
     bootstrap?.account.newapiUsername
       ? `${t("oioiAccount.managedAccountPrefix")}${bootstrap.account.newapiUsername}`
       : "",
-    originHost,
+    !IS_AGENT_EDITION ? originHost : "",
     bootstrap?.maskedApiKey ?? "",
   ]
     .filter(Boolean)
@@ -1022,14 +1024,16 @@ export function OiOiAccountPanel({
         ) : null}
 
         <div className="order-2 flex flex-wrap items-center gap-2 lg:order-3">
-          <button
-            type="button"
-            className={PRIMARY_PILL_CLASS}
-            onClick={() => void handleOpenHome()}
-          >
-            <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
-            <span>{t("oioiAccount.enterHome")}</span>
-          </button>
+          {!IS_AGENT_EDITION ? (
+            <button
+              type="button"
+              className={PRIMARY_PILL_CLASS}
+              onClick={() => void handleOpenHome()}
+            >
+              <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>{t("oioiAccount.enterHome")}</span>
+            </button>
+          ) : null}
 
           {!bootstrap ? (
             <button
@@ -1448,7 +1452,9 @@ export function OiOiAccountPanel({
                       <div className="mt-1.5 max-w-[300px] text-[13px] leading-relaxed text-zinc-500 dark:text-zinc-400">
                         {subUnavailable
                           ? t("oioiAccount.subscriptionUnavailableHint")
-                          : t("oioiAccount.noSubStartHint")}
+                          : IS_AGENT_EDITION
+                            ? t("oioiAccount.noSubStartHintAgent")
+                            : t("oioiAccount.noSubStartHint")}
                       </div>
                       <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                         <button
@@ -1460,7 +1466,11 @@ export function OiOiAccountPanel({
                             className="h-4 w-4 text-amber-300 dark:text-amber-500"
                             strokeWidth={2.2}
                           />
-                          <span>{t("oioiAccount.subscribePlan")}</span>
+                          <span>
+                            {IS_AGENT_EDITION
+                              ? t("oioiAccount.activateWithCode")
+                              : t("oioiAccount.subscribePlan")}
+                          </span>
                           <ArrowRight
                             className="h-4 w-4 opacity-80 transition-transform duration-150 group-hover:translate-x-0.5"
                             strokeWidth={2}
@@ -1523,7 +1533,11 @@ export function OiOiAccountPanel({
                         className="h-3.5 w-3.5 text-amber-300 dark:text-amber-500"
                         strokeWidth={2}
                       />
-                      <span>{t("oioiAccount.renewOrUpgrade")}</span>
+                      <span>
+                        {IS_AGENT_EDITION
+                          ? t("oioiAccount.redeemCodeButton")
+                          : t("oioiAccount.renewOrUpgrade")}
+                      </span>
                     </button>
                   </div>
                 ) : null}
@@ -1760,20 +1774,29 @@ export function OiOiAccountPanel({
         </div>
       )}
 
-      <OiOiTopUpDialog
-        open={topUpOpen}
-        onOpenChange={setTopUpOpen}
-        subscription={bootstrap?.subscription}
-        onSubscriptionUpdated={handleSubscriptionUpdated}
-        onOpenInvoiceTicket={
-          onOpenTickets
-            ? () => {
-                setTopUpOpen(false);
-                onOpenTickets("billing");
-              }
-            : undefined
-        }
-      />
+      {IS_AGENT_EDITION ? (
+        <OiOiRedeemDialog
+          open={topUpOpen}
+          onOpenChange={setTopUpOpen}
+          subscription={bootstrap?.subscription}
+          onSubscriptionUpdated={handleSubscriptionUpdated}
+        />
+      ) : (
+        <OiOiTopUpDialog
+          open={topUpOpen}
+          onOpenChange={setTopUpOpen}
+          subscription={bootstrap?.subscription}
+          onSubscriptionUpdated={handleSubscriptionUpdated}
+          onOpenInvoiceTicket={
+            onOpenTickets
+              ? () => {
+                  setTopUpOpen(false);
+                  onOpenTickets("billing");
+                }
+              : undefined
+          }
+        />
+      )}
 
       <OiOiEnvCheckDialog
         open={envCheckOpen}

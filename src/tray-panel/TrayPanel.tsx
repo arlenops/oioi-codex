@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { AppGlyph } from "@/components/shell/AppGlyph";
 import { ProviderIcon } from "@/components/ProviderIcon";
+import { APP_DISPLAY_NAME } from "@/config/edition";
 import { cn } from "@/lib/utils";
 import type { AppMode } from "@/types/proxy";
 import {
@@ -1054,7 +1055,7 @@ export function TrayPanel() {
           data-other-item
           className="flex shrink-0 items-center px-4 pb-2 pt-3"
         >
-          <span className="text-[15px] font-semibold">OiOi-Codex</span>
+          <span className="text-[15px] font-semibold">{APP_DISPLAY_NAME}</span>
           <button
             type="button"
             title={texts.settings}

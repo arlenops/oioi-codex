@@ -46,7 +46,7 @@ export interface ModelDetailDialogProps {
   canSetDefault: boolean;
   settingModel: boolean;
   onSetDefault: (modelName: string) => void;
-  onOpenWeb: () => void;
+  onOpenWeb?: () => void;
   onCopyName: (modelName: string) => void;
 }
 
@@ -430,15 +430,22 @@ export function ModelDetailDialog({
           )}
         </div>
 
-        <DialogFooter className="justify-between border-t border-black/[0.06] dark:border-white/[0.08]">
-          <button
-            type="button"
-            onClick={onOpenWeb}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-3.5 py-2 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            <span>{t("modelsPage.openWebPricing")}</span>
-          </button>
+        <DialogFooter
+          className={cn(
+            "border-t border-black/[0.06] dark:border-white/[0.08]",
+            onOpenWeb ? "justify-between" : "justify-end",
+          )}
+        >
+          {onOpenWeb ? (
+            <button
+              type="button"
+              onClick={onOpenWeb}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-3.5 py-2 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>{t("modelsPage.openWebPricing")}</span>
+            </button>
+          ) : null}
 
           <div className="flex items-center gap-2">
             <button

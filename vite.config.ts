@@ -1,7 +1,22 @@
 import path from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { codeInspectorPlugin } from "code-inspector-plugin";
+
+function editionTitlePlugin(): Plugin {
+  const isAgent =
+    (process.env.VITE_APP_EDITION ?? "").trim().toLowerCase() === "agent";
+  const targetTitle = isAgent ? "OiOi-GPT" : "OiOi-Codex";
+  return {
+    name: "oioi-edition-html-title",
+    transformIndexHtml(html) {
+      return html.replace(
+        "<title>OiOi-Codex</title>",
+        `<title>${targetTitle}</title>`,
+      );
+    },
+  };
+}
 
 export default defineConfig(({ command }) => ({
   root: "src",
@@ -10,6 +25,7 @@ export default defineConfig(({ command }) => ({
       codeInspectorPlugin({
         bundler: "vite",
       }),
+    editionTitlePlugin(),
     react(),
   ].filter(Boolean),
   base: "./",

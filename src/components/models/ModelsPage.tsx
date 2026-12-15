@@ -45,6 +45,7 @@ import {
   isHiddenOiOiModel,
   isUnsupportedCodexModel,
 } from "@/components/oioi/modelConfigUtils";
+import { APP_DISPLAY_NAME, IS_AGENT_EDITION } from "@/config/edition";
 import { cn } from "@/lib/utils";
 
 export interface ModelsPageProps {
@@ -180,6 +181,7 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
   }, [preVendorModels, selectedVendorId, sortBy, pricing, selectedGroup]);
 
   const hostLabel = useMemo(() => {
+    if (IS_AGENT_EDITION) return APP_DISPLAY_NAME;
     if (!pricing?.siteUrl) return "api.oioibot.com";
     try {
       return new URL(pricing.siteUrl).host;
@@ -554,14 +556,16 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>{t("modelsPage.retryButton")}</span>
               </button>
-              <button
-                type="button"
-                onClick={handleOpenExternal}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-4 py-2 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>{t("modelsPage.openWebPricing")}</span>
-              </button>
+              {!IS_AGENT_EDITION && (
+                <button
+                  type="button"
+                  onClick={handleOpenExternal}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f4f2] px-4 py-2 text-xs font-medium text-[#0d0d0d] transition-colors hover:bg-black/[0.08] dark:bg-[#222222] dark:text-white dark:hover:bg-white/[0.14]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>{t("modelsPage.openWebPricing")}</span>
+                </button>
+              )}
             </div>
           </div>
         ) : filteredModels.length === 0 ? (
@@ -903,7 +907,7 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
             detailModel !== null && settingModelName === detailModel.modelName
           }
           onSetDefault={(name) => void handleSetDefaultModel(name)}
-          onOpenWeb={handleOpenExternal}
+          onOpenWeb={IS_AGENT_EDITION ? undefined : handleOpenExternal}
           onCopyName={(name) => void handleCopyModelName(name)}
         />
       </div>

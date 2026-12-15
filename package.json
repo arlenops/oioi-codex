@@ -1,14 +1,17 @@
 {
   "name": "oioi-codex",
-  "version": "0.4.27",
+  "version": "0.4.28",
   "description": "Codex provider manager",
   "type": "module",
   "scripts": {
     "dev": "pnpm tauri dev",
+    "dev:agent": "pnpm tauri dev --config src-tauri/tauri.agent.conf.json --features agent-edition",
     "build": "pnpm tauri build",
+    "build:agent": "pnpm tauri build --config src-tauri/tauri.agent.conf.json --features agent-edition",
     "tauri": "tauri",
     "dev:renderer": "vite",
     "build:renderer": "vite build",
+    "build:renderer:agent": "node scripts/run-edition-renderer.mjs --edition agent --mode build",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"src/**/*.{js,jsx,ts,tsx,css,json}\" \"tests/**/*.{ts,tsx}\"",
     "format:check": "prettier --check \"src/**/*.{js,jsx,ts,tsx,css,json}\" \"tests/**/*.{ts,tsx}\"",
