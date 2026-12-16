@@ -11,6 +11,10 @@ on:
         description: 'Upload built artifacts and download page to Cloudflare R2 (releases/oioi-gpt/)'
         type: boolean
         default: false
+      refresh_page_only:
+        description: 'Skip binary builds and only re-render/upload R2 index.html from existing downloads.json (~10s)'
+        type: boolean
+        default: false
       release_tag:
         description: 'Optional tag label (e.g. v0.4.27) used when publishing via workflow_dispatch'
         type: string
@@ -29,6 +33,7 @@ env:
 jobs:
   whats-new-check:
     name: Check in-app what's new summaries
+    if: github.event_name != 'workflow_dispatch' || inputs.refresh_page_only != true
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
@@ -360,6 +365,7 @@ jobs:
     runs-on: macos-15
     environment: release
     strategy:
+      max-parallel: 1
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
 
@@ -938,4 +944,50 @@ jobs:
             echo '```json'
             cat release-assets/downloads.json
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  refresh-agent-download-page:
+    name: Refresh Agent Download Page (R2 index.html)
+    runs-on: ubuntu-22.04
+    environment: release
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_page_only == true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Re-render and upload index.html to R2
+        shell: bash
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE: ${{ vars.R2_PUBLIC_BASE || 'https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo "::error::R2 secrets (R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET) are required to refresh the R2 download page."
+            exit 1
+          fi
+
+          base_url="${R2_PUBLIC_BASE%/}"
+          node scripts/sync-release-r2.mjs \
+            --refresh-page-from-url "${base_url}/releases/oioi-gpt/downloads.json" \
+            --out-dir release-page-out \
+            --slug oioi-gpt \
+            --app-name "OiOi-GPT" \
+            --r2-public-base "$base_url" \
+            --upload
+
+          {
+            echo "## OiOi-GPT Download Page Refreshed"
+            echo ""
+            echo "- **Promotion Download Page**: ${base_url}/releases/oioi-gpt/index.html"
           } >> "$GITHUB_STEP_SUMMARY"
