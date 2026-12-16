@@ -25,7 +25,9 @@ export function OiOiLowBalanceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="oioi-low-balance-dialog"
-        className="relative w-[calc(100vw-2rem)] max-w-[390px] rounded-[24px] border border-orange-200/90 bg-gradient-to-b from-[#fffaf5] to-white p-6 shadow-[0_24px_60px_-16px_rgba(234,88,12,0.22)] dark:border-orange-500/30 dark:from-[#1f1a17] dark:to-[#161619] sm:p-7"
+        // 非表单提醒弹窗，允许点击空白遮罩关闭，避免误操作或小窗下难以点中关闭按钮
+        onInteractOutside={() => undefined}
+        className="w-[calc(100vw-2rem)] max-w-[390px] rounded-[24px] border border-orange-200/90 bg-gradient-to-b from-[#fffaf5] to-white p-6 shadow-[0_24px_60px_-16px_rgba(234,88,12,0.22)] dark:border-orange-500/30 dark:from-[#1f1a17] dark:to-[#161619] sm:p-7"
       >
         <button
           type="button"

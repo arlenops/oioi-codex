@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.31] - 2026-12-16
+
+### Fixed
+
+- Fixed [OiOiLowBalanceDialog.tsx](src/components/oioi/OiOiLowBalanceDialog.tsx) passing `relative` to `DialogContent` (which overrode `fixed` via `tailwind-merge`), causing the low-balance modal to render off-screen while its full-screen blur overlay locked the window; also enabled dismissing the modal by clicking outside on the backdrop.
+
+### Changed
+
+- Tightened automatic low-balance modal prompting in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) so it only triggers automatically when all active subscriptions are below 20% (preventing false alarms when another active plan still has sufficient quota) and deduplicates once per account per session.
+- Calibrated liquid quota water-level scaling in [OiOiQuotaWaterLayer.tsx](src/components/oioi/OiOiQuotaWaterLayer.tsx) so `100%` (`>= 99.5%`) fills cards edge-to-edge without a top gap or slosh corner gaps, intermediate percentages scale proportionally, and top-row titles/badges dynamically invert to white-on-liquid styling (`>= 78%` and unlimited plans) alongside `>= 38%` bottom-row contrast adaptation.
+
 ## [0.4.30] - 2026-12-16
 
 ### Added

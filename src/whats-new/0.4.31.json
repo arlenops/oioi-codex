@@ -1,0 +1,20 @@
+{
+  "version": "0.4.31",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复低余额提醒弹窗偏出视口导致遮罩锁死界面的问题",
+      "en": "Fixed low-balance dialog positioning so the blurred overlay no longer locks the window"
+    },
+    {
+      "type": "improve",
+      "zh": "多套餐下仍有可用健康套餐时不再自动弹出低余额提示",
+      "en": "Suppress auto low-balance modal when another active subscription still has sufficient quota"
+    },
+    {
+      "type": "improve",
+      "zh": "优化额度液态水位比例，100% 状态满格显示并适配顶部文字反白",
+      "en": "Calibrated quota liquid fill so 100% fills edge-to-edge with adaptive top-row contrast"
+    }
+  ]
+}

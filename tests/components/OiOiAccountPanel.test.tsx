@@ -835,7 +835,7 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("2天00时00分钟后重置周限额")).toBeInTheDocument();
   });
 
-  it("renders red liquid alert when quota is below 20%, auto-prompts low-balance modal once per session, and locates plan on View Now", async () => {
+  it("does not auto-prompt when another active plan still has healthy quota, while keeping manual red badge trigger on the low plan", async () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const trialSub: OiOiActiveSubscriptionItem = {
       id: 201,
@@ -899,37 +899,22 @@ describe("OiOiAccountPanel", () => {
           primaryPlanTitle: "体验周卡",
           primaryEndTime: trialSub.endTime,
           nextResetTime: diamondLowSub.nextResetTime,
-          // 让到期更晚的体验周卡默认排在首位
+          // 让健康套餐「体验周卡」默认处于激活态，与副套餐「钻石月卡」低余额并存
           activeSubscriptions: [trialSub, diamondLowSub],
         },
       }),
     );
 
-    const { container, unmount } = render(<OiOiAccountPanel />);
+    const { container } = render(<OiOiAccountPanel />);
     await flushTimers();
 
-    // 自动弹出一次余额不足弹窗
-    expect(screen.getByTestId("oioi-low-balance-dialog")).toBeInTheDocument();
-    expect(
-      screen.getByText("oioiAccount.lowBalanceDialogTitle"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("oioiAccount.lowBalanceDialogDesc"),
-    ).toBeInTheDocument();
-
-    // 点击「立即查看」关闭弹窗，并切回低余额的「钻石月卡」+ 卡片高亮
-    fireEvent.click(
-      screen.getByRole("button", { name: "oioiAccount.lowBalanceViewNow" }),
-    );
+    // 账号下仍有 100% 健康套餐时，不自动弹出低余额提示弹窗
     expect(
       screen.queryByTestId("oioi-low-balance-dialog"),
     ).not.toBeInTheDocument();
-    expect(mocks.toastInfo).toHaveBeenCalledWith(
-      "oioiAccount.lowBalanceLocatedToast",
-    );
 
-    const quotaCard = container.querySelector("#oioi-quota-card");
-    expect(quotaCard).toHaveClass("quota-card-highlight");
+    // 切到低余额的「钻石月卡」仍显示红色液态警戒与低余额徽标
+    fireEvent.click(screen.getByRole("tab", { name: "钻石月卡" }));
     expect(
       container.querySelector('[data-quota-bar="weekly"]'),
     ).toHaveAttribute("data-quota-theme", "red");
@@ -941,6 +926,104 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("3%")).toBeInTheDocument();
     expect(screen.getByText("oioiAccount.weeklyLowBadge")).toBeInTheDocument();
 
+    // 点击红色「即将消耗殆尽」胶囊可手动打开弹窗，且弹窗保留 fixed 定位不被 relative 覆盖
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.quotaLowBadge" }),
+    );
+    const dialog = screen.getByTestId("oioi-low-balance-dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveClass("fixed");
+    expect(dialog).not.toHaveClass("relative");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.lowBalanceViewNow" }),
+    );
+    expect(
+      screen.queryByTestId("oioi-low-balance-dialog"),
+    ).not.toBeInTheDocument();
+    expect(container.querySelector("#oioi-quota-card")).toHaveClass(
+      "quota-card-highlight",
+    );
+    expect(mocks.toastInfo).toHaveBeenCalledWith(
+      "oioiAccount.lowBalanceLocatedToast",
+    );
+  });
+
+  it("auto-prompts low-balance modal once per session with fixed positioning when all active plans are below 20%", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const diamondLowSub: OiOiActiveSubscriptionItem = {
+      id: 102,
+      planId: 11,
+      planTitle: "钻石月卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 60_000_000,
+      amountUsedUnits: 53_585_000,
+      amountRemainUnits: 6_415_000,
+      totalUsd: 120,
+      usedUsd: 107.17,
+      remainingUsd: 12.83,
+      startTime: nowSec - 25 * 86400,
+      endTime: nowSec + 5 * 86400,
+      lastResetTime: nowSec - 86400,
+      nextResetTime: nowSec + 6 * 86400,
+      durationUnit: "month",
+      durationValue: 1,
+      quotaResetPeriod: "weekly",
+      weeklyQuotaUsd: 120,
+      displayTotalQuotaUsd: 480,
+      allowWalletOverflow: false,
+    };
+
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 120,
+          usedUsd: 107.17,
+          remainingUsd: 12.83,
+          totalQuotaUnits: 60_000_000,
+          usedQuotaUnits: 53_585_000,
+          remainQuotaUnits: 6_415_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "钻石月卡",
+          primaryEndTime: diamondLowSub.endTime,
+          nextResetTime: diamondLowSub.nextResetTime,
+          activeSubscriptions: [diamondLowSub],
+        },
+      }),
+    );
+
+    const { container, unmount } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const dialog = screen.getByTestId("oioi-low-balance-dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveClass("fixed");
+    expect(dialog).not.toHaveClass("relative");
+    expect(
+      screen.getByText("oioiAccount.lowBalanceDialogTitle"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.lowBalanceDialogDesc"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.lowBalanceViewNow" }),
+    );
+    expect(
+      screen.queryByTestId("oioi-low-balance-dialog"),
+    ).not.toBeInTheDocument();
+    expect(mocks.toastInfo).toHaveBeenCalledWith(
+      "oioiAccount.lowBalanceLocatedToast",
+    );
+    expect(container.querySelector("#oioi-quota-card")).toHaveClass(
+      "quota-card-highlight",
+    );
+
     // 同一会话内重新渲染不会再次自动弹出
     unmount();
     render(<OiOiAccountPanel />);
@@ -948,13 +1031,6 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.queryByTestId("oioi-low-balance-dialog"),
     ).not.toBeInTheDocument();
-
-    // 切到钻石月卡并点击红色「即将消耗殆尽」胶囊可手动呼出弹窗
-    fireEvent.click(screen.getByRole("tab", { name: "钻石月卡" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "oioiAccount.quotaLowBadge" }),
-    );
-    expect(screen.getByTestId("oioi-low-balance-dialog")).toBeInTheDocument();
   });
 
   it("renders the proxy-free Chinese launch switch off by default and persists toggle", async () => {
@@ -1455,5 +1531,204 @@ describe("OiOiAccountPanel", () => {
     });
 
     expect(screen.getByTestId("oioi-topup-dialog")).toBeInTheDocument();
+  });
+
+  it("fills 100% quota cards cleanly with white top-row contrast, scales partial water proportionally, and handles 0% empty state", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const fullDualSub: OiOiActiveSubscriptionItem = {
+      id: 401,
+      planId: 40,
+      planTitle: "黑金月卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 100_000_000,
+      amountUsedUnits: 0,
+      amountRemainUnits: 100_000_000,
+      totalUsd: 200,
+      usedUsd: 0,
+      remainingUsd: 200,
+      startTime: nowSec - 86400,
+      endTime: nowSec + 30 * 86400,
+      lastResetTime: nowSec - 86400,
+      nextResetTime: nowSec + 6 * 86400,
+      durationUnit: "month",
+      durationValue: 1,
+      quotaResetPeriod: "weekly",
+      weeklyQuotaUsd: 200,
+      displayTotalQuotaUsd: 800,
+      allowWalletOverflow: false,
+    };
+
+    // 1) 100% 双栏满格：无 slosh 倾斜，data-quota-fill="full"，顶部标题与胶囊反白高对比
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 800,
+          usedUsd: 0,
+          remainingUsd: 800,
+          totalQuotaUnits: 400_000_000,
+          usedQuotaUnits: 0,
+          remainQuotaUnits: 400_000_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "黑金月卡",
+          primaryEndTime: fullDualSub.endTime,
+          nextResetTime: fullDualSub.nextResetTime,
+          activeSubscriptions: [fullDualSub],
+        },
+      }),
+    );
+
+    const { container, unmount } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const weeklyFullBar = container.querySelector('[data-quota-bar="weekly"]');
+    const totalFullBar = container.querySelector('[data-quota-bar="total"]');
+    expect(weeklyFullBar).toHaveAttribute("data-quota-fill", "full");
+    expect(weeklyFullBar).toHaveAttribute("data-quota-height", "100.0");
+    expect(weeklyFullBar?.querySelector(".water-tank-slosh")).toBeNull();
+    expect(totalFullBar).toHaveAttribute("data-quota-fill", "full");
+    expect(totalFullBar).toHaveAttribute("data-quota-height", "100.0");
+    expect(totalFullBar?.querySelector(".water-tank-slosh")).toBeNull();
+    expect(screen.getByText("oioiAccount.weeklyLimitLabel")).toHaveClass(
+      "text-white",
+    );
+    expect(screen.getByText("oioiAccount.weeklyRefreshBadge")).toHaveClass(
+      "text-white",
+    );
+    expect(screen.getByText("oioiAccount.totalQuotaLabel")).toHaveClass(
+      "text-white",
+    );
+    expect(screen.getByText("oioiAccount.quotaSufficientBadge")).toHaveClass(
+      "text-white",
+    );
+    unmount();
+
+    // 2) 70% 单栏比例水位：data-quota-fill="partial" (70 * 0.92 = 64.4)，顶部深色文字，底部 70% 反白
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 120,
+          usedUsd: 35.87,
+          remainingUsd: 84.13,
+          totalQuotaUnits: 60_000_000,
+          usedQuotaUnits: 17_935_000,
+          remainQuotaUnits: 42_065_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "白银月卡",
+          primaryEndTime: nowSec + 20 * 86400,
+          activeSubscriptions: [
+            {
+              id: 402,
+              planId: 41,
+              planTitle: "白银月卡",
+              status: "active",
+              unlimitedQuota: false,
+              amountTotalUnits: 60_000_000,
+              amountUsedUnits: 17_935_000,
+              amountRemainUnits: 42_065_000,
+              totalUsd: 120,
+              usedUsd: 35.87,
+              remainingUsd: 84.13,
+              startTime: nowSec - 86400,
+              endTime: nowSec + 20 * 86400,
+              lastResetTime: 0,
+              nextResetTime: 0,
+              durationUnit: "month",
+              durationValue: 1,
+              quotaResetPeriod: "never",
+              allowWalletOverflow: false,
+            },
+          ],
+        },
+      }),
+    );
+
+    const { container: c70, unmount: unmount70 } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const bar70 = c70.querySelector('[data-quota-bar="total"]');
+    expect(bar70).toHaveAttribute("data-quota-fill", "partial");
+    expect(bar70).toHaveAttribute("data-quota-height", "64.5");
+    expect(bar70?.querySelector(".water-tank-slosh")).not.toBeNull();
+    expect(screen.getByText("oioiAccount.totalQuotaLabel")).not.toHaveClass(
+      "text-white",
+    );
+    expect(screen.getByText("70%")).toHaveClass("text-white");
+    unmount70();
+
+    // 3) 0% 耗尽水位：data-quota-fill="empty" (0.0)，红色主题，无波浪倾斜
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 100,
+          usedUsd: 100,
+          remainingUsd: 0,
+          totalQuotaUnits: 50_000_000,
+          usedQuotaUnits: 50_000_000,
+          remainQuotaUnits: 0,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "耗尽测试卡",
+          primaryEndTime: nowSec + 10 * 86400,
+          activeSubscriptions: [],
+        },
+      }),
+    );
+
+    const { container: c0, unmount: unmount0 } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const bar0 = c0.querySelector('[data-quota-bar="total"]');
+    expect(bar0).toHaveAttribute("data-quota-fill", "empty");
+    expect(bar0).toHaveAttribute("data-quota-height", "0.0");
+    expect(bar0).toHaveAttribute("data-quota-theme", "red");
+    expect(bar0?.querySelector(".water-tank-slosh")).toBeNull();
+    unmount0();
+
+    // 4) 无限额度卡：满格绿液 + 顶部标题及已用胶囊反白
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: true,
+          totalUsd: 0,
+          usedUsd: 12.5,
+          remainingUsd: 0,
+          totalQuotaUnits: 0,
+          usedQuotaUnits: 6_250_000,
+          remainQuotaUnits: 0,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "无限畅享卡",
+          primaryEndTime: nowSec + 30 * 86400,
+          activeSubscriptions: [],
+        },
+      }),
+    );
+
+    const { container: cUnl } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const barUnl = cUnl.querySelector('[data-quota-bar="total"]');
+    expect(barUnl).toHaveAttribute("data-quota-fill", "full");
+    expect(barUnl).toHaveAttribute("data-quota-height", "100.0");
+    expect(screen.getByText("oioiAccount.totalQuotaLabel")).toHaveClass(
+      "text-white",
+    );
+    expect(screen.getByText("oioiAccount.usedQuota:$12.50")).toHaveClass(
+      "text-white",
+    );
   });
 });

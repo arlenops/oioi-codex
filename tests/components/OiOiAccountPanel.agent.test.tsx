@@ -313,7 +313,10 @@ describe("OiOiAccountPanel (Agent Edition)", () => {
     render(<OiOiAccountPanel />);
     await flushRender();
 
-    expect(screen.getByTestId("oioi-low-balance-dialog")).toBeInTheDocument();
+    const dialog = screen.getByTestId("oioi-low-balance-dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveClass("fixed");
+    expect(dialog).not.toHaveClass("relative");
     expect(
       screen.getByText("oioiAccount.lowBalanceDialogDescAgent"),
     ).toBeInTheDocument();

@@ -54,7 +54,11 @@ import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiLowBalanceDialog } from "@/components/oioi/OiOiLowBalanceDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
 import { OiOiQuickGuideDialog } from "@/components/oioi/OiOiQuickGuideDialog";
-import { OiOiQuotaWaterLayer } from "@/components/oioi/OiOiQuotaWaterLayer";
+import {
+  OiOiQuotaWaterLayer,
+  QUOTA_WATER_BOTTOM_TEXT_IN_LIQUID_PCT,
+  QUOTA_WATER_TOP_TEXT_IN_LIQUID_PCT,
+} from "@/components/oioi/OiOiQuotaWaterLayer";
 import { OiOiRedeemDialog } from "@/components/oioi/OiOiRedeemDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
 import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
@@ -603,6 +607,8 @@ export function OiOiAccountPanel({
       (activeItem && isLowQuotaItem(activeItem)
         ? activeItem
         : activeSubs.find(isLowQuotaItem)) ?? null;
+    const allActiveSubsLow =
+      activeSubs.length > 0 && activeSubs.every(isLowQuotaItem);
 
     return {
       sub,
@@ -614,6 +620,7 @@ export function OiOiAccountPanel({
       lowBalanceTargetSubId: lowBalanceCandidate
         ? lowBalanceCandidate.id
         : null,
+      autoPromptLowBalance: allActiveSubsLow,
     };
   }, [
     bootstrap?.subscription,
@@ -624,13 +631,14 @@ export function OiOiAccountPanel({
   ]);
 
   const lowBalanceTargetSubId = subscriptionView.lowBalanceTargetSubId;
+  const autoPromptLowBalance = subscriptionView.autoPromptLowBalance;
   useEffect(() => {
-    if (!isAuthenticated || !hasBootstrap || lowBalanceTargetSubId === null) {
+    if (!isAuthenticated || !hasBootstrap || !autoPromptLowBalance) {
       return;
     }
     const accountKey =
       bootstrap?.account.id || bootstrap?.user.id || session?.user?.id || 0;
-    const dedupeKey = `oioi-codex:lowBalancePrompted:${accountKey}:${lowBalanceTargetSubId}`;
+    const dedupeKey = `oioi-codex:lowBalancePrompted:${accountKey}`;
     if (promptedLowBalanceKeysRef.current.has(dedupeKey)) {
       return;
     }
@@ -650,11 +658,11 @@ export function OiOiAccountPanel({
     }
     setLowBalanceOpen(true);
   }, [
+    autoPromptLowBalance,
     bootstrap?.account.id,
     bootstrap?.user.id,
     hasBootstrap,
     isAuthenticated,
-    lowBalanceTargetSubId,
     session?.user?.id,
   ]);
 
@@ -1281,13 +1289,19 @@ export function OiOiAccountPanel({
                 : "empty";
 
             const singleRemainPct = resolved ? resolved.totalPct : 0;
-            const singleInLiquid = singleRemainPct >= 45;
+            const singleInLiquid =
+              singleRemainPct >= QUOTA_WATER_BOTTOM_TEXT_IN_LIQUID_PCT;
+            const singleTopInLiquid =
+              singleRemainPct >= QUOTA_WATER_TOP_TEXT_IN_LIQUID_PCT;
             const singleIsLow = Boolean(
               resolved && resolved.totalCapUsd > 0 && singleRemainPct < 20,
             );
 
             const weeklyAvailPct = resolved ? resolved.weeklyPct : 0;
-            const weeklyInLiquid = weeklyAvailPct >= 45;
+            const weeklyInLiquid =
+              weeklyAvailPct >= QUOTA_WATER_BOTTOM_TEXT_IN_LIQUID_PCT;
+            const weeklyTopInLiquid =
+              weeklyAvailPct >= QUOTA_WATER_TOP_TEXT_IN_LIQUID_PCT;
             const weeklyIsLow = Boolean(
               resolved && resolved.weeklyTotalUsd > 0 && weeklyAvailPct < 20,
             );
@@ -1299,7 +1313,10 @@ export function OiOiAccountPanel({
               : 0;
 
             const totalAvailPct = resolved ? resolved.totalPct : 0;
-            const totalInLiquid = totalAvailPct >= 45;
+            const totalInLiquid =
+              totalAvailPct >= QUOTA_WATER_BOTTOM_TEXT_IN_LIQUID_PCT;
+            const totalTopInLiquid =
+              totalAvailPct >= QUOTA_WATER_TOP_TEXT_IN_LIQUID_PCT;
             const totalIsLow = Boolean(
               resolved && resolved.totalCapUsd > 0 && totalAvailPct < 20,
             );
@@ -1434,7 +1451,14 @@ export function OiOiAccountPanel({
                         <div className="relative z-10 flex h-full flex-col justify-between gap-4">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-1.5">
-                              <span className="truncate text-[13px] font-semibold text-zinc-900 dark:text-white">
+                              <span
+                                className={cn(
+                                  "truncate text-[13px] font-semibold",
+                                  weeklyTopInLiquid
+                                    ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]"
+                                    : "text-zinc-900 dark:text-white",
+                                )}
+                              >
                                 {t("oioiAccount.weeklyLimitLabel")}
                               </span>
                               <span
@@ -1442,7 +1466,9 @@ export function OiOiAccountPanel({
                                   "shrink-0 rounded px-1.5 py-0.5 text-[10px]",
                                   weeklyIsLow
                                     ? "border border-red-200/80 bg-red-50 font-medium text-red-600 dark:border-red-500/30 dark:bg-red-500/20 dark:text-red-300"
-                                    : "bg-black/[0.05] text-zinc-500 dark:bg-white/10 dark:text-zinc-300",
+                                    : weeklyTopInLiquid
+                                      ? "border border-white/25 bg-white/20 font-medium text-white backdrop-blur-[2px]"
+                                      : "bg-black/[0.05] text-zinc-500 dark:bg-white/10 dark:text-zinc-300",
                                 )}
                               >
                                 {weeklyIsLow
@@ -1531,7 +1557,14 @@ export function OiOiAccountPanel({
                         <div className="relative z-10 flex h-full flex-col justify-between gap-4">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-1.5">
-                              <span className="truncate text-[13px] font-semibold text-zinc-900 dark:text-white">
+                              <span
+                                className={cn(
+                                  "truncate text-[13px] font-semibold",
+                                  totalTopInLiquid
+                                    ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]"
+                                    : "text-zinc-900 dark:text-white",
+                                )}
+                              >
                                 {t("oioiAccount.totalQuotaLabel")}
                               </span>
                               {totalIsLow ? (
@@ -1543,7 +1576,14 @@ export function OiOiAccountPanel({
                                   {t("oioiAccount.quotaLowBadge")}
                                 </button>
                               ) : (
-                                <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300">
+                                <span
+                                  className={cn(
+                                    "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
+                                    totalTopInLiquid
+                                      ? "border border-white/25 bg-white/20 text-white backdrop-blur-[2px]"
+                                      : "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300",
+                                  )}
+                                >
                                   {t("oioiAccount.quotaSufficientBadge")}
                                 </span>
                               )}
@@ -1629,10 +1669,10 @@ export function OiOiAccountPanel({
                       />
                       <div className="relative z-10 flex h-full flex-col justify-between gap-6">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[13px] font-semibold text-[#525252] dark:text-zinc-300">
+                          <span className="text-[13px] font-semibold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]">
                             {t("oioiAccount.totalQuotaLabel")}
                           </span>
-                          <span className="rounded-full bg-black/[0.04] px-2.5 py-0.5 font-mono text-xs text-[#666] tabular-nums dark:bg-white/10 dark:text-zinc-300">
+                          <span className="rounded-full border border-white/25 bg-white/20 px-2.5 py-0.5 font-mono text-xs text-white tabular-nums backdrop-blur-[2px]">
                             {t("oioiAccount.usedQuota", {
                               value: formatShortQuotaUsd(resolved.usedUsd),
                             })}
@@ -1661,7 +1701,14 @@ export function OiOiAccountPanel({
                       <div className="relative z-10 flex h-full flex-col justify-between gap-6">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="text-[13px] font-semibold text-[#525252] dark:text-zinc-300">
+                            <span
+                              className={cn(
+                                "text-[13px] font-semibold",
+                                singleTopInLiquid
+                                  ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.18)]"
+                                  : "text-[#525252] dark:text-zinc-300",
+                              )}
+                            >
                               {t("oioiAccount.totalQuotaLabel")}
                             </span>
                             {singleIsLow ? (
@@ -1674,7 +1721,14 @@ export function OiOiAccountPanel({
                               </button>
                             ) : null}
                           </div>
-                          <span className="rounded-full bg-black/[0.04] px-2.5 py-0.5 font-mono text-xs text-[#666] tabular-nums dark:bg-white/10 dark:text-zinc-300">
+                          <span
+                            className={cn(
+                              "rounded-full px-2.5 py-0.5 font-mono text-xs tabular-nums",
+                              singleTopInLiquid
+                                ? "border border-white/25 bg-white/20 text-white backdrop-blur-[2px]"
+                                : "bg-black/[0.04] text-[#666] dark:bg-white/10 dark:text-zinc-300",
+                            )}
+                          >
                             {t("oioiAccount.usedQuota", {
                               value: formatShortQuotaUsd(resolved.usedUsd),
                             })}
