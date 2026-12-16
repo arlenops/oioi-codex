@@ -1129,3 +1129,197 @@ describe("SwitchModePanel — OiOi visual hides aggregation", () => {
     }
   });
 });
+
+describe("SwitchModePanel — Codex model plaza sync on mode switch", () => {
+  it("automatically syncs all third-party models on entering route mode and trims back to Codex models on exiting to direct", async () => {
+    let currentMode: AppMode = "direct";
+    let attached = false;
+    const managedCatalogModels = [{ model: "gpt-6-sol" }];
+    const savedConfigs: Array<{
+      defaultModel: string;
+      catalogModels: Array<{ model: string }>;
+      preserveActiveProvider?: boolean;
+    }> = [];
+
+    const makeManaged = (): Provider => ({
+      id: "oioi-managed",
+      name: "OiOi Codex",
+      settingsConfig: {
+        auth: { OPENAI_API_KEY: "sk-test" },
+        config:
+          'model_provider = "custom"\nmodel = "gpt-6-sol"\n\n[model_providers.custom]\nbase_url = "https://api.oioibot.com/v1"\n',
+        modelCatalog: { models: managedCatalogModels },
+      },
+    });
+
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+        HttpResponse.json({
+          mode: currentMode,
+          attached,
+          routeProviderId: "oioi-managed",
+          directProviderId: "oioi-managed",
+        }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
+        HttpResponse.json({ running: true }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_providers`, () =>
+        HttpResponse.json({
+          "oioi-managed": makeManaged(),
+        }),
+      ),
+      http.post(
+        `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
+        async ({ request }) => {
+          const body = (await request.json()) as { enabled: boolean };
+          currentMode = body.enabled ? "route" : "direct";
+          attached = body.enabled;
+          return HttpResponse.json(null);
+        },
+      ),
+      http.post(`${TAURI_ENDPOINT}/oioi_account_list_model_pricing`, () =>
+        HttpResponse.json({
+          siteUrl: "https://api.oioibot.com",
+          pricingUrl: "https://api.oioibot.com/pricing",
+          fetchedAt: 1700000000,
+          quotaPerUnit: 500000,
+          usdExchangeRate: 1,
+          quotaDisplayType: "USD",
+          currentModel: "gpt-6-sol",
+          managedProviderReady: true,
+          autoGroups: ["default"],
+          groupRatio: { default: 1 },
+          usableGroup: { default: "默认" },
+          vendors: [],
+          supportedEndpoint: {},
+          recommendedOrder: [],
+          requestOrder: [],
+          tokenOrder: [],
+          models: [
+            {
+              modelName: "gpt-6-sol",
+              description: "",
+              icon: "",
+              vendorId: 1,
+              quotaType: 0,
+              modelRatio: 1,
+              modelPrice: 0,
+              completionRatio: 1,
+              ownerBy: "",
+              enableGroups: ["default"],
+              supportedEndpointTypes: ["openai"],
+              tags: [],
+            },
+            {
+              modelName: "gpt-6.3-astra",
+              description: "",
+              icon: "",
+              vendorId: 1,
+              quotaType: 0,
+              modelRatio: 1,
+              modelPrice: 0,
+              completionRatio: 1,
+              ownerBy: "",
+              enableGroups: ["default"],
+              supportedEndpointTypes: ["openai"],
+              tags: [],
+            },
+            {
+              modelName: "claude-sonnet-4",
+              description: "",
+              icon: "",
+              vendorId: 2,
+              quotaType: 0,
+              modelRatio: 1,
+              modelPrice: 0,
+              completionRatio: 1,
+              ownerBy: "",
+              enableGroups: ["default"],
+              supportedEndpointTypes: ["openai"],
+              tags: [],
+            },
+            {
+              modelName: "gemini-2.5-pro",
+              description: "",
+              icon: "",
+              vendorId: 3,
+              quotaType: 0,
+              modelRatio: 1,
+              modelPrice: 0,
+              completionRatio: 1,
+              ownerBy: "",
+              enableGroups: ["default"],
+              supportedEndpointTypes: ["openai"],
+              tags: [],
+            },
+          ],
+        }),
+      ),
+      http.post(
+        `${TAURI_ENDPOINT}/oioi_account_save_model_config`,
+        async ({ request }) => {
+          const body = (await request.json()) as {
+            request: {
+              defaultModel: string;
+              catalogModels: Array<{ model: string }>;
+              preserveActiveProvider?: boolean;
+            };
+          };
+          savedConfigs.push(body.request);
+          return HttpResponse.json({
+            currentModel: body.request.defaultModel,
+            catalogModels: body.request.catalogModels.map((m) => m.model),
+            mode: currentMode,
+            routingAutoEnabled: false,
+            routingExited: false,
+            catalogChanged: true,
+          });
+        },
+      ),
+    );
+
+    renderPanel("codex", { "oioi-managed": makeManaged() }, vi.fn(), {
+      oioiVisual: true,
+    });
+
+    // 切入路由模式：自动添加所有第三方模型
+    fireEvent.click(
+      await screen.findByRole("button", { name: /mode\.names\.route/ }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "mode.activate.route" }),
+    );
+    expect(await screen.findByText("mode.dialog.routeTitle")).toBeVisible();
+    fireEvent.click(screen.getByText("mode.dialog.confirmRoute"));
+
+    await waitFor(() => {
+      expect(savedConfigs).toHaveLength(1);
+    });
+    expect(savedConfigs[0].preserveActiveProvider).toBe(true);
+    expect(savedConfigs[0].catalogModels.map((m) => m.model)).toEqual([
+      "gpt-6-sol",
+      "gpt-6.3-astra",
+      "claude-sonnet-4",
+      "gemini-2.5-pro",
+    ]);
+
+    // 切回直连模式：自动移除第三方模型，仅保留 Codex 系列
+    fireEvent.click(
+      await screen.findByRole("button", { name: /mode\.names\.direct/ }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "mode.activate.direct" }),
+    );
+    fireEvent.click(await screen.findByText("mode.dialog.confirmDirect"));
+
+    await waitFor(() => {
+      expect(savedConfigs).toHaveLength(2);
+    });
+    expect(savedConfigs[1].preserveActiveProvider).toBe(true);
+    expect(savedConfigs[1].catalogModels.map((m) => m.model)).toEqual([
+      "gpt-6-sol",
+      "gpt-6.3-astra",
+    ]);
+  });
+});

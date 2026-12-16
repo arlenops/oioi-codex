@@ -135,18 +135,12 @@ export interface OiOiStatusView {
   desktopZhEntitlement?: OiOiDesktopZhEntitlement | null;
 }
 
-export interface OiOiSwitchGroupView {
-  currentGroup: string;
-  groups: OiOiGroupOption[];
-  defaultModel: string;
-  models: string[];
-}
-
 export interface OiOiSaveModelConfigRequest {
   defaultModel: string;
   catalogModels?: CodexCatalogModel[] | null;
   enableRouting?: boolean;
   exitRouting?: boolean;
+  preserveActiveProvider?: boolean;
 }
 
 export interface OiOiSaveModelConfigView {
@@ -534,9 +528,6 @@ export const oioiAccountApi = {
   bootstrap: (): Promise<OiOiBootstrapView> => invoke("oioi_account_bootstrap"),
 
   status: (): Promise<OiOiStatusView> => invoke("oioi_account_status"),
-
-  switchGroup: (group: string): Promise<OiOiSwitchGroupView> =>
-    invoke("oioi_account_switch_group", { group }),
 
   setModel: (model: string): Promise<string> =>
     invoke("oioi_account_set_model", { model }),

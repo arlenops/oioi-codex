@@ -6,7 +6,7 @@ use crate::oioi_account::{
     OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
     OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView, OiOiPortalInboxView,
     OiOiPortalTicket, OiOiRedeemCodeView, OiOiRedemptionHistoryItem, OiOiSaveModelConfigRequest,
-    OiOiSaveModelConfigView, OiOiSessionView, OiOiStatusView, OiOiSwitchGroupView,
+    OiOiSaveModelConfigView, OiOiSessionView, OiOiStatusView,
 };
 use crate::store::AppState;
 
@@ -35,11 +35,6 @@ pub async fn oioi_account_bootstrap(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_status() -> Result<OiOiStatusView, String> {
     oioi_account::fetch_status().await
-}
-
-#[tauri::command(rename_all = "camelCase")]
-pub async fn oioi_account_switch_group(group: String) -> Result<OiOiSwitchGroupView, String> {
-    oioi_account::switch_group(group).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

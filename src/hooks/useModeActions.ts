@@ -7,6 +7,8 @@ import { providersApi } from "@/lib/api/providers";
 import { proxyApi } from "@/lib/api/proxy";
 import { proxyKeys } from "@/lib/query/proxy";
 import type { AppMode } from "@/types/proxy";
+import { OIOI_MANAGED_PROVIDER_ID } from "@/components/providers/codexModeDisplay";
+import { syncManagedCodexModelsFromPlaza } from "@/components/oioi/oioiModelPlazaSync";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 
 /** 这几个客户端只在启动时读配置：改写了客户端文件要提示重启（Claude Code 会自己重读）。 */
@@ -51,6 +53,25 @@ export function useModeActions(app: AppId) {
           mode === "stack",
           route,
         );
+        let syncedModelsChanged = false;
+        if (app === "codex") {
+          let isManagedRoute = route === OIOI_MANAGED_PROVIDER_ID;
+          if (!isManagedRoute && route === null) {
+            const modeView = await proxyApi
+              .getAppMode("codex")
+              .catch(() => null);
+            isManagedRoute =
+              modeView?.routeProviderId === OIOI_MANAGED_PROVIDER_ID;
+          }
+          if (isManagedRoute) {
+            const syncRes = await syncManagedCodexModelsFromPlaza({
+              mode,
+              preserveActiveProvider: true,
+              force: true,
+            }).catch(() => null);
+            syncedModelsChanged = Boolean(syncRes?.synced && syncRes.changed);
+          }
+        }
         await refresh();
         toast.success(
           mode === "route"
@@ -58,7 +79,11 @@ export function useModeActions(app: AppId) {
               t("mode.toast.enteredRoute", {
                 app: appName,
                 provider: routeName ?? "",
-              }) + (app === "claude-desktop" ? restartHint : "")
+              }) +
+                (app === "claude-desktop" ||
+                (app === "codex" && syncedModelsChanged)
+                  ? restartHint
+                  : "")
             : t(
                 app === "codex"
                   ? "mode.toast.enteredStack"
@@ -95,6 +120,13 @@ export function useModeActions(app: AppId) {
         await proxyApi.setProxyTakeoverForApp(app, false);
         if (useProviderId && useProviderId !== directProviderId) {
           await providersApi.switch(useProviderId, app);
+        }
+        if (app === "codex") {
+          await syncManagedCodexModelsFromPlaza({
+            mode: "direct",
+            preserveActiveProvider: true,
+            force: true,
+          }).catch(() => null);
         }
         await refresh();
         toast.success(

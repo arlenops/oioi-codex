@@ -320,15 +320,6 @@ struct OiOiStatusResponse {
     desktop_zh_entitlement: Option<OiOiDesktopZhEntitlement>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OiOiSwitchGroupView {
-    pub current_group: String,
-    pub groups: Vec<OiOiGroupOption>,
-    pub default_model: String,
-    pub models: Vec<String>,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OiOiSaveModelConfigRequest {
@@ -339,6 +330,8 @@ pub struct OiOiSaveModelConfigRequest {
     pub enable_routing: bool,
     #[serde(default)]
     pub exit_routing: bool,
+    #[serde(default)]
+    pub preserve_active_provider: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2141,23 +2134,6 @@ pub async fn fetch_status() -> Result<OiOiStatusView, String> {
     })
 }
 
-pub async fn switch_group(group: String) -> Result<OiOiSwitchGroupView, String> {
-    let target = group.trim().to_string();
-    if target.is_empty() {
-        return Err("请选择目标线路分组".to_string());
-    }
-    let (client, session) = get_authed_session().await?;
-    let url = format!("{}/api/codex/group", session.origin);
-    let resp = client
-        .put(&url)
-        .bearer_auth(&session.access_token)
-        .json(&json!({ "group": target }))
-        .send()
-        .await
-        .map_err(|e| format!("切换线路分组失败: {e}"))?;
-    parse_oioi_response(resp).await
-}
-
 fn validate_codex_model_name(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
@@ -2405,6 +2381,7 @@ pub async fn save_model_config(
     let default_model = validate_codex_model_name(&request.default_model)?;
     let mode_before = crate::mode::current::mode_state(&AppType::Codex);
     let catalog_models_input = request.catalog_models;
+    let preserve_active_provider = request.preserve_active_provider;
 
     let app_handle = app.clone();
     let app_state = state.clone();
@@ -2448,18 +2425,20 @@ pub async fn save_model_config(
             )
             .map_err(|e| e.to_string())?;
 
-            let current =
-                ProviderService::current(&app_state, AppType::Codex).map_err(|e| e.to_string())?;
-            if current != OIOI_MANAGED_PROVIDER_ID {
-                ProviderService::switch(&app_state, AppType::Codex, OIOI_MANAGED_PROVIDER_ID)
+            if !preserve_active_provider {
+                let current = ProviderService::current(&app_state, AppType::Codex)
                     .map_err(|e| e.to_string())?;
-                let _ = app_handle.emit(
-                    "provider-switched",
-                    json!({
-                        "appType": "codex",
-                        "providerId": OIOI_MANAGED_PROVIDER_ID,
-                    }),
-                );
+                if current != OIOI_MANAGED_PROVIDER_ID {
+                    ProviderService::switch(&app_state, AppType::Codex, OIOI_MANAGED_PROVIDER_ID)
+                        .map_err(|e| e.to_string())?;
+                    let _ = app_handle.emit(
+                        "provider-switched",
+                        json!({
+                            "appType": "codex",
+                            "providerId": OIOI_MANAGED_PROVIDER_ID,
+                        }),
+                    );
+                }
             }
 
             Ok((chosen_model, catalog_ids, changed))
@@ -6087,6 +6066,21 @@ mod tests {
         .expect("apply catalog with missing default");
         assert!(changed);
         assert_eq!(ids, vec!["claude-opus-5-5", "gpt-6-astra"]);
+    }
+
+    #[test]
+    fn save_model_config_request_defaults_preserve_active_provider_false() {
+        let minimal: OiOiSaveModelConfigRequest =
+            serde_json::from_value(json!({ "defaultModel": "gpt-6-sol" }))
+                .expect("deserialize minimal save request");
+        assert!(!minimal.preserve_active_provider);
+
+        let preserved: OiOiSaveModelConfigRequest = serde_json::from_value(json!({
+            "defaultModel": "gpt-6-sol",
+            "preserveActiveProvider": true
+        }))
+        .expect("deserialize preserved save request");
+        assert!(preserved.preserve_active_provider);
     }
 
     #[test]

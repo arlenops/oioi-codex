@@ -7,6 +7,7 @@ import {
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
 import { SearchField } from "@/components/ui/search-field";
 import {
   oioiAccountApi,
+  type OiOiModelPricingView,
   type OiOiSaveModelConfigView,
 } from "@/lib/api/oioiAccount";
 import type { ModelsDevResponse } from "@/lib/modelsDev";
@@ -31,9 +33,11 @@ import { applyEditionBrand } from "@/config/edition";
 import {
   buildCatalogEntriesForSave,
   buildModelConfigGroups,
+  extractPlazaModels,
   getCachedModelsDev,
   isCodexSeriesModel,
   requiresRoutingForSelection,
+  resolvePlazaSyncedModels,
   sameModelIdSet,
   type ModelConfigOption,
 } from "@/components/oioi/modelConfigUtils";
@@ -107,6 +111,8 @@ export function OiOiModelConfigDialog({
 
   const [searchTerm, setSearchTerm] = useState("");
   const [upstreamModels, setUpstreamModels] = useState<string[]>([]);
+  const [lastPricingView, setLastPricingView] =
+    useState<OiOiModelPricingView | null>(null);
   const [upstreamLoaded, setUpstreamLoaded] = useState(false);
   const [fetchingUpstream, setFetchingUpstream] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -179,9 +185,29 @@ export function OiOiModelConfigDialog({
       setFetchingUpstream(true);
       setFetchError(null);
       try {
-        const fetched = await oioiAccountApi.fetchModels();
-        if (seq !== fetchSeqRef.current) return;
+        let pricingView: OiOiModelPricingView | null = null;
+        let fetched: string[] | null = null;
+
+        if (typeof oioiAccountApi.listModelPricing === "function") {
+          try {
+            pricingView = await oioiAccountApi.listModelPricing();
+            if (seq !== fetchSeqRef.current) return;
+            fetched = extractPlazaModels(pricingView, {
+              currentGroup: groupAtCall,
+              bootstrapModels,
+            }).allGroupModels;
+          } catch {
+            pricingView = null;
+          }
+        }
+
+        if (fetched === null) {
+          fetched = await oioiAccountApi.fetchModels();
+          if (seq !== fetchSeqRef.current) return;
+        }
+
         lastFetchedGroupRef.current = groupAtCall;
+        setLastPricingView(pricingView);
         setUpstreamModels(fetched);
         setUpstreamLoaded(true);
 
@@ -193,7 +219,13 @@ export function OiOiModelConfigDialog({
             currentModel: currentModelTrimmed,
             upstreamLoaded: true,
           });
-          const nextSelected = new Set(nextGroups.defaultCodexIds);
+          const defaultSelection =
+            appMode === "direct"
+              ? nextGroups.defaultCodexIds
+              : [...nextGroups.codexModels, ...nextGroups.extendedModels]
+                  .filter((item) => !item.unsupported)
+                  .map((item) => item.id);
+          const nextSelected = new Set(defaultSelection);
           if (currentModelTrimmed) {
             nextSelected.add(currentModelTrimmed);
           }
@@ -215,7 +247,13 @@ export function OiOiModelConfigDialog({
         }
       }
     },
-    [bootstrapModels, currentModelTrimmed, existingCatalogIds.length, t],
+    [
+      appMode,
+      bootstrapModels,
+      currentModelTrimmed,
+      existingCatalogIds.length,
+      t,
+    ],
   );
 
   useEffect(() => {
@@ -234,6 +272,7 @@ export function OiOiModelConfigDialog({
     if (groupChanged) {
       setUpstreamModels([]);
       setUpstreamLoaded(false);
+      setLastPricingView(null);
     }
 
     const initialGroups = buildModelConfigGroups({
@@ -545,18 +584,13 @@ export function OiOiModelConfigDialog({
     if (selectedIds.size === 0 || !effectiveDefault || saving) return;
     setSaving(true);
     try {
-      const isDefaultCodexSelection =
-        !needsRouting && sameModelIdSet(selectedList, groups.defaultCodexIds);
-      const catalogModels =
-        !needsRouting && !hadExistingCatalog && isDefaultCodexSelection
-          ? null
-          : buildCatalogEntriesForSave({
-              selectedIds: selectedList,
-              defaultModel: effectiveDefault,
-              existingEntries: managedCatalogEntries,
-              baseUrl: managedBaseUrl,
-              modelsDev: modelsDevRef.current,
-            });
+      const catalogModels = buildCatalogEntriesForSave({
+        selectedIds: selectedList,
+        defaultModel: effectiveDefault,
+        existingEntries: managedCatalogEntries,
+        baseUrl: managedBaseUrl,
+        modelsDev: modelsDevRef.current,
+      });
 
       const res = await oioiAccountApi.saveModelConfig({
         defaultModel: effectiveDefault,
@@ -579,6 +613,118 @@ export function OiOiModelConfigDialog({
     }
   };
 
+  const handleSyncPlaza = async () => {
+    if (fetchingUpstream || saving) return;
+    const seq = ++fetchSeqRef.current;
+    setFetchingUpstream(true);
+    setFetchError(null);
+    try {
+      let pricingView: OiOiModelPricingView | null = null;
+      if (typeof oioiAccountApi.listModelPricing === "function") {
+        try {
+          pricingView = await oioiAccountApi.listModelPricing();
+        } catch {
+          pricingView = null;
+        }
+      }
+      if (seq !== fetchSeqRef.current) return;
+
+      let fetchedForGroups = upstreamModels;
+      if (pricingView) {
+        lastFetchedGroupRef.current = currentGroup;
+        setLastPricingView(pricingView);
+        fetchedForGroups = extractPlazaModels(pricingView, {
+          currentGroup,
+          bootstrapModels,
+        }).allGroupModels;
+        setUpstreamModels(fetchedForGroups);
+        setUpstreamLoaded(true);
+      } else if (!upstreamLoaded || fetchedForGroups.length === 0) {
+        fetchedForGroups = await oioiAccountApi.fetchModels();
+        if (seq !== fetchSeqRef.current) return;
+        lastFetchedGroupRef.current = currentGroup;
+        setLastPricingView(null);
+        setUpstreamModels(fetchedForGroups);
+        setUpstreamLoaded(true);
+      }
+
+      const activePricing = pricingView ?? lastPricingView;
+      let targetIds: string[] = [];
+      let targetDefault = effectiveDefault;
+
+      if (activePricing) {
+        const resolvedTarget = resolvePlazaSyncedModels({
+          pricing: activePricing,
+          mode: appMode,
+          currentGroup,
+          currentModel: effectiveDefault || currentModelTrimmed,
+          bootstrapDefaultModel,
+          bootstrapModels,
+        });
+        if (resolvedTarget) {
+          targetIds = resolvedTarget.modelIds;
+          targetDefault = resolvedTarget.defaultModel;
+        }
+      } else {
+        const nextGroups = buildModelConfigGroups({
+          bootstrapModels,
+          upstreamModels: fetchedForGroups,
+          existingSelected: [],
+          currentModel: currentModelTrimmed,
+          upstreamLoaded: true,
+        });
+        targetIds =
+          appMode === "direct"
+            ? nextGroups.defaultCodexIds
+            : [...nextGroups.codexModels, ...nextGroups.extendedModels]
+                .filter((item) => !item.unsupported)
+                .map((item) => item.id);
+        targetDefault =
+          effectiveDefault && targetIds.includes(effectiveDefault)
+            ? effectiveDefault
+            : pickReplacementDefault(
+                targetIds,
+                bootstrapDefaultModel,
+                bootstrapModels,
+              );
+      }
+
+      if (targetIds.length === 0) {
+        toast.warning(
+          t("oioiAccount.modelConfigSyncPlazaEmpty", {
+            defaultValue: "模型广场暂无可同步的对话模型，保留当前已选列表",
+          }),
+        );
+        return;
+      }
+
+      dirtyRef.current = true;
+      setSelectedIds(new Set(targetIds));
+      setDraftDefault(targetDefault);
+      toast.success(
+        t("oioiAccount.modelConfigSyncPlazaDone", {
+          count: targetIds.length,
+          defaultValue:
+            "已按模型广场对齐 {{count}} 个模型，点击「保存配置」生效",
+        }),
+      );
+    } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
+      toast.error(
+        errorMessage(
+          err,
+          t("oioiAccount.modelConfigFetchFailed", {
+            defaultValue: "拉取上游模型列表失败，当前显示本地缓存列表",
+          }),
+        ),
+      );
+    } finally {
+      if (seq === fetchSeqRef.current) {
+        setFetchingUpstream(false);
+      }
+    }
+  };
+
   const handleResetDefault = async () => {
     if (saving) return;
     setSaving(true);
@@ -588,9 +734,43 @@ export function OiOiModelConfigDialog({
         bootstrapModels,
         currentModelTrimmed,
       );
+      let resetCodexIds: string[] = [];
+      if (lastPricingView) {
+        const resolvedTarget = resolvePlazaSyncedModels({
+          pricing: lastPricingView,
+          mode: "direct",
+          currentGroup,
+          currentModel: fallbackDefault,
+          bootstrapDefaultModel,
+          bootstrapModels,
+        });
+        if (resolvedTarget) {
+          resetCodexIds = resolvedTarget.modelIds;
+        }
+      } else if (groups.defaultCodexIds.length > 0) {
+        resetCodexIds = groups.defaultCodexIds;
+      }
+
+      const resetDefault =
+        fallbackDefault &&
+        (resetCodexIds.length === 0 || resetCodexIds.includes(fallbackDefault))
+          ? fallbackDefault
+          : resetCodexIds[0] || fallbackDefault;
+
+      const resetCatalog =
+        resetCodexIds.length > 0
+          ? buildCatalogEntriesForSave({
+              selectedIds: resetCodexIds,
+              defaultModel: resetDefault,
+              existingEntries: managedCatalogEntries,
+              baseUrl: managedBaseUrl,
+              modelsDev: modelsDevRef.current,
+            })
+          : null;
+
       const res = await oioiAccountApi.saveModelConfig({
-        defaultModel: fallbackDefault,
-        catalogModels: null,
+        defaultModel: resetDefault,
+        catalogModels: resetCatalog,
         enableRouting: false,
         exitRouting: appMode !== "direct",
       });
@@ -701,25 +881,40 @@ export function OiOiModelConfigDialog({
                 })}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0 rounded-full"
-              disabled={fetchingUpstream}
-              onClick={() => void refreshUpstreamModels(currentGroup)}
-            >
-              <RefreshCw
-                className={`me-1.5 h-3.5 w-3.5 ${fetchingUpstream ? "animate-spin" : ""}`}
-              />
-              {fetchingUpstream
-                ? t("oioiAccount.modelConfigRefreshing", {
-                    defaultValue: "刷新中...",
-                  })
-                : t("oioiAccount.modelConfigRefresh", {
-                    defaultValue: "刷新列表",
-                  })}
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0 rounded-full"
+                disabled={fetchingUpstream || saving}
+                onClick={() => void handleSyncPlaza()}
+              >
+                <Sparkles className="me-1.5 h-3.5 w-3.5" />
+                {t("oioiAccount.modelConfigSyncPlaza", {
+                  defaultValue: "同步模型广场",
+                })}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0 rounded-full"
+                disabled={fetchingUpstream || saving}
+                onClick={() => void refreshUpstreamModels(currentGroup)}
+              >
+                <RefreshCw
+                  className={`me-1.5 h-3.5 w-3.5 ${fetchingUpstream ? "animate-spin" : ""}`}
+                />
+                {fetchingUpstream
+                  ? t("oioiAccount.modelConfigRefreshing", {
+                      defaultValue: "刷新中...",
+                    })
+                  : t("oioiAccount.modelConfigRefresh", {
+                      defaultValue: "刷新列表",
+                    })}
+              </Button>
+            </div>
           </div>
         </DialogHeader>
 

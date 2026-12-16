@@ -67,7 +67,6 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     setDesktopZhLaunch: mocks.setDesktopZhLaunch,
     login: vi.fn(),
     logout: vi.fn(),
-    switchGroup: vi.fn(),
     setModel: vi.fn(),
     fetchModels: vi.fn(),
     saveModelConfig: vi.fn(),

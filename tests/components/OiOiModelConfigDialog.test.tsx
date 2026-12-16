@@ -11,11 +11,14 @@ import {
   type OiOiModelConfigDialogProps,
 } from "@/components/oioi/OiOiModelConfigDialog";
 import type {
+  OiOiModelPricingView,
+  OiOiPricingModelItem,
   OiOiSaveModelConfigRequest,
   OiOiSaveModelConfigView,
 } from "@/lib/api/oioiAccount";
 
 const mocks = vi.hoisted(() => ({
+  listModelPricing: vi.fn<() => Promise<OiOiModelPricingView>>(),
   fetchModels: vi.fn<() => Promise<string[]>>(),
   saveModelConfig:
     vi.fn<
@@ -54,6 +57,7 @@ vi.mock("react-i18next", async (importOriginal) => {
 
 vi.mock("@/lib/api/oioiAccount", () => ({
   oioiAccountApi: {
+    listModelPricing: mocks.listModelPricing,
     fetchModels: mocks.fetchModels,
     saveModelConfig: mocks.saveModelConfig,
   },
@@ -73,6 +77,45 @@ vi.mock("@/lib/toast", () => ({
     info: vi.fn(),
   },
 }));
+
+function makePricingItem(modelName: string): OiOiPricingModelItem {
+  return {
+    modelName,
+    description: "",
+    icon: "",
+    vendorId: 1,
+    quotaType: 0,
+    modelRatio: 1,
+    modelPrice: 0,
+    completionRatio: 1,
+    ownerBy: "",
+    enableGroups: ["auto", "default"],
+    supportedEndpointTypes: ["openai"],
+    tags: [],
+  };
+}
+
+function makePricingResponse(names: string[]): OiOiModelPricingView {
+  return {
+    siteUrl: "https://api.oioibot.com",
+    pricingUrl: "https://api.oioibot.com/pricing",
+    fetchedAt: 1700000000,
+    quotaPerUnit: 500000,
+    usdExchangeRate: 1,
+    quotaDisplayType: "USD",
+    currentModel: "gpt-6-sol",
+    managedProviderReady: true,
+    autoGroups: ["default"],
+    groupRatio: { default: 1 },
+    usableGroup: { default: "默认" },
+    vendors: [],
+    supportedEndpoint: {},
+    recommendedOrder: [],
+    requestOrder: [],
+    tokenOrder: [],
+    models: names.map(makePricingItem),
+  };
+}
 
 function renderDialog(
   overrides: Partial<OiOiModelConfigDialogProps> = {},
@@ -95,6 +138,18 @@ function renderDialog(
 
 describe("OiOiModelConfigDialog", () => {
   beforeEach(() => {
+    mocks.listModelPricing.mockResolvedValue(
+      makePricingResponse([
+        "gpt-6-sol",
+        "gpt-5.3-codex",
+        "gpt-6-astra",
+        "gemini-4-carbon",
+        "claude-opus-5-5",
+        "chatgpt-image",
+        "gemini-nano-banana-2.1",
+        "gemini-3-pro-image-preview",
+      ]),
+    );
     mocks.fetchModels.mockResolvedValue([
       "gpt-6-sol",
       "gpt-5.3-codex",
@@ -121,12 +176,15 @@ describe("OiOiModelConfigDialog", () => {
     vi.clearAllMocks();
   });
 
-  it("defaults to Codex series only, filters chatgpt-image, and keeps direct mode when saving Codex selection", async () => {
+  it("prioritizes model plaza list, defaults to Codex series only, filters chatgpt-image, and persists explicit catalogModels in direct mode", async () => {
     const props = renderDialog();
 
     await waitFor(() => {
       expect(screen.getByLabelText("gpt-6-astra")).toBeChecked();
     });
+
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchModels).not.toHaveBeenCalled();
 
     expect(screen.getByLabelText("gpt-6-sol")).toBeChecked();
     expect(screen.getByLabelText("gpt-5.3-codex")).toBeChecked();
@@ -146,14 +204,60 @@ describe("OiOiModelConfigDialog", () => {
       expect(mocks.saveModelConfig).toHaveBeenCalledTimes(1);
     });
 
-    expect(mocks.saveModelConfig).toHaveBeenCalledWith({
-      defaultModel: "gpt-6-sol",
-      catalogModels: null,
-      enableRouting: false,
-      exitRouting: false,
-    });
+    const callArg = mocks.saveModelConfig.mock.calls[0][0];
+    expect(callArg.defaultModel).toBe("gpt-6-sol");
+    expect(callArg.enableRouting).toBe(false);
+    expect(callArg.exitRouting).toBe(false);
+    expect(callArg.catalogModels?.map((m) => m.model)).toEqual([
+      "gpt-6-sol",
+      "gpt-5.3-codex",
+      "gpt-6-astra",
+    ]);
     expect(props.onSaved).toHaveBeenCalledTimes(1);
     expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("falls back to fetchModels when listModelPricing fails", async () => {
+    mocks.listModelPricing.mockRejectedValueOnce(
+      new Error("pricing unavailable"),
+    );
+    renderDialog();
+
+    await waitFor(() => {
+      expect(mocks.fetchModels).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText("gpt-6-astra")).toBeChecked();
+    });
+  });
+
+  it("supports one-click Sync Plaza alignment in route mode while preserving manual adjustments", async () => {
+    renderDialog({
+      appMode: "route",
+      currentModel: "gpt-6-sol",
+      managedCatalogEntries: [{ model: "gpt-6-sol" }],
+    });
+
+    await waitFor(() => {
+      expect(mocks.listModelPricing).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByLabelText("gemini-4-carbon")).not.toBeChecked();
+    expect(screen.getByLabelText("claude-opus-5-5")).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "同步模型广场" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("gemini-4-carbon")).toBeChecked();
+      expect(screen.getByLabelText("claude-opus-5-5")).toBeChecked();
+      expect(screen.getByLabelText("gpt-6-astra")).toBeChecked();
+    });
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      expect.stringContaining("已按模型广场对齐 5 个模型"),
+    );
+
+    // 对齐后仍允许手动取消勾选特定模型
+    fireEvent.click(screen.getByLabelText("claude-opus-5-5"));
+    expect(screen.getByLabelText("claude-opus-5-5")).not.toBeChecked();
   });
 
   it("shows auto-routing notice when selecting gemini-4-carbon and sets enableRouting: true on save", async () => {
@@ -212,7 +316,7 @@ describe("OiOiModelConfigDialog", () => {
     expect(callArg.exitRouting).toBe(false);
   });
 
-  it("resets catalog and exits routing when clicking reset button in route mode", async () => {
+  it("resets catalog to plaza Codex models and exits routing when clicking reset button in route mode", async () => {
     renderDialog({
       appMode: "route",
       currentModel: "claude-opus-5-5",
@@ -223,19 +327,23 @@ describe("OiOiModelConfigDialog", () => {
     });
 
     await waitFor(() => {
-      expect(mocks.fetchModels).toHaveBeenCalled();
+      expect(mocks.listModelPricing).toHaveBeenCalled();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "恢复默认并切回直连" }));
 
     await waitFor(() => {
-      expect(mocks.saveModelConfig).toHaveBeenCalledWith({
-        defaultModel: "gpt-6-sol",
-        catalogModels: null,
-        enableRouting: false,
-        exitRouting: true,
-      });
+      expect(mocks.saveModelConfig).toHaveBeenCalledTimes(1);
     });
+    const callArg = mocks.saveModelConfig.mock.calls[0][0];
+    expect(callArg.defaultModel).toBe("gpt-6-sol");
+    expect(callArg.enableRouting).toBe(false);
+    expect(callArg.exitRouting).toBe(true);
+    expect(callArg.catalogModels?.map((m) => m.model)).toEqual([
+      "gpt-6-sol",
+      "gpt-5.3-codex",
+      "gpt-6-astra",
+    ]);
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       expect.stringContaining("切回直连模式"),
     );

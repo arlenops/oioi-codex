@@ -1,0 +1,20 @@
+{
+  "version": "0.4.32",
+  "items": [
+    {
+      "type": "new",
+      "zh": "启动、登录与重同步自动强制同步 New API 模型广场",
+      "en": "Auto-sync Codex models from New API Model Plaza on launch, login, and resync"
+    },
+    {
+      "type": "improve",
+      "zh": "切入路由模式自动添加全部第三方模型，切回直连自动收敛",
+      "en": "Auto-add all third-party chat models on Routing switch and trim back on Direct mode"
+    },
+    {
+      "type": "improve",
+      "zh": "模型配置弹窗新增一键同步模型广场，并保留完整手动微调",
+      "en": "Added one-click Sync Plaza button in Model Config dialog while keeping manual editing"
+    }
+  ]
+}

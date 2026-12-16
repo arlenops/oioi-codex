@@ -1,8 +1,13 @@
 import { fillCodexCatalogModel } from "@/components/providers/forms/modelMetadataFill";
 import { codexPresetModelSources } from "@/config/presetModelMetadata";
+import type {
+  OiOiModelPricingView,
+  OiOiPricingModelItem,
+} from "@/lib/api/oioiAccount";
 import { isGptModelId, resolveModelMetadata } from "@/lib/modelMetadata";
 import { fetchModelsDev, type ModelsDevResponse } from "@/lib/modelsDev";
 import type { CodexCatalogModel } from "@/types";
+import type { AppMode } from "@/types/proxy";
 
 export const CODEX_REASONING_LEVELS = [
   "none",
@@ -304,4 +309,253 @@ export async function getCachedModelsDev(): Promise<
       modelsDevPending = null;
     });
   return modelsDevPending;
+}
+
+const NON_CHAT_ENDPOINT_TYPES = new Set([
+  "image-generation",
+  "images",
+  "midjourney",
+  "midjourney-proxy",
+  "suno",
+  "kling",
+  "video",
+  "openai-video",
+  "audio",
+  "tts",
+  "whisper",
+  "embeddings",
+  "rerank",
+  "jina-rerank",
+  "moderation",
+]);
+
+/**
+ * 判断模型支持的端点类型是否全部属于非对话类（生图/音视频/向量/重排/审核）。
+ * 未声明端点类型或至少包含 1 个对话兼容端点时返回 false。
+ */
+export function isNonChatEndpointTypes(
+  supportedEndpointTypes?: readonly string[],
+): boolean {
+  const normalized = (supportedEndpointTypes ?? [])
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (normalized.length === 0) return false;
+  return normalized.every((endpoint) => NON_CHAT_ENDPOINT_TYPES.has(endpoint));
+}
+
+export function matchesPlazaGroup(
+  item: OiOiPricingModelItem,
+  currentGroup: string | undefined,
+  autoGroups: readonly string[],
+): boolean {
+  const group = currentGroup?.trim() ?? "";
+  if (!group || group === "all") return true;
+  const enabled = (item.enableGroups ?? [])
+    .map((g) => g.trim())
+    .filter(Boolean);
+  if (group === "auto") {
+    return (
+      autoGroups.length === 0 ||
+      enabled.includes("auto") ||
+      enabled.some((g) => autoGroups.includes(g))
+    );
+  }
+  return enabled.includes(group);
+}
+
+export interface PlazaModelsExtraction {
+  allGroupModels: string[];
+  chatModels: string[];
+  codexModels: string[];
+  thirdPartyModels: string[];
+}
+
+function isPlazaChatCandidate(
+  item: OiOiPricingModelItem,
+  trimmedId: string,
+): boolean {
+  return (
+    !isUnsupportedCodexModel(trimmedId) &&
+    !isNonChatEndpointTypes(item.supportedEndpointTypes)
+  );
+}
+
+/**
+ * 从 New API 模型广场返回数据中提取当前分组可用的有序模型集合：
+ * - 按 recommendedOrder -> requestOrder -> tokenOrder -> 原始顺序排序并去重；
+ * - 优先按当前用户分组筛选；若分组匹配不到任何可用对话模型，降级回全站模型列表；
+ * - 自动排除生图/音视频/向量等非对话模型及纯非对话端点；
+ * - 拆分 Codex/OpenAI 直连系列与第三方扩展对话模型。
+ */
+export function extractPlazaModels(
+  pricing: OiOiModelPricingView,
+  options?: {
+    currentGroup?: string;
+    bootstrapModels?: readonly string[];
+  },
+): PlazaModelsExtraction {
+  const rankMap = new Map<string, number>();
+  for (const orderList of [
+    pricing.recommendedOrder ?? [],
+    pricing.requestOrder ?? [],
+    pricing.tokenOrder ?? [],
+  ]) {
+    for (const rawId of orderList) {
+      const id = rawId.trim();
+      if (id && !rankMap.has(id)) {
+        rankMap.set(id, rankMap.size);
+      }
+    }
+  }
+
+  const deduped: Array<{
+    item: OiOiPricingModelItem;
+    id: string;
+    rank: number;
+    index: number;
+  }> = [];
+  const seen = new Set<string>();
+  for (const [index, item] of (pricing.models ?? []).entries()) {
+    const id = item.modelName?.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    deduped.push({
+      item,
+      id,
+      rank: rankMap.get(id) ?? Number.MAX_SAFE_INTEGER,
+      index,
+    });
+  }
+
+  deduped.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    return a.index - b.index;
+  });
+
+  const autoGroups = pricing.autoGroups ?? [];
+  const groupMatched = deduped.filter((entry) =>
+    matchesPlazaGroup(entry.item, options?.currentGroup, autoGroups),
+  );
+  const hasChatInGroup = groupMatched.some((entry) =>
+    isPlazaChatCandidate(entry.item, entry.id),
+  );
+  const sourceEntries = hasChatInGroup ? groupMatched : deduped;
+
+  const allGroupModels: string[] = [];
+  const chatModels: string[] = [];
+  const codexModels: string[] = [];
+  const thirdPartyModels: string[] = [];
+
+  for (const entry of sourceEntries) {
+    allGroupModels.push(entry.id);
+    if (!isPlazaChatCandidate(entry.item, entry.id)) {
+      continue;
+    }
+    chatModels.push(entry.id);
+    if (isCodexSeriesModel(entry.id, options?.bootstrapModels)) {
+      codexModels.push(entry.id);
+    } else {
+      thirdPartyModels.push(entry.id);
+    }
+  }
+
+  return {
+    allGroupModels,
+    chatModels,
+    codexModels,
+    thirdPartyModels,
+  };
+}
+
+export interface ResolvedPlazaSyncTarget {
+  modelIds: string[];
+  defaultModel: string;
+  codexCount: number;
+  thirdPartyCount: number;
+}
+
+/**
+ * 计算模型广场强制对账的目标模型集合与默认模型：
+ * - 广场为空（或无合法对话模型）时返回 null，避免误删本地配置；
+ * - direct 模式仅同步 Codex 系列（无 Codex 项时安全回退 bootstrapModels）；
+ * - route / stack 模式同步全部 Codex 系列 + 全部第三方对话模型。
+ */
+export function resolvePlazaSyncedModels(params: {
+  pricing: OiOiModelPricingView;
+  mode: AppMode;
+  currentGroup?: string;
+  currentModel?: string;
+  bootstrapDefaultModel?: string;
+  bootstrapModels?: readonly string[];
+}): ResolvedPlazaSyncTarget | null {
+  const {
+    pricing,
+    mode,
+    currentGroup,
+    currentModel,
+    bootstrapDefaultModel,
+    bootstrapModels,
+  } = params;
+
+  const extracted = extractPlazaModels(pricing, {
+    currentGroup,
+    bootstrapModels,
+  });
+  if (extracted.chatModels.length === 0) {
+    return null;
+  }
+
+  let targetIds: string[];
+  if (mode === "direct") {
+    if (extracted.codexModels.length > 0) {
+      targetIds = extracted.codexModels;
+    } else {
+      const seenFallback = new Set<string>();
+      const fallbackCodex: string[] = [];
+      for (const rawId of [
+        ...(bootstrapModels ?? []),
+        bootstrapDefaultModel ?? "",
+      ]) {
+        const id = rawId.trim();
+        if (
+          !id ||
+          seenFallback.has(id) ||
+          isUnsupportedCodexModel(id) ||
+          !isCodexSeriesModel(id, bootstrapModels)
+        ) {
+          continue;
+        }
+        seenFallback.add(id);
+        fallbackCodex.push(id);
+      }
+      if (fallbackCodex.length === 0) {
+        return null;
+      }
+      targetIds = fallbackCodex;
+    }
+  } else {
+    targetIds = Array.from(
+      new Set([...extracted.codexModels, ...extracted.thirdPartyModels]),
+    );
+  }
+
+  if (targetIds.length === 0) {
+    return null;
+  }
+
+  const trimmedCurrent = currentModel?.trim() ?? "";
+  const trimmedBootDefault = bootstrapDefaultModel?.trim() ?? "";
+  const defaultModel =
+    trimmedCurrent && targetIds.includes(trimmedCurrent)
+      ? trimmedCurrent
+      : trimmedBootDefault && targetIds.includes(trimmedBootDefault)
+        ? trimmedBootDefault
+        : targetIds[0];
+
+  return {
+    modelIds: targetIds,
+    defaultModel,
+    codexCount: extracted.codexModels.length,
+    thirdPartyCount: extracted.thirdPartyModels.length,
+  };
 }

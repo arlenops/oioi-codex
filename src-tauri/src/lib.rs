@@ -1704,7 +1704,6 @@ pub fn run() {
             commands::oioi_account_login,
             commands::oioi_account_bootstrap,
             commands::oioi_account_status,
-            commands::oioi_account_switch_group,
             commands::oioi_account_set_model,
             commands::oioi_account_fetch_models,
             commands::oioi_account_save_model_config,

@@ -61,6 +61,11 @@ import {
 } from "@/components/oioi/OiOiQuotaWaterLayer";
 import { OiOiRedeemDialog } from "@/components/oioi/OiOiRedeemDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
+import {
+  clearOiOiModelSyncContext,
+  setOiOiModelSyncContext,
+  syncManagedCodexModelsFromPlaza,
+} from "@/components/oioi/oioiModelPlazaSync";
 import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
 import { IS_AGENT_EDITION } from "@/config/edition";
 import type { CodexCatalogModel } from "@/types";
@@ -276,6 +281,27 @@ export function OiOiAccountPanel({
             : Promise.resolve(null),
           fetchBuiltinImageSkill().catch(() => undefined),
         ]);
+        setOiOiModelSyncContext({
+          currentGroup: data.account.currentGroup,
+          defaultModel: data.defaultModel,
+          models: data.models,
+          baseUrl: data.baseUrl,
+        });
+        let nextData = data;
+        if (!silent) {
+          const syncRes = await syncManagedCodexModelsFromPlaza({
+            currentGroup: data.account.currentGroup,
+            currentModel: data.currentModel,
+            bootstrapDefaultModel: data.defaultModel,
+            bootstrapModels: data.models,
+            baseUrl: data.baseUrl,
+            preserveActiveProvider: true,
+            force: true,
+          }).catch(() => null);
+          if (syncRes?.synced && syncRes.currentModel) {
+            nextData = { ...data, currentModel: syncRes.currentModel };
+          }
+        }
         const nowMs = Date.now();
         lastStatusRefreshAtRef.current = nowMs;
         setNowUnixSeconds(Math.floor(nowMs / 1000));
@@ -286,24 +312,51 @@ export function OiOiAccountPanel({
         if (builtinImageSkill !== undefined) {
           syncImageSkillInfo(builtinImageSkill);
         }
-        setBootstrap(data);
+        setBootstrap(nextData);
         if (
-          data.desktopZhEntitlement?.paywallEnabled &&
-          !data.desktopZhEntitlement.unlocked
+          nextData.desktopZhEntitlement?.paywallEnabled &&
+          !nextData.desktopZhEntitlement.unlocked
         ) {
           setZhLaunchEnabled(false);
         }
         setSession({
           authenticated: true,
-          origin: data.origin,
-          user: data.user,
+          origin: nextData.origin,
+          user: nextData.user,
         });
         onAuthStateChange?.(true);
-        onUnreadPortalCountChange?.(data.unreadPortalCount ?? 0);
+        onUnreadPortalCountChange?.(nextData.unreadPortalCount ?? 0);
         onProvidersMutated?.();
-        if (!silent) {
+        if (silent) {
+          void syncManagedCodexModelsFromPlaza({
+            currentGroup: nextData.account.currentGroup,
+            currentModel: nextData.currentModel,
+            bootstrapDefaultModel: nextData.defaultModel,
+            bootstrapModels: nextData.models,
+            baseUrl: nextData.baseUrl,
+            preserveActiveProvider: true,
+            force: false,
+          })
+            .then((syncRes) => {
+              if (!syncRes?.synced || !hasBootstrapRef.current) return;
+              if (syncRes.currentModel) {
+                setBootstrap((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        currentModel: syncRes.currentModel || prev.currentModel,
+                      }
+                    : prev,
+                );
+              }
+              if (syncRes.changed) {
+                onProvidersMutated?.();
+              }
+            })
+            .catch(() => undefined);
+        } else {
           toast.success(
-            data.syncedToLive === false
+            nextData.syncedToLive === false
               ? "已刷新 OiOi 托管配置（当前仍保持其他算力模式）"
               : "已同步 OiOi 托管配置到 Codex",
           );
@@ -387,17 +440,36 @@ export function OiOiAccountPanel({
       const data = await oioiAccountApi.login(
         import.meta.env.DEV ? originInput : undefined,
       );
+      setOiOiModelSyncContext({
+        currentGroup: data.account.currentGroup,
+        defaultModel: data.defaultModel,
+        models: data.models,
+        baseUrl: data.baseUrl,
+      });
+      const syncRes = await syncManagedCodexModelsFromPlaza({
+        currentGroup: data.account.currentGroup,
+        currentModel: data.currentModel,
+        bootstrapDefaultModel: data.defaultModel,
+        bootstrapModels: data.models,
+        baseUrl: data.baseUrl,
+        preserveActiveProvider: false,
+        force: true,
+      }).catch(() => null);
+      const nextData =
+        syncRes?.synced && syncRes.currentModel
+          ? { ...data, currentModel: syncRes.currentModel }
+          : data;
       const nowMs = Date.now();
       lastStatusRefreshAtRef.current = nowMs;
       setNowUnixSeconds(Math.floor(nowMs / 1000));
-      setBootstrap(data);
+      setBootstrap(nextData);
       setSession({
         authenticated: true,
-        origin: data.origin,
-        user: data.user,
+        origin: nextData.origin,
+        user: nextData.user,
       });
       onAuthStateChange?.(true);
-      onUnreadPortalCountChange?.(data.unreadPortalCount ?? 0);
+      onUnreadPortalCountChange?.(nextData.unreadPortalCount ?? 0);
       onProvidersMutated?.();
       toast.success("登录成功，已自动配置 Codex 与 ~/.codex/");
     } catch (err) {
@@ -443,6 +515,9 @@ export function OiOiAccountPanel({
       }
       try {
         const next = await oioiAccountApi.status();
+        setOiOiModelSyncContext({
+          currentGroup: next.account.currentGroup,
+        });
         const nowMs = Date.now();
         lastStatusRefreshAtRef.current = nowMs;
         setNowUnixSeconds(Math.floor(nowMs / 1000));
@@ -889,6 +964,7 @@ export function OiOiAccountPanel({
     setLoggingOut(true);
     try {
       await oioiAccountApi.logout();
+      clearOiOiModelSyncContext();
       setSession({ authenticated: false, origin: originInput, user: null });
       setBootstrap(null);
       setPlansByNewapiId({});

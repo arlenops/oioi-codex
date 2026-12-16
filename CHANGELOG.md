@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.32] - 2026-12-16
+
+### Added
+
+- Added unified New API Model Plaza synchronization ([modelConfigUtils.ts](src/components/oioi/modelConfigUtils.ts), [oioiModelPlazaSync.ts](src/components/oioi/oioiModelPlazaSync.ts)) that reconciles `oioi-managed` models against `GET /api/pricing` (group filtering with empty fallback, recommended ordering, and non-chat model/endpoint exclusion), automatically adding newly listed models and removing delisted ones without background timer polling.
+- Added `preserveActiveProvider` support to `save_model_config` ([oioi_account.rs](src-tauri/src/oioi_account.rs), [oioiAccount.ts](src/lib/api/oioiAccount.ts)) so automatic startup/resync/mode-switch updates never hijack an active official Codex provider.
+- Added a one-click **Sync Plaza** (`同步模型广场`) action in [OiOiModelConfigDialog.tsx](src/components/oioi/OiOiModelConfigDialog.tsx) while preserving full manual checkboxes and default-model selection.
+
+### Changed
+
+- Hooked forced Model Plaza sync into startup bootstrap, login, and manual resync in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), and into Codex Direct ↔ Routing switches in [useModeActions.ts](src/hooks/useModeActions.ts) so entering Routing mode automatically adds all third-party chat models and returning to Direct mode trims back to Codex-series models.
+- Updated [OiOiModelConfigDialog.tsx](src/components/oioi/OiOiModelConfigDialog.tsx) to prioritize `listModelPricing()` (with `/v1/models` fallback) and persist explicit `catalogModels` across Direct and Routing saves and resets.
+
+### Removed
+
+- Removed unused `oioi_account_switch_group` command, `OiOiSwitchGroupView`, and `oioiAccountApi.switchGroup` wrapper left over after the `v0.4.30` dashboard layout update.
+
 ## [0.4.31] - 2026-12-16
 
 ### Fixed

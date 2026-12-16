@@ -11,22 +11,36 @@ import {
   OiOiAccountPanel,
   QUOTA_AUTO_REFRESH_INTERVAL_MS,
 } from "@/components/oioi/OiOiAccountPanel";
+import { clearOiOiModelSyncContext } from "@/components/oioi/oioiModelPlazaSync";
 import type {
   OiOiActiveSubscriptionItem,
   OiOiBootstrapView,
   OiOiCodexPlansView,
   OiOiCreateOrderView,
   OiOiDesktopLaunchResult,
+  OiOiModelPricingView,
+  OiOiSaveModelConfigRequest,
+  OiOiSaveModelConfigView,
   OiOiSessionView,
   OiOiStatusView,
 } from "@/lib/api/oioiAccount";
 import type { BuiltinSkillInfo, InstalledSkill } from "@/lib/api/skills";
+import type { Provider } from "@/types";
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<OiOiSessionView>>(),
+  login: vi.fn<() => Promise<OiOiBootstrapView>>(),
   bootstrap: vi.fn<() => Promise<OiOiBootstrapView>>(),
   status: vi.fn<() => Promise<OiOiStatusView>>(),
   listPlans: vi.fn<() => Promise<OiOiCodexPlansView>>(),
+  listModelPricing: vi.fn<() => Promise<OiOiModelPricingView>>(),
+  saveModelConfig:
+    vi.fn<
+      (request: OiOiSaveModelConfigRequest) => Promise<OiOiSaveModelConfigView>
+    >(),
+  getAllProviders: vi.fn<(app: string) => Promise<Record<string, Provider>>>(),
+  getAppMode:
+    vi.fn<(app: string) => Promise<{ mode: "direct" | "route" | "stack" }>>(),
   createDesktopZhOrder: vi.fn<() => Promise<OiOiCreateOrderView>>(),
   getDesktopZhLaunch: vi.fn<() => Promise<boolean>>(),
   setDesktopZhLaunch: vi.fn<(enabled: boolean) => Promise<boolean>>(),
@@ -78,17 +92,35 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     bootstrap: mocks.bootstrap,
     status: mocks.status,
     listPlans: mocks.listPlans,
+    listModelPricing: mocks.listModelPricing,
     createDesktopZhOrder: mocks.createDesktopZhOrder,
-    login: vi.fn(),
+    login: mocks.login,
     logout: vi.fn(),
-    switchGroup: vi.fn(),
     setModel: vi.fn(),
     fetchModels: vi.fn(),
-    saveModelConfig: vi.fn(),
+    saveModelConfig: mocks.saveModelConfig,
     openDesktopApp: mocks.openDesktopApp,
     getDesktopZhLaunch: mocks.getDesktopZhLaunch,
     setDesktopZhLaunch: mocks.setDesktopZhLaunch,
   },
+}));
+
+vi.mock("@/lib/api/providers", () => ({
+  providersApi: {
+    getAll: mocks.getAllProviders,
+  },
+}));
+
+vi.mock("@/lib/api/proxy", () => ({
+  proxyApi: {
+    getAppMode: mocks.getAppMode,
+  },
+}));
+
+vi.mock("@/lib/modelsDev", () => ({
+  fetchModelsDev: vi.fn(async () => ({})),
+  normalizeModelsDevModelId: (id: string) =>
+    id.slice(id.lastIndexOf("/") + 1).toLowerCase(),
 }));
 
 vi.mock("@/lib/clipboard", () => ({
@@ -327,6 +359,7 @@ describe("OiOiAccountPanel", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    clearOiOiModelSyncContext();
     window.sessionStorage.clear();
     visibilityState = "visible";
     Object.defineProperty(document, "visibilityState", {
@@ -344,6 +377,7 @@ describe("OiOiAccountPanel", () => {
         role: "admin",
       },
     });
+    mocks.login.mockResolvedValue(makeBootstrap());
     mocks.bootstrap.mockResolvedValue(makeBootstrap());
     mocks.status.mockResolvedValue(makeStatus());
     mocks.listPlans.mockResolvedValue({
@@ -352,6 +386,36 @@ describe("OiOiAccountPanel", () => {
       paymentAvailable: true,
       paymentUnavailableReason: "",
     });
+    mocks.getAllProviders.mockResolvedValue({});
+    mocks.getAppMode.mockResolvedValue({ mode: "direct" });
+    mocks.listModelPricing.mockResolvedValue({
+      siteUrl: "https://api.oioibot.com",
+      pricingUrl: "https://api.oioibot.com/pricing",
+      fetchedAt: 1700000000,
+      quotaPerUnit: 500000,
+      usdExchangeRate: 1,
+      quotaDisplayType: "USD",
+      currentModel: "gpt-6-sol",
+      managedProviderReady: true,
+      autoGroups: ["default"],
+      groupRatio: { default: 1 },
+      usableGroup: { default: "默认" },
+      vendors: [],
+      supportedEndpoint: {},
+      recommendedOrder: [],
+      requestOrder: [],
+      tokenOrder: [],
+      models: [],
+    });
+    mocks.saveModelConfig.mockImplementation(async (req) => ({
+      currentModel: req.defaultModel,
+      catalogModels: (req.catalogModels ?? []).map((m) => m.model),
+      mode: "direct",
+      routingAutoEnabled: false,
+      routingExited: false,
+      routingError: null,
+      catalogChanged: true,
+    }));
     mocks.getDesktopZhLaunch.mockResolvedValue(false);
     mocks.setDesktopZhLaunch.mockResolvedValue(true);
     mocks.getBuiltin.mockResolvedValue([makeBuiltinImageSkill()]);
@@ -386,6 +450,7 @@ describe("OiOiAccountPanel", () => {
 
   afterEach(() => {
     cleanup();
+    clearOiOiModelSyncContext();
     window.sessionStorage.clear();
     visibilityState = "visible";
     vi.useRealTimers();
@@ -1729,6 +1794,152 @@ describe("OiOiAccountPanel", () => {
     );
     expect(screen.getByText("oioiAccount.usedQuota:$12.50")).toHaveClass(
       "text-white",
+    );
+  });
+
+  it("syncs managed Codex models from Model Plaza on startup, manual resync, and login without polling on 5-minute status refresh", async () => {
+    const onProvidersMutated = vi.fn();
+    mocks.getAllProviders.mockResolvedValue({
+      "oioi-managed": {
+        id: "oioi-managed",
+        name: "OiOi Codex",
+        settingsConfig: {
+          auth: { OPENAI_API_KEY: "sk-test" },
+          config:
+            'model_provider = "custom"\nmodel = "gpt-6-sol"\n\n[model_providers.custom]\nbase_url = "https://api.oioibot.com/v1"\n',
+          modelCatalog: { models: [{ model: "gpt-6-sol" }] },
+        },
+      },
+    });
+    mocks.listModelPricing.mockResolvedValue({
+      siteUrl: "https://api.oioibot.com",
+      pricingUrl: "https://api.oioibot.com/pricing",
+      fetchedAt: 1700000000,
+      quotaPerUnit: 500000,
+      usdExchangeRate: 1,
+      quotaDisplayType: "USD",
+      currentModel: "gpt-6-sol",
+      managedProviderReady: true,
+      autoGroups: ["default"],
+      groupRatio: { default: 1 },
+      usableGroup: { default: "默认" },
+      vendors: [],
+      supportedEndpoint: {},
+      recommendedOrder: [],
+      requestOrder: [],
+      tokenOrder: [],
+      models: [
+        {
+          modelName: "gpt-6-sol",
+          description: "",
+          icon: "",
+          vendorId: 1,
+          quotaType: 0,
+          modelRatio: 1,
+          modelPrice: 0,
+          completionRatio: 1,
+          ownerBy: "",
+          enableGroups: ["default"],
+          supportedEndpointTypes: ["openai"],
+          tags: [],
+        },
+        {
+          modelName: "gpt-6.3-astra",
+          description: "",
+          icon: "",
+          vendorId: 1,
+          quotaType: 0,
+          modelRatio: 1,
+          modelPrice: 0,
+          completionRatio: 1,
+          ownerBy: "",
+          enableGroups: ["default"],
+          supportedEndpointTypes: ["openai"],
+          tags: [],
+        },
+        {
+          modelName: "claude-sonnet-4",
+          description: "",
+          icon: "",
+          vendorId: 2,
+          quotaType: 0,
+          modelRatio: 1,
+          modelPrice: 0,
+          completionRatio: 1,
+          ownerBy: "",
+          enableGroups: ["default"],
+          supportedEndpointTypes: ["openai"],
+          tags: [],
+        },
+      ],
+    });
+
+    const { unmount } = render(
+      <OiOiAccountPanel onProvidersMutated={onProvidersMutated} />,
+    );
+    await flushTimers();
+
+    // 1) 启动时自动强制同步广场直连模型（仅 Codex 系列）
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(1);
+    expect(mocks.saveModelConfig).toHaveBeenCalledTimes(1);
+    expect(mocks.saveModelConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        defaultModel: "gpt-6-sol",
+        preserveActiveProvider: true,
+      }),
+    );
+    expect(
+      mocks.saveModelConfig.mock.calls[0][0].catalogModels?.map((m) => m.model),
+    ).toEqual(["gpt-6-sol", "gpt-6.3-astra"]);
+
+    // 2) 5 分钟额度轮询绝不触发模型广场同步
+    await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
+    expect(mocks.status).toHaveBeenCalledTimes(1);
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(1);
+    expect(mocks.saveModelConfig).toHaveBeenCalledTimes(1);
+
+    // 3) 手动点击「重新同步」强制同步并保持不抢切当前供应商
+    const resyncBtn = screen.getByRole("button", {
+      name: "oioiAccount.resync",
+    });
+    await act(async () => {
+      fireEvent.click(resyncBtn);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(2);
+    expect(mocks.saveModelConfig).toHaveBeenCalledTimes(2);
+    expect(mocks.saveModelConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        preserveActiveProvider: true,
+      }),
+    );
+    unmount();
+
+    // 4) 登录成功同样自动同步模型广场（允许首次激活托管供应商）
+    mocks.getSession.mockResolvedValueOnce({
+      authenticated: false,
+      origin: "https://oioiart.com",
+      user: null,
+    });
+    mocks.login.mockResolvedValueOnce(makeBootstrap());
+
+    render(<OiOiAccountPanel onProvidersMutated={onProvidersMutated} />);
+    await flushTimers();
+
+    const loginBtn = screen.getByRole("button", {
+      name: /oioiAccount\.loginButton/,
+    });
+    await act(async () => {
+      fireEvent.click(loginBtn);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(3);
+    expect(mocks.saveModelConfig).toHaveBeenCalledTimes(3);
+    expect(mocks.saveModelConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        preserveActiveProvider: false,
+      }),
     );
   });
 });

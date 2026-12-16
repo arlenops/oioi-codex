@@ -2,14 +2,68 @@ import { describe, expect, it } from "vitest";
 import {
   buildCatalogEntriesForSave,
   buildModelConfigGroups,
+  extractPlazaModels,
   isCodexSeriesModel,
   isGptImageModel,
   isHiddenOiOiModel,
+  isNonChatEndpointTypes,
   isUnsupportedCodexModel,
   requiresRoutingForSelection,
+  resolvePlazaSyncedModels,
   sameModelIdSet,
 } from "@/components/oioi/modelConfigUtils";
+import type {
+  OiOiModelPricingView,
+  OiOiPricingModelItem,
+} from "@/lib/api/oioiAccount";
 import type { ModelsDevResponse } from "@/lib/modelsDev";
+
+function makePricingModel(
+  modelName: string,
+  overrides: Partial<OiOiPricingModelItem> = {},
+): OiOiPricingModelItem {
+  return {
+    modelName,
+    description: "",
+    icon: "",
+    vendorId: 1,
+    quotaType: 0,
+    modelRatio: 1,
+    modelPrice: 0,
+    completionRatio: 1,
+    ownerBy: "",
+    enableGroups: ["auto", "default"],
+    supportedEndpointTypes: ["openai", "openai-response"],
+    tags: [],
+    ...overrides,
+  };
+}
+
+function makePricingView(
+  models: OiOiPricingModelItem[],
+  overrides: Partial<OiOiModelPricingView> = {},
+): OiOiModelPricingView {
+  return {
+    siteUrl: "https://api.oioibot.com",
+    pricingUrl: "https://api.oioibot.com/pricing",
+    fetchedAt: 1700000000,
+    quotaPerUnit: 500000,
+    usdExchangeRate: 1,
+    quotaDisplayType: "USD",
+    currentModel: "gpt-6-sol",
+    managedProviderReady: true,
+    autoGroups: ["default", "codex"],
+    groupRatio: { default: 1, codex: 1 },
+    usableGroup: { default: "默认", codex: "Codex" },
+    vendors: [],
+    supportedEndpoint: {},
+    recommendedOrder: [],
+    requestOrder: [],
+    tokenOrder: [],
+    models,
+    ...overrides,
+  };
+}
 
 describe("modelConfigUtils", () => {
   it("filters non-chat image/embedding/speech/video models while keeping chat models", () => {
@@ -274,5 +328,116 @@ describe("modelConfigUtils", () => {
       expect(isGptImageModel(id)).toBe(false);
       expect(isHiddenOiOiModel(id)).toBe(false);
     }
+  });
+
+  it("extracts plaza models by group, order, and chat-capability while falling back when group matches nothing", () => {
+    expect(isNonChatEndpointTypes(["image-generation"])).toBe(true);
+    expect(isNonChatEndpointTypes(["openai", "image-generation"])).toBe(false);
+    expect(isNonChatEndpointTypes([])).toBe(false);
+
+    const pricing = makePricingView(
+      [
+        makePricingModel("gemini-2.5-pro", {
+          enableGroups: ["auto", "default"],
+        }),
+        makePricingModel("claude-sonnet-4", { enableGroups: ["vip"] }),
+        makePricingModel("gpt-6-sol", { enableGroups: ["default"] }),
+        makePricingModel("gpt-6.3-astra", { enableGroups: ["auto"] }),
+        makePricingModel("chatgpt-image", { enableGroups: ["default"] }),
+        makePricingModel("custom-mj", {
+          enableGroups: ["default"],
+          supportedEndpointTypes: ["midjourney"],
+        }),
+        makePricingModel("claude-haiku", { enableGroups: ["default"] }),
+      ],
+      {
+        autoGroups: ["default", "codex"],
+        recommendedOrder: ["gpt-6-sol", "claude-haiku"],
+        requestOrder: ["gemini-2.5-pro"],
+        tokenOrder: ["gpt-6.3-astra"],
+      },
+    );
+
+    const extracted = extractPlazaModels(pricing, {
+      currentGroup: "auto",
+      bootstrapModels: ["gpt-6-sol"],
+    });
+
+    // auto 分组会匹配 enableGroups 中的 "auto" 或 autoGroups ("default", "codex")，并排除 vip 专属模型
+    expect(extracted.allGroupModels).toEqual([
+      "gpt-6-sol",
+      "claude-haiku",
+      "gemini-2.5-pro",
+      "gpt-6.3-astra",
+      "chatgpt-image",
+      "custom-mj",
+    ]);
+    expect(extracted.codexModels).toEqual(["gpt-6-sol", "gpt-6.3-astra"]);
+    expect(extracted.thirdPartyModels).toEqual([
+      "claude-haiku",
+      "gemini-2.5-pro",
+    ]);
+
+    // 分组没有任何匹配项时安全降级回全站模型
+    const fallbackExtracted = extractPlazaModels(pricing, {
+      currentGroup: "non-existent-group",
+      bootstrapModels: ["gpt-6-sol"],
+    });
+    expect(fallbackExtracted.thirdPartyModels).toContain("claude-sonnet-4");
+  });
+
+  it("resolves plaza synced targets per mode, keeps valid defaults, and returns null when plaza is empty", () => {
+    const pricing = makePricingView([
+      makePricingModel("gpt-6-sol"),
+      makePricingModel("gpt-6.3-astra"),
+      makePricingModel("claude-sonnet-4"),
+      makePricingModel("gemini-2.5-pro"),
+    ]);
+
+    expect(
+      resolvePlazaSyncedModels({
+        pricing,
+        mode: "direct",
+        currentGroup: "auto",
+        currentModel: "claude-sonnet-4",
+        bootstrapDefaultModel: "gpt-6-sol",
+        bootstrapModels: ["gpt-6-sol"],
+      }),
+    ).toEqual({
+      modelIds: ["gpt-6-sol", "gpt-6.3-astra"],
+      defaultModel: "gpt-6-sol",
+      codexCount: 2,
+      thirdPartyCount: 2,
+    });
+
+    expect(
+      resolvePlazaSyncedModels({
+        pricing,
+        mode: "route",
+        currentGroup: "auto",
+        currentModel: "claude-sonnet-4",
+        bootstrapDefaultModel: "gpt-6-sol",
+        bootstrapModels: ["gpt-6-sol"],
+      }),
+    ).toEqual({
+      modelIds: [
+        "gpt-6-sol",
+        "gpt-6.3-astra",
+        "claude-sonnet-4",
+        "gemini-2.5-pro",
+      ],
+      defaultModel: "claude-sonnet-4",
+      codexCount: 2,
+      thirdPartyCount: 2,
+    });
+
+    // 空广场或全为非对话模型时返回 null，避免误删本地配置
+    expect(
+      resolvePlazaSyncedModels({
+        pricing: makePricingView([makePricingModel("chatgpt-image")]),
+        mode: "route",
+        currentGroup: "auto",
+      }),
+    ).toBeNull();
   });
 });
