@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.29] - 2026-12-16
+
+### Fixed
+
+- Hardened Windows MSIX/AppX desktop app discovery ([oioi_account.rs](src-tauri/src/oioi_account.rs)) to exclude `IsFramework`, `IsResourcePackage`, `IsBundle`, and auxiliary sub-packages (such as `OpenAI.CodexPrimaryRuntime.*`) even when fields like `InstallLocation` or `IsFramework` deserialize as `null`, inspect readable `AppxManifest.xml` entries to skip `<Framework>true</Framework>` or entry-less packages and resolve `<Application Id>`, and select the highest-priority launchable main package by tier and version.
+- Tightened Windows main process matching to ignore `OpenAI.CodexPrimaryRuntime` executable paths and added clearer Chinese guidance for MSIX activation errors `0x80073D3C` and `0x80073D02` ([codex_desktop_zh.rs](src-tauri/src/codex_desktop_zh.rs)).
+
+### Changed
+
+- Redesigned the `OiOi-GPT` standalone R2 promotion download page with embedded PNG branding, theme toggle, OS auto-detection, tabbed platform installers, and collapsible SHA-256 verification ([sync-release-r2.mjs](scripts/sync-release-r2.mjs)), and added `refresh_page_only` dispatch support plus serialized macOS runners (`max-parallel: 1`) in [release-agent.yml](.github/workflows/release-agent.yml).
+
 ## [0.4.28] - 2026-12-15
 
 ### Added

@@ -787,7 +787,8 @@ pub(crate) fn parse_windows_main_pids_json(
             || install_dir_norm
                 .as_deref()
                 .is_some_and(|dir| exe_norm == dir || exe_norm.starts_with(&format!("{dir}\\")))
-            || exe_norm.contains("\\windowsapps\\openai.codex")
+            || (exe_norm.contains("\\windowsapps\\openai.codex")
+                && !exe_norm.contains("\\windowsapps\\openai.codexprimaryruntime"))
             || exe_norm.contains("\\windowsapps\\openai.chatgpt")
             || exe_norm.ends_with("\\chatgpt\\chatgpt.exe")
             || exe_norm.ends_with("\\codex\\codex.exe");
@@ -1085,6 +1086,22 @@ impl Drop for ComApartmentGuard {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn format_windows_msix_activation_error(label: &str, raw_err: &str) -> String {
+    let upper = raw_err.to_ascii_uppercase();
+    if upper.contains("0X80073D3C") {
+        return format!(
+            "以调试参数启动 {label} 失败（错误 0x80073D3C）：Windows 存在挂起待清理的旧版应用包，阻止重新注册。请先重启电脑（或注销 Windows 重新登录）后再试；若仍失败，请在开始菜单或应用设置中修复/重装 {label}。"
+        );
+    }
+    if upper.contains("0X80073D02") {
+        return format!(
+            "以调试参数启动 {label} 失败（错误 0x80073D02）：应用包正被后台进程或系统更新占用。请在任务管理器结束残留进程或重启电脑后再试。"
+        );
+    }
+    format!("以调试参数启动 {label} 失败: {raw_err}")
+}
+
 #[cfg(target_os = "windows")]
 fn activate_windows_msix(aumid: &str, args: &str, label: &str) -> Result<u32, String> {
     use windows::core::PCWSTR;
@@ -1122,7 +1139,7 @@ fn activate_windows_msix(aumid: &str, args: &str, label: &str) -> Result<u32, St
             AO_NOERRORUI,
         )
     }
-    .map_err(|e| format!("以调试参数启动 {label} 失败: {e}"))?;
+    .map_err(|e| format_windows_msix_activation_error(label, &e.to_string()))?;
     Ok(pid)
 }
 
@@ -1895,7 +1912,8 @@ mod tests {
         let array_json = r#"[
             {"ProcessId":111,"Name":"codex.exe","ExecutablePath":"C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1\\app\\resources\\codex.exe"},
             {"ProcessId":222,"Name":"Codex.exe","ExecutablePath":"C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1\\app\\Codex.exe"},
-            {"ProcessId":333,"Name":"codex.exe","ExecutablePath":"C:\\Users\\alice\\.cargo\\bin\\codex.exe"}
+            {"ProcessId":333,"Name":"codex.exe","ExecutablePath":"C:\\Users\\alice\\.cargo\\bin\\codex.exe"},
+            {"ProcessId":555,"Name":"Codex.exe","ExecutablePath":"C:\\Program Files\\WindowsApps\\OpenAI.CodexPrimaryRuntime.v26-1213-1200-0_26.1213.1200.0_x64__3k8sg7r9htsxt\\app\\Codex.exe"}
         ]"#;
         assert_eq!(
             parse_windows_main_pids_json(
@@ -1949,6 +1967,23 @@ mod tests {
             resolve_windows_msix_aumid(None, "C:\\Program Files\\Codex.exe"),
             None
         );
+    }
+
+    #[test]
+    fn windows_msix_activation_error_formats_pending_removal_and_in_use_codes() {
+        let pending = format_windows_msix_activation_error(
+            "Codex",
+            "执行部署 Register 操作失败 (0x80073D3C)",
+        );
+        assert!(pending.contains("0x80073D3C"));
+        assert!(pending.contains("重启电脑"));
+
+        let in_use = format_windows_msix_activation_error("Codex", "package busy (0x80073d02)");
+        assert!(in_use.contains("0x80073D02"));
+        assert!(in_use.contains("占用"));
+
+        let other = format_windows_msix_activation_error("Codex", "access denied");
+        assert_eq!(other, "以调试参数启动 Codex 失败: access denied");
     }
 
     #[tokio::test]

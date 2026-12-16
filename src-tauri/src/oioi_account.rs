@@ -3117,17 +3117,215 @@ fn parse_macos_info_plist_json(
 }
 
 #[cfg(any(target_os = "windows", test))]
+fn deserialize_string_or_null<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn deserialize_bool_or_null<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<bool>::deserialize(deserializer)?.unwrap_or(false))
+}
+
+#[cfg(any(target_os = "windows", test))]
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]
 struct WindowsAppxCandidate {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_or_null")]
     name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_or_null")]
     version: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_or_null")]
     install_location: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_string_or_null")]
     package_family_name: String,
+    #[serde(default, deserialize_with = "deserialize_bool_or_null")]
+    is_framework: bool,
+    #[serde(default, deserialize_with = "deserialize_bool_or_null")]
+    is_resource_package: bool,
+    #[serde(default, deserialize_with = "deserialize_bool_or_null")]
+    is_bundle: bool,
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_non_launchable_openai_appx_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    if !(lower.starts_with("openai.codex") || lower.starts_with("openai.chatgpt")) {
+        return true;
+    }
+    const EXCLUDED_KEYWORDS: &[&str] = &[
+        "runtime",
+        "sandbox",
+        "framework",
+        "resource",
+        "helper",
+        "updater",
+        "service",
+        "extension",
+        "stub",
+    ];
+    EXCLUDED_KEYWORDS.iter().any(|kw| lower.contains(kw))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn is_eligible_windows_appx_candidate(item: &WindowsAppxCandidate) -> bool {
+    !item.name.trim().is_empty()
+        && !item.is_framework
+        && !item.is_resource_package
+        && !item.is_bundle
+        && !is_non_launchable_openai_appx_name(&item.name)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn parse_windows_package_version(version: &str) -> Vec<u64> {
+    version
+        .trim()
+        .split('.')
+        .map(|part| part.trim().parse::<u64>().unwrap_or(0))
+        .collect()
+}
+
+#[cfg(any(target_os = "windows", test))]
+type WindowsAppxPriorityKey = (u8, bool, bool, Vec<u64>);
+
+#[cfg(any(target_os = "windows", test))]
+fn build_windows_appx_status(
+    item: &WindowsAppxCandidate,
+) -> Option<(WindowsAppxPriorityKey, OiOiDesktopAppStatus)> {
+    if !is_eligible_windows_appx_candidate(item) {
+        return None;
+    }
+
+    let name_trimmed = item.name.trim();
+    let name_lower = name_trimmed.to_ascii_lowercase();
+    let install_loc = item.install_location.trim();
+    let install_dir = PathBuf::from(install_loc);
+    let install_dir_exists = !install_loc.is_empty() && install_dir.exists();
+
+    let exe_path = if !install_loc.is_empty() {
+        [
+            ["app", "ChatGPT.exe"].as_slice(),
+            ["ChatGPT.exe"].as_slice(),
+            ["app", "Codex.exe"].as_slice(),
+            ["Codex.exe"].as_slice(),
+        ]
+        .iter()
+        .map(|parts| parts.iter().fold(install_dir.clone(), |acc, p| acc.join(p)))
+        .find(|p| p.is_file())
+    } else {
+        None
+    };
+
+    let has_codex = (!install_loc.is_empty()
+        && [
+            ["app", "resources", "codex.exe"].as_slice(),
+            ["resources", "codex.exe"].as_slice(),
+            ["codex.exe"].as_slice(),
+        ]
+        .iter()
+        .any(|parts| {
+            parts
+                .iter()
+                .fold(install_dir.clone(), |acc, p| acc.join(p))
+                .is_file()
+        }))
+        || name_lower.starts_with("openai.codex");
+
+    let mut manifest_app_id: Option<String> = None;
+    if !install_loc.is_empty() {
+        let manifest_path = install_dir.join("AppxManifest.xml");
+        if let Ok(xml) = std::fs::read_to_string(&manifest_path) {
+            if xml
+                .to_ascii_lowercase()
+                .contains("<framework>true</framework>")
+            {
+                return None;
+            }
+            manifest_app_id = crate::codex_desktop_zh::extract_app_id_from_appx_manifest(&xml);
+            if manifest_app_id.is_none() && exe_path.is_none() {
+                return None;
+            }
+        }
+    }
+
+    let family = item.package_family_name.trim();
+    let app_id = manifest_app_id.as_deref().unwrap_or("App");
+    let launch_target = if !family.is_empty() {
+        let target = format!("shell:AppsFolder\\{family}!{app_id}");
+        if is_safe_windows_apps_folder_target(&target) {
+            Some(target)
+        } else {
+            exe_path.as_ref().map(|p| p.to_string_lossy().into_owned())
+        }
+    } else {
+        exe_path.as_ref().map(|p| p.to_string_lossy().into_owned())
+    };
+    if launch_target.is_none() && !install_dir_exists {
+        return None;
+    }
+
+    let app_name = if name_lower.starts_with("openai.codex") {
+        "Codex".to_string()
+    } else {
+        "ChatGPT".to_string()
+    };
+
+    let tier: u8 = if matches!(
+        name_lower.as_str(),
+        "openai.codex" | "openai.codex-desktop" | "openai.codexdesktop"
+    ) {
+        5
+    } else if matches!(
+        name_lower.as_str(),
+        "openai.chatgpt-desktop" | "openai.chatgpt"
+    ) && has_codex
+    {
+        4
+    } else if name_lower.starts_with("openai.codex") {
+        3
+    } else if matches!(
+        name_lower.as_str(),
+        "openai.chatgpt-desktop" | "openai.chatgpt"
+    ) {
+        2
+    } else {
+        1
+    };
+
+    let score = (
+        tier,
+        manifest_app_id.is_some() || exe_path.is_some(),
+        install_dir_exists,
+        parse_windows_package_version(&item.version),
+    );
+    let status = OiOiDesktopAppStatus {
+        installed: true,
+        supported: true,
+        app_name: Some(app_name),
+        version: Some(item.version.trim().to_string()).filter(|s| !s.is_empty()),
+        bundle_id: Some(name_trimmed.to_string()).filter(|s| !s.is_empty()),
+        path: (!install_loc.is_empty()).then(|| install_loc.to_string()),
+        has_bundled_codex: has_codex,
+        launch_target,
+        error: None,
+    };
+    Some((score, status))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn select_best_windows_appx_status(
+    candidates: Vec<WindowsAppxCandidate>,
+) -> Option<OiOiDesktopAppStatus> {
+    candidates
+        .iter()
+        .filter_map(build_windows_appx_status)
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, status)| status)
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -3263,77 +3461,17 @@ pub(crate) fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-AppxPackage | Where-Object { $_.Name -like 'OpenAI.Codex*' -or $_.Name -like 'OpenAI.ChatGPT*' } | Select-Object Name,Version,InstallLocation,PackageFamilyName | ConvertTo-Json -Compress",
+        "Get-AppxPackage | Where-Object { ($_.Name -like 'OpenAI.Codex*' -or $_.Name -like 'OpenAI.ChatGPT*') -and -not $_.IsFramework -and -not $_.IsResourcePackage -and -not $_.IsBundle } | Select-Object Name,Version,InstallLocation,PackageFamilyName,IsFramework,IsResourcePackage,IsBundle | ConvertTo-Json -Compress",
     ])
     .creation_flags(CREATE_NO_WINDOW);
-
-    let mut fallback: Option<OiOiDesktopAppStatus> = None;
 
     if let Ok(output) = run_probe_command_with_timeout(&mut cmd, Duration::from_secs(5)) {
         if output.status.success() {
             let raw = String::from_utf8_lossy(&output.stdout);
-            for item in parse_windows_appx_json(&raw) {
-                let install_dir = PathBuf::from(item.install_location.trim());
-                let has_codex = [
-                    "app\\resources\\codex.exe",
-                    "resources\\codex.exe",
-                    "codex.exe",
-                ]
-                .iter()
-                .any(|rel| install_dir.join(rel).is_file())
-                    || item.name.trim().starts_with("OpenAI.Codex");
-                let exe_path = [
-                    "app\\ChatGPT.exe",
-                    "ChatGPT.exe",
-                    "app\\Codex.exe",
-                    "Codex.exe",
-                ]
-                .iter()
-                .map(|rel| install_dir.join(rel))
-                .find(|p| p.is_file());
-                let family = item.package_family_name.trim();
-                let launch_target = if !family.is_empty() {
-                    let target = format!("shell:AppsFolder\\{family}!App");
-                    if is_safe_windows_apps_folder_target(&target) {
-                        Some(target)
-                    } else {
-                        exe_path.as_ref().map(|p| p.to_string_lossy().into_owned())
-                    }
-                } else {
-                    exe_path.as_ref().map(|p| p.to_string_lossy().into_owned())
-                };
-                if launch_target.is_none() && !install_dir.exists() {
-                    continue;
-                }
-                let app_name = if item.name.trim().starts_with("OpenAI.Codex") {
-                    "Codex".to_string()
-                } else {
-                    "ChatGPT".to_string()
-                };
-                let status = OiOiDesktopAppStatus {
-                    installed: true,
-                    supported: true,
-                    app_name: Some(app_name),
-                    version: Some(item.version.trim().to_string()).filter(|s| !s.is_empty()),
-                    bundle_id: Some(item.name.trim().to_string()).filter(|s| !s.is_empty()),
-                    path: (!item.install_location.trim().is_empty())
-                        .then(|| item.install_location.trim().to_string()),
-                    has_bundled_codex: has_codex,
-                    launch_target,
-                    error: None,
-                };
-                if status.has_bundled_codex {
-                    return status;
-                }
-                if fallback.is_none() {
-                    fallback = Some(status);
-                }
+            if let Some(status) = select_best_windows_appx_status(parse_windows_appx_json(&raw)) {
+                return status;
             }
         }
-    }
-
-    if let Some(found) = fallback {
-        return found;
     }
 
     let mut standalone_exes: Vec<PathBuf> = Vec::new();
@@ -5559,6 +5697,153 @@ mod tests {
             "shell:AppsFolder\\OpenAI.Codex!App & calc.exe"
         ));
         assert!(!is_safe_windows_apps_folder_target("C:\\Windows\\calc.exe"));
+    }
+
+    #[test]
+    fn windows_appx_selection_skips_runtime_frameworks_and_prefers_main_package() {
+        let runtime_first_json = r#"[
+            {
+                "Name": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0",
+                "Version": "26.1213.1200.0",
+                "InstallLocation": "C:\\Program Files\\WindowsApps\\OpenAI.CodexPrimaryRuntime.v26-1213-1200-0_26.1213.1200.0_x64__3k8sg7r9htsxt",
+                "PackageFamilyName": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0_3k8sg7r9htsxt",
+                "IsFramework": false,
+                "IsResourcePackage": false,
+                "IsBundle": false
+            },
+            {
+                "Name": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0",
+                "Version": "26.1213.1200.0",
+                "InstallLocation": "C:\\Program Files\\WindowsApps\\runtime-fw",
+                "PackageFamilyName": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0_3k8sg7r9htsxt",
+                "IsFramework": true,
+                "IsResourcePackage": false,
+                "IsBundle": false
+            },
+            {
+                "Name": "OpenAI.Codex",
+                "Version": "26.1213.1200.0",
+                "InstallLocation": "C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1213.1200.0_x64__3k8sg7r9htsxt",
+                "PackageFamilyName": "OpenAI.Codex_3k8sg7r9htsxt",
+                "IsFramework": false,
+                "IsResourcePackage": false,
+                "IsBundle": false
+            }
+        ]"#;
+        let selected = select_best_windows_appx_status(parse_windows_appx_json(runtime_first_json))
+            .expect("should select main OpenAI.Codex package");
+        assert_eq!(selected.bundle_id.as_deref(), Some("OpenAI.Codex"));
+        assert_eq!(selected.app_name.as_deref(), Some("Codex"));
+        assert!(selected.has_bundled_codex);
+        assert_eq!(
+            selected.launch_target.as_deref(),
+            Some("shell:AppsFolder\\OpenAI.Codex_3k8sg7r9htsxt!App")
+        );
+
+        let runtime_and_chatgpt_json = r#"[
+            {
+                "Name": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0",
+                "Version": "26.1213.1200.0",
+                "InstallLocation": null,
+                "PackageFamilyName": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0_3k8sg7r9htsxt",
+                "IsFramework": null
+            },
+            {
+                "Name": "OpenAI.ChatGPT-Desktop",
+                "Version": "1.2025.0.0",
+                "InstallLocation": "C:\\Program Files\\WindowsApps\\OpenAI.ChatGPT-Desktop_1.2025.0.0_x64__2p2nqsd0c76g0",
+                "PackageFamilyName": "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"
+            }
+        ]"#;
+        let parsed_with_nulls = parse_windows_appx_json(runtime_and_chatgpt_json);
+        assert_eq!(parsed_with_nulls.len(), 2);
+        let fallback_chatgpt = select_best_windows_appx_status(parsed_with_nulls)
+            .expect("should fall back to ChatGPT");
+        assert_eq!(
+            fallback_chatgpt.bundle_id.as_deref(),
+            Some("OpenAI.ChatGPT-Desktop")
+        );
+
+        let runtime_only_json = r#"[
+            {
+                "Name": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0",
+                "Version": "26.1213.1200.0",
+                "InstallLocation": "C:\\Program Files\\WindowsApps\\runtime",
+                "PackageFamilyName": "OpenAI.CodexPrimaryRuntime.v26-1213-1200-0_3k8sg7r9htsxt"
+            }
+        ]"#;
+        assert!(
+            select_best_windows_appx_status(parse_windows_appx_json(runtime_only_json)).is_none()
+        );
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let framework_dir = temp.path().join("fw");
+        let no_app_dir = temp.path().join("noapp");
+        let main_dir = temp.path().join("main");
+        std::fs::create_dir_all(&framework_dir).expect("mkdir fw");
+        std::fs::create_dir_all(&no_app_dir).expect("mkdir noapp");
+        std::fs::create_dir_all(&main_dir).expect("mkdir main");
+        std::fs::write(
+            framework_dir.join("AppxManifest.xml"),
+            "<Package><Properties><Framework>true</Framework></Properties><Applications><Application Id=\"App\" /></Applications></Package>",
+        )
+        .expect("write fw manifest");
+        std::fs::write(
+            no_app_dir.join("AppxManifest.xml"),
+            "<Package><Properties><Framework>false</Framework></Properties></Package>",
+        )
+        .expect("write noapp manifest");
+        std::fs::write(
+            main_dir.join("AppxManifest.xml"),
+            "<Package><Applications><Application Id=\"OpenAICodexApp\" /></Applications></Package>",
+        )
+        .expect("write main manifest");
+
+        let manifest_candidates = vec![
+            WindowsAppxCandidate {
+                name: "OpenAI.Codex".to_string(),
+                version: "26.9999.0.0".to_string(),
+                install_location: framework_dir.to_string_lossy().into_owned(),
+                package_family_name: "OpenAI.Codex_fw".to_string(),
+                is_framework: false,
+                is_resource_package: false,
+                is_bundle: false,
+            },
+            WindowsAppxCandidate {
+                name: "OpenAI.Codex".to_string(),
+                version: "26.9999.0.0".to_string(),
+                install_location: no_app_dir.to_string_lossy().into_owned(),
+                package_family_name: "OpenAI.Codex_noapp".to_string(),
+                is_framework: false,
+                is_resource_package: false,
+                is_bundle: false,
+            },
+            WindowsAppxCandidate {
+                name: "OpenAI.Codex".to_string(),
+                version: "26.900.0.0".to_string(),
+                install_location: main_dir.to_string_lossy().into_owned(),
+                package_family_name: "OpenAI.Codex_main".to_string(),
+                is_framework: false,
+                is_resource_package: false,
+                is_bundle: false,
+            },
+            WindowsAppxCandidate {
+                name: "OpenAI.Codex".to_string(),
+                version: "26.1213.1200.0".to_string(),
+                install_location: main_dir.to_string_lossy().into_owned(),
+                package_family_name: "OpenAI.Codex_latest".to_string(),
+                is_framework: false,
+                is_resource_package: false,
+                is_bundle: false,
+            },
+        ];
+        let picked = select_best_windows_appx_status(manifest_candidates)
+            .expect("should exclude framework/no-app manifests and pick higher version");
+        assert_eq!(picked.version.as_deref(), Some("26.1213.1200.0"));
+        assert_eq!(
+            picked.launch_target.as_deref(),
+            Some("shell:AppsFolder\\OpenAI.Codex_latest!OpenAICodexApp")
+        );
     }
 
     #[test]

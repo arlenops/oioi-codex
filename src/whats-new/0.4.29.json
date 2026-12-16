@@ -1,0 +1,15 @@
+{
+  "version": "0.4.29",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复 Windows 启动 Codex 误选运行时子包报错问题",
+      "en": "Fixed Windows Codex launch mistakenly selecting CodexPrimaryRuntime sub-packages"
+    },
+    {
+      "type": "improve",
+      "zh": "优化 Windows 安装包启动异常提示与下载页体验",
+      "en": "Improved Windows MSIX launch error guidance and redesigned download landing page"
+    }
+  ]
+}
