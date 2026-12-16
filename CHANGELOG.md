@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.30] - 2026-12-16
+
+### Added
+
+- Added animated liquid water-level quota visualization ([OiOiQuotaWaterLayer.tsx](src/components/oioi/OiOiQuotaWaterLayer.tsx)) with automatic red low-quota alert state below 20% and adaptive light/dark numeric contrast.
+- Added the 3-step quick guide modal ([OiOiQuickGuideDialog.tsx](src/components/oioi/OiOiQuickGuideDialog.tsx)) and warm-orange low-balance warning modal ([OiOiLowBalanceDialog.tsx](src/components/oioi/OiOiLowBalanceDialog.tsx)) with per-session deduplication, edition-aware renewal vs activation-code copy, and smooth scroll + pulse highlight back to the low-quota plan card.
+
+### Changed
+
+- Redesigned the Codex dashboard Bento layout ([OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), [index.css](src/index.css), [zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)): side-by-side dual liquid cards for weekly/total quota plans, asymmetric 4:8 Runtime Config row featuring the Quick Guide trigger and widened Model Config button with a `+ Add model` badge, rainbow breathing orb primary launch pill button, and `prefers-reduced-motion` safeguards.
+- Changed automatic background update downloads (`auto_update_enabled`) to enabled by default with a one-time upgrade migration `LocalMigrations::auto_update_default_on_v1` ([settings.rs](src-tauri/src/settings.rs), [UpdatePage.tsx](src/components/update/UpdatePage.tsx), [SettingsPage.tsx](src/components/settings/SettingsPage.tsx), [AboutSection.tsx](src/components/settings/AboutSection.tsx)) while preserving subsequent manual opt-outs.
+
 ## [0.4.29] - 2026-12-16
 
 ### Fixed

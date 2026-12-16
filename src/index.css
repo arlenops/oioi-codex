@@ -749,3 +749,137 @@ html[data-density="comfortable"] .auth-quota-refresh {
     min-width: 0;
   }
 }
+
+/* ============================================================
+ * OiOi-Codex 主面板液态额度水位、彩虹呼吸灯圆点与低余额脉冲动效
+ * ============================================================ */
+@keyframes oioi-quota-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.45);
+    border-color: rgba(249, 115, 22, 0.7);
+  }
+  55% {
+    box-shadow: 0 0 0 10px rgba(249, 115, 22, 0);
+    border-color: rgba(249, 115, 22, 0.4);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(249, 115, 22, 0);
+  }
+}
+
+.quota-card-highlight {
+  animation: oioi-quota-pulse 1.35s ease-out 2;
+}
+
+@keyframes oioi-liquid-wave-forward {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes oioi-liquid-wave-reverse {
+  0% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes oioi-liquid-tank-slosh {
+  0%,
+  100% {
+    transform: rotate(-2.2deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+.water-wave-front {
+  animation: oioi-liquid-wave-forward 4.2s linear infinite;
+}
+
+.water-wave-back {
+  animation: oioi-liquid-wave-reverse 6.4s linear infinite;
+}
+
+.water-tank-slosh {
+  animation: oioi-liquid-tank-slosh 4.6s ease-in-out infinite;
+  transform-origin: 50% 0%;
+}
+
+@keyframes oioi-rainbow-hue-cycle {
+  0% {
+    filter: hue-rotate(0deg) brightness(1.06) saturate(0.85);
+    transform: rotate(0deg);
+  }
+  100% {
+    filter: hue-rotate(360deg) brightness(1.06) saturate(0.85);
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes oioi-rainbow-breath-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+    filter: blur(5px) brightness(1.12) saturate(0.8) hue-rotate(0deg);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.55);
+    filter: blur(7px) brightness(1.18) saturate(0.8) hue-rotate(180deg);
+  }
+}
+
+.rainbow-orb-core {
+  background:
+    radial-gradient(
+      circle at 35% 35%,
+      rgba(255, 255, 255, 0.55) 0%,
+      rgba(255, 255, 255, 0) 62%
+    ),
+    conic-gradient(
+      from 0deg,
+      #f7b2b7,
+      #fcd0a1,
+      #fef0a6,
+      #a7f3c8,
+      #a5ecec,
+      #aecbfa,
+      #d8b4fe,
+      #f7b2b7
+    );
+  animation: oioi-rainbow-hue-cycle 3.6s linear infinite;
+}
+
+.rainbow-orb-glow {
+  background: conic-gradient(
+    from 45deg,
+    #f7b2b7,
+    #fcd0a1,
+    #fef0a6,
+    #a7f3c8,
+    #a5ecec,
+    #aecbfa,
+    #d8b4fe,
+    #f7b2b7
+  );
+  animation: oioi-rainbow-breath-glow 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quota-card-highlight,
+  .water-wave-front,
+  .water-wave-back,
+  .water-tank-slosh,
+  .rainbow-orb-core,
+  .rainbow-orb-glow {
+    animation: none;
+  }
+}

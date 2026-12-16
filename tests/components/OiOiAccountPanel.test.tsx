@@ -327,6 +327,7 @@ describe("OiOiAccountPanel", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    window.sessionStorage.clear();
     visibilityState = "visible";
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
@@ -385,6 +386,7 @@ describe("OiOiAccountPanel", () => {
 
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
     visibilityState = "visible";
     vi.useRealTimers();
     vi.clearAllMocks();
@@ -469,12 +471,18 @@ describe("OiOiAccountPanel", () => {
       screen.queryByRole("button", { name: /oioiAccount\.resetKey|重置密钥/i }),
     ).not.toBeInTheDocument();
 
+    expect(
+      screen.getByRole("button", { name: "oioiAccount.quickGuideButton" }),
+    ).toBeInTheDocument();
     const modelConfigButton = screen.getByRole("button", {
       name: /gpt-6-sol/,
     });
     expect(modelConfigButton).toBeInTheDocument();
     expect(
       screen.getByText("oioiAccount.modelConfigDefaultBadge"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.modelConfigAddPill"),
     ).toBeInTheDocument();
     fireEvent.click(modelConfigButton);
     expect(screen.getByTestId("oioi-model-config-dialog")).toBeInTheDocument();
@@ -501,6 +509,28 @@ describe("OiOiAccountPanel", () => {
       screen.getByText("oioiAccount.modelConfigCount:3"),
     ).toBeInTheDocument();
     unmountCatalog();
+  });
+
+  it("opens quick guide dialog and launches model config from its primary action", async () => {
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.quickGuideButton" }),
+    );
+    const guideDialog = screen.getByTestId("oioi-quick-guide-dialog");
+    expect(guideDialog).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.quickGuideTitle:OiOi-Codex"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.quickGuideAddModel" }),
+    );
+    expect(
+      screen.queryByTestId("oioi-quick-guide-dialog"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("oioi-model-config-dialog")).toBeInTheDocument();
   });
 
   it("renders dual weekly and total quota bars when plan resets weekly, and switches cleanly between multiple plans", async () => {
@@ -651,22 +681,23 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("$3599.57")).toBeInTheDocument();
     expect(screen.getByText("/ $3600.00")).toBeInTheDocument();
     expect(container.querySelector('[data-quota-layout="dual"]')).toHaveClass(
+      "grid",
       "flex-1",
-      "justify-center",
     );
     expect(tablist).toHaveClass("self-start");
-    expect(container.querySelector('[data-quota-bar="weekly"]')).toHaveClass(
-      "bg-blue-500",
-    );
-    expect(container.querySelector('[data-quota-bar="total"]')).toHaveClass(
-      "bg-emerald-500",
+    expect(
+      container.querySelector('[data-quota-bar="weekly"]'),
+    ).toHaveAttribute("data-quota-theme", "blue");
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveAttribute(
+      "data-quota-theme",
+      "emerald",
     );
     expect(screen.getByText("2天00时00分钟后重置周限额")).toBeInTheDocument();
 
     await flushTimers(COUNTDOWN_TICK_INTERVAL_MS);
     expect(screen.getByText("1天23时59分钟后重置周限额")).toBeInTheDocument();
 
-    // 切换到无周限制的周卡 7$：仅显示绿色总额度进度，不显示周限额/每周刷新/倒计时，且内层白卡撑满居中并展示剩余百分比与已用额度
+    // 切换到无周限制的周卡 7$：仅显示绿色总额度液态卡片，不显示周限额/每周刷新/倒计时，且展示整数百分比与已用额度
     const weekTab = screen.getByRole("tab", { name: "周卡 7$" });
     await act(async () => {
       fireEvent.click(weekTab);
@@ -682,14 +713,15 @@ describe("OiOiAccountPanel", () => {
     expect(screen.queryByText(/后重置周限额/)).not.toBeInTheDocument();
     expect(container.querySelector('[data-quota-bar="weekly"]')).toBeNull();
     expect(container.querySelector('[data-quota-layout="single"]')).toHaveClass(
+      "min-h-[168px]",
       "flex-1",
-      "justify-center",
     );
-    expect(container.querySelector('[data-quota-bar="total"]')).toHaveClass(
-      "bg-emerald-500",
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveAttribute(
+      "data-quota-theme",
+      "emerald",
     );
     expect(screen.getByText("oioiAccount.totalQuotaLabel")).toBeInTheDocument();
-    expect(screen.getByText("99.3%")).toBeInTheDocument();
+    expect(screen.getByText("99%")).toBeInTheDocument();
     expect(screen.getByText("$6.95")).toBeInTheDocument();
     expect(screen.getByText("/ $7.00")).toBeInTheDocument();
     expect(
@@ -793,13 +825,136 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("/ $300.00")).toBeInTheDocument();
     expect(screen.getByText("$3599.57")).toBeInTheDocument();
     expect(screen.getByText("/ $3600.00")).toBeInTheDocument();
-    expect(container.querySelector('[data-quota-bar="weekly"]')).toHaveClass(
-      "bg-blue-500",
-    );
-    expect(container.querySelector('[data-quota-bar="total"]')).toHaveClass(
-      "bg-emerald-500",
+    expect(
+      container.querySelector('[data-quota-bar="weekly"]'),
+    ).toHaveAttribute("data-quota-theme", "blue");
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveAttribute(
+      "data-quota-theme",
+      "emerald",
     );
     expect(screen.getByText("2天00时00分钟后重置周限额")).toBeInTheDocument();
+  });
+
+  it("renders red liquid alert when quota is below 20%, auto-prompts low-balance modal once per session, and locates plan on View Now", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const trialSub: OiOiActiveSubscriptionItem = {
+      id: 201,
+      planId: 21,
+      planTitle: "体验周卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 5_000_000,
+      amountUsedUnits: 0,
+      amountRemainUnits: 5_000_000,
+      totalUsd: 10,
+      usedUsd: 0,
+      remainingUsd: 10,
+      startTime: nowSec - 86400,
+      endTime: nowSec + 6 * 86400,
+      lastResetTime: 0,
+      nextResetTime: 0,
+      durationUnit: "day",
+      durationValue: 7,
+      quotaResetPeriod: "never",
+      allowWalletOverflow: false,
+    };
+    const diamondLowSub: OiOiActiveSubscriptionItem = {
+      id: 102,
+      planId: 11,
+      planTitle: "钻石月卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 60_000_000,
+      amountUsedUnits: 53_585_000,
+      amountRemainUnits: 6_415_000,
+      totalUsd: 120,
+      usedUsd: 107.17,
+      remainingUsd: 12.83,
+      startTime: nowSec - 25 * 86400,
+      endTime: nowSec + 5 * 86400,
+      lastResetTime: nowSec - 86400,
+      nextResetTime: nowSec + 6 * 86400,
+      durationUnit: "month",
+      durationValue: 1,
+      quotaResetPeriod: "weekly",
+      weeklyQuotaUsd: 120,
+      displayTotalQuotaUsd: 480,
+      allowWalletOverflow: false,
+    };
+
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 2,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 490,
+          usedUsd: 467.17,
+          remainingUsd: 22.83,
+          totalQuotaUnits: 245_000_000,
+          usedQuotaUnits: 233_585_000,
+          remainQuotaUnits: 11_415_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "体验周卡",
+          primaryEndTime: trialSub.endTime,
+          nextResetTime: diamondLowSub.nextResetTime,
+          // 让到期更晚的体验周卡默认排在首位
+          activeSubscriptions: [trialSub, diamondLowSub],
+        },
+      }),
+    );
+
+    const { container, unmount } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    // 自动弹出一次余额不足弹窗
+    expect(screen.getByTestId("oioi-low-balance-dialog")).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.lowBalanceDialogTitle"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.lowBalanceDialogDesc"),
+    ).toBeInTheDocument();
+
+    // 点击「立即查看」关闭弹窗，并切回低余额的「钻石月卡」+ 卡片高亮
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.lowBalanceViewNow" }),
+    );
+    expect(
+      screen.queryByTestId("oioi-low-balance-dialog"),
+    ).not.toBeInTheDocument();
+    expect(mocks.toastInfo).toHaveBeenCalledWith(
+      "oioiAccount.lowBalanceLocatedToast",
+    );
+
+    const quotaCard = container.querySelector("#oioi-quota-card");
+    expect(quotaCard).toHaveClass("quota-card-highlight");
+    expect(
+      container.querySelector('[data-quota-bar="weekly"]'),
+    ).toHaveAttribute("data-quota-theme", "red");
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveAttribute(
+      "data-quota-theme",
+      "red",
+    );
+    expect(screen.getByText("11%")).toBeInTheDocument();
+    expect(screen.getByText("3%")).toBeInTheDocument();
+    expect(screen.getByText("oioiAccount.weeklyLowBadge")).toBeInTheDocument();
+
+    // 同一会话内重新渲染不会再次自动弹出
+    unmount();
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+    expect(
+      screen.queryByTestId("oioi-low-balance-dialog"),
+    ).not.toBeInTheDocument();
+
+    // 切到钻石月卡并点击红色「即将消耗殆尽」胶囊可手动呼出弹窗
+    fireEvent.click(screen.getByRole("tab", { name: "钻石月卡" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.quotaLowBadge" }),
+    );
+    expect(screen.getByTestId("oioi-low-balance-dialog")).toBeInTheDocument();
   });
 
   it("renders the proxy-free Chinese launch switch off by default and persists toggle", async () => {

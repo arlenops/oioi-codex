@@ -189,6 +189,7 @@ async function flushRender() {
 
 describe("OiOiAccountPanel (Agent Edition)", () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     mocks.getSession.mockResolvedValue({
       authenticated: true,
       origin: "https://oioiart.com",
@@ -221,6 +222,7 @@ describe("OiOiAccountPanel (Agent Edition)", () => {
 
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -284,5 +286,39 @@ describe("OiOiAccountPanel (Agent Edition)", () => {
     );
     expect(screen.getByTestId("oioi-redeem-dialog")).toBeInTheDocument();
     expect(screen.queryByTestId("oioi-topup-dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows activation-code low-balance copy instead of top-up prompt in Agent Edition", async () => {
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 100,
+          usedUsd: 90,
+          remainingUsd: 10,
+          totalQuotaUnits: 50000000,
+          usedQuotaUnits: 45000000,
+          remainQuotaUnits: 5000000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "代理卡",
+          primaryEndTime: 1893456000,
+          activeSubscriptions: [],
+        },
+      }),
+    );
+
+    render(<OiOiAccountPanel />);
+    await flushRender();
+
+    expect(screen.getByTestId("oioi-low-balance-dialog")).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.lowBalanceDialogDescAgent"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("oioiAccount.lowBalanceDialogDesc"),
+    ).not.toBeInTheDocument();
   });
 });

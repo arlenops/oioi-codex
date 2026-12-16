@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => {
   return {
     status,
     settingsApi,
+    settingsState: { autoUpdateEnabled: false as boolean | undefined },
     checkForUpdate: vi.fn(),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
@@ -71,7 +72,7 @@ vi.mock("@/lib/updater", async (importOriginal) => ({
 
 vi.mock("@/hooks/useSettings", () => ({
   useSettings: () => ({
-    settings: { autoUpdateEnabled: false },
+    settings: mocks.settingsState,
     isPortable: false,
     autoSaveSettings: vi.fn(async () => true),
     updateSettings: vi.fn(),
@@ -91,6 +92,7 @@ function TabHarness({ showUpdate }: { showUpdate: boolean }) {
 
 describe("UpdatePage", () => {
   beforeEach(() => {
+    mocks.settingsState.autoUpdateEnabled = false;
     mocks.status.supported = true;
     mocks.status.enabled = false;
     mocks.status.downloading = false;
@@ -253,5 +255,23 @@ describe("UpdatePage", () => {
       name: "settings.updating",
     });
     expect(button).toBeDisabled();
+  });
+
+  it("defaults autoUpdateEnabled switch to enabled when setting is omitted", async () => {
+    mocks.settingsState.autoUpdateEnabled = undefined;
+    mocks.status.supported = true;
+    mocks.status.enabled = true;
+
+    render(
+      <UpdateProvider>
+        <TabHarness showUpdate={true} />
+      </UpdateProvider>,
+    );
+
+    const toggle = await screen.findByRole("switch", {
+      name: "autoUpdate.toggle",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("updatePage.autoUpdateOn")).toBeInTheDocument();
   });
 });

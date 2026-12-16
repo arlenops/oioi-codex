@@ -53,7 +53,7 @@ function readStarPromptDismissed(): boolean {
  */
 export function AboutSection({
   isPortable,
-  autoUpdateEnabled = false,
+  autoUpdateEnabled = true,
   onAutoSave,
 }: AboutSectionProps) {
   const { t } = useTranslation();

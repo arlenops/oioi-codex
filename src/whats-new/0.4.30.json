@@ -1,0 +1,20 @@
+{
+  "version": "0.4.30",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "重构首页额度液态水位卡片与新手引导排版",
+      "en": "Redesigned dashboard with liquid quota cards, quick guide, and upgraded launch CTA"
+    },
+    {
+      "type": "new",
+      "zh": "新增套餐余额不足提醒弹窗与低余量红色预警",
+      "en": "Added low-quota alert dialog and red liquid warning when remaining quota drops below 20%"
+    },
+    {
+      "type": "improve",
+      "zh": "自动静默下载更新默认开启（可随时手动关闭）",
+      "en": "Enabled automatic background update downloads by default with one-time upgrade migration"
+    }
+  ]
+}

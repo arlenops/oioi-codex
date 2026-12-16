@@ -44,7 +44,7 @@ export function UpdatePage() {
 
   const { settings, isPortable, autoSaveSettings, updateSettings } =
     useSettings();
-  const autoUpdateEnabled = settings?.autoUpdateEnabled ?? false;
+  const autoUpdateEnabled = settings?.autoUpdateEnabled ?? true;
 
   useEffect(() => {
     let active = true;
