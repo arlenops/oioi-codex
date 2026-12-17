@@ -39,7 +39,7 @@ use super::utils::{
 };
 
 const PROVIDER_ID: &str = "codex";
-const CODEX_SESSION_INDEX_FILENAME: &str = "session_index.jsonl";
+pub(in crate::session_manager) const CODEX_SESSION_INDEX_FILENAME: &str = "session_index.jsonl";
 const VSCODE_CONTEXT_PREFIX: &str = "# Context from my IDE setup:";
 const CODEX_REQUEST_MARKER: &str = "my request for codex";
 
@@ -60,7 +60,13 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
 
 pub(crate) fn scan_sessions_with_status(status: &mut ScanStatus) -> Vec<SessionMeta> {
     let roots = session_roots();
-    scan_sessions_in_roots_with_titles_and_status(&roots, &load_thread_titles(), status)
+    let (thread_titles, thread_providers) = load_thread_overrides();
+    scan_sessions_in_roots_with_metadata_and_status(
+        &roots,
+        &thread_titles,
+        &thread_providers,
+        status,
+    )
 }
 
 pub fn session_roots() -> Vec<PathBuf> {
@@ -85,9 +91,19 @@ fn scan_sessions_in_roots_with_titles(
     scan_sessions_in_roots_with_titles_and_status(roots, thread_titles, &mut ScanStatus::default())
 }
 
+#[cfg(test)]
 fn scan_sessions_in_roots_with_titles_and_status(
     roots: &[PathBuf],
     thread_titles: &HashMap<String, String>,
+    status: &mut ScanStatus,
+) -> Vec<SessionMeta> {
+    scan_sessions_in_roots_with_metadata_and_status(roots, thread_titles, &HashMap::new(), status)
+}
+
+fn scan_sessions_in_roots_with_metadata_and_status(
+    roots: &[PathBuf],
+    thread_titles: &HashMap<String, String>,
+    thread_providers: &HashMap<String, String>,
     status: &mut ScanStatus,
 ) -> Vec<SessionMeta> {
     let mut files = Vec::new();
@@ -96,12 +112,15 @@ fn scan_sessions_in_roots_with_titles_and_status(
     }
     let files = codex_rollout_file::dedupe_siblings(files);
 
-    // 缓存里只放文件本身解析出的结果；线程标题来自外部索引 / 数据库，
-    // 每轮重新读取后再覆盖上去，和逐个调用 parse_session_with_titles 等价。
+    // 缓存里只放文件本身解析出的结果；线程标题与 model_provider 来自外部索引 / 数据库，
+    // 每轮重新读取后再覆盖上去，避免迁移/修改数据库后缓存返回旧值。
     let mut sessions = PARSE_CACHE.scan_with_status(files, scan_session_file, status);
     for meta in &mut sessions {
         if let Some(title) = thread_titles.get(&meta.session_id) {
             meta.title = Some(truncate_summary(title, TITLE_MAX_CHARS));
+        }
+        if let Some(provider) = thread_providers.get(&meta.session_id) {
+            meta.codex_model_provider = Some(provider.clone());
         }
     }
     sessions
@@ -110,17 +129,25 @@ fn scan_sessions_in_roots_with_titles_and_status(
 /// 会话页每次打开都会全量扫描；没变过的文件直接复用上次的解析结果。
 static PARSE_CACHE: LazyLock<FileParseCache> = LazyLock::new(FileParseCache::new);
 
-fn load_thread_titles() -> HashMap<String, String> {
+fn load_thread_overrides() -> (HashMap<String, String>, HashMap<String, String>) {
     let config_dir = get_codex_config_dir();
     let config_text = read_codex_config_text().unwrap_or_default();
     let db_paths: Vec<PathBuf> = codex_state_db_paths(&config_dir, &config_text)
         .into_iter()
         .filter(|path| codex_state_db_is_lockable(path))
         .collect();
-    load_thread_titles_from_paths(&config_dir.join(CODEX_SESSION_INDEX_FILENAME), &db_paths)
+    let titles =
+        load_thread_titles_from_paths(&config_dir.join(CODEX_SESSION_INDEX_FILENAME), &db_paths);
+    let providers = load_thread_model_providers_from_paths(&db_paths);
+    (titles, providers)
 }
 
-fn load_thread_titles_from_paths(
+#[cfg(test)]
+fn load_thread_titles() -> HashMap<String, String> {
+    load_thread_overrides().0
+}
+
+pub(in crate::session_manager) fn load_thread_titles_from_paths(
     session_index_path: &Path,
     db_paths: &[PathBuf],
 ) -> HashMap<String, String> {
@@ -167,11 +194,10 @@ fn load_thread_titles_from_session_index(index_path: &Path) -> HashMap<String, S
     titles
 }
 
-fn load_thread_titles_from_db(db_path: &Path) -> HashMap<String, String> {
+fn open_state_db_readonly(db_path: &Path) -> Option<Connection> {
     if !db_path.exists() {
-        return HashMap::new();
+        return None;
     }
-
     let conn = match Connection::open_with_flags(
         db_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -182,7 +208,7 @@ fn load_thread_titles_from_db(db_path: &Path) -> HashMap<String, String> {
                 "Failed to open Codex state database {}: {err}",
                 db_path.display()
             );
-            return HashMap::new();
+            return None;
         }
     };
     // Codex keeps this DB open and write-locked while running; without a busy
@@ -192,8 +218,73 @@ fn load_thread_titles_from_db(db_path: &Path) -> HashMap<String, String> {
             "Failed to set Codex state database busy timeout for {}: {err}",
             db_path.display()
         );
+        return None;
+    }
+    Some(conn)
+}
+
+fn load_thread_model_providers_from_paths(db_paths: &[PathBuf]) -> HashMap<String, String> {
+    let mut providers = HashMap::new();
+    for db_path in db_paths {
+        providers.extend(load_thread_model_providers_from_db(db_path));
+    }
+    providers
+}
+
+fn load_thread_model_providers_from_db(db_path: &Path) -> HashMap<String, String> {
+    let Some(conn) = open_state_db_readonly(db_path) else {
+        return HashMap::new();
+    };
+    if !crate::database::Database::table_exists(&conn, "threads").unwrap_or(false)
+        || !crate::database::Database::has_column(&conn, "threads", "model_provider")
+            .unwrap_or(false)
+    {
         return HashMap::new();
     }
+    let mut stmt = match conn.prepare(
+        "SELECT id, model_provider FROM threads \
+         WHERE model_provider IS NOT NULL AND TRIM(model_provider) <> ''",
+    ) {
+        Ok(stmt) => stmt,
+        Err(err) => {
+            log::warn!(
+                "Failed to prepare Codex thread model_provider query for {}: {err}",
+                db_path.display()
+            );
+            return HashMap::new();
+        }
+    };
+    let rows = match stmt.query_map([], |row| {
+        let id: String = row.get(0)?;
+        let provider: String = row.get(1)?;
+        Ok((id, provider))
+    }) {
+        Ok(rows) => rows,
+        Err(err) => {
+            log::warn!(
+                "Failed to query Codex thread model_provider from {}: {err}",
+                db_path.display()
+            );
+            return HashMap::new();
+        }
+    };
+    rows.flatten()
+        .filter_map(|(id, provider)| {
+            let id = id.trim();
+            let provider = provider.trim();
+            if id.is_empty() || provider.is_empty() {
+                None
+            } else {
+                Some((id.to_string(), provider.to_string()))
+            }
+        })
+        .collect()
+}
+
+fn load_thread_titles_from_db(db_path: &Path) -> HashMap<String, String> {
+    let Some(conn) = open_state_db_readonly(db_path) else {
+        return HashMap::new();
+    };
 
     // Mirror Codex's own `distinct_thread_metadata_title`: keep a title only
     // when it differs from the first user message. Push the comparison into SQL
@@ -2036,6 +2127,7 @@ fn parse_session_lines(
     let mut project_dir: Option<String> = None;
     let mut created_at: Option<i64> = None;
     let mut first_user_message: Option<String> = None;
+    let mut codex_model_provider: Option<String> = None;
 
     // Extract metadata and first user message from head lines
     for line in &head {
@@ -2056,6 +2148,15 @@ fn parse_session_lines(
                         .get("id")
                         .and_then(Value::as_str)
                         .map(|s| s.to_string());
+                }
+                if codex_model_provider.is_none() {
+                    let mp = payload
+                        .get("model_provider")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("openai");
+                    codex_model_provider = Some(mp.to_string());
                 }
                 if project_dir.is_none() {
                     project_dir = payload
@@ -2087,6 +2188,7 @@ fn parse_session_lines(
             && project_dir.is_some()
             && created_at.is_some()
             && first_user_message.is_some()
+            && codex_model_provider.is_some()
         {
             break;
         }
@@ -2146,6 +2248,7 @@ fn parse_session_lines(
         last_active_at,
         source_path: Some(path.to_string_lossy().to_string()),
         resume_command: Some(format!("codex resume {session_id}")),
+        codex_model_provider,
     })
 }
 
@@ -2156,7 +2259,7 @@ fn is_subagent_source(source: Option<&Value>) -> bool {
         .unwrap_or(false)
 }
 
-fn title_candidate_from_user_message(text: &str) -> Option<String> {
+pub(in crate::session_manager) fn title_candidate_from_user_message(text: &str) -> Option<String> {
     let trimmed = text.trim();
     if trimmed.is_empty()
         || trimmed.starts_with("# AGENTS.md")
@@ -2230,7 +2333,7 @@ fn codex_request_heading_payload(line: &str) -> Option<&str> {
     )
 }
 
-fn infer_session_id_from_filename(path: &Path) -> Option<String> {
+pub(in crate::session_manager) fn infer_session_id_from_filename(path: &Path) -> Option<String> {
     let file_name = path.file_name()?.to_string_lossy();
     UUID_RE.find(&file_name).map(|mat| mat.as_str().to_string())
 }
@@ -3754,5 +3857,76 @@ mod tests {
             .unwrap()
             .contains("line 40"));
         assert_eq!(msgs[3].content, "ok");
+    }
+
+    #[test]
+    fn parse_session_tracks_codex_model_provider_and_db_overrides_cache() {
+        let temp = tempdir().expect("tempdir");
+        let sessions_dir = temp.path().join("sessions");
+        std::fs::create_dir_all(&sessions_dir).expect("sessions dir");
+
+        let default_file = sessions_dir.join("rollout-2026-12-17T00-00-00-default-id.jsonl");
+        write_codex_session(&default_file, "default-id", "Default openai bucket");
+
+        let custom_file = sessions_dir.join("rollout-2026-12-17T00-00-01-custom-id.jsonl");
+        std::fs::write(
+            &custom_file,
+            "{\"timestamp\":\"2026-12-17T00:00:01Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"custom-id\",\"cwd\":\"/tmp/project\",\"model_provider\":\"custom\"}}\n\
+             {\"timestamp\":\"2026-12-17T00:00:02Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":\"Mirror bucket\"}}\n",
+        )
+        .expect("write custom session");
+
+        let mut db_providers = HashMap::new();
+        if !crate::config::sqlite_unsupported_in_temp_dir() {
+            let db_path = temp.path().join(CODEX_STATE_DB_FILENAME);
+            let conn = Connection::open(&db_path).expect("open sqlite db");
+            conn.execute(
+                "CREATE TABLE threads (id TEXT PRIMARY KEY, model_provider TEXT NOT NULL)",
+                [],
+            )
+            .expect("create threads");
+            conn.execute(
+                "INSERT INTO threads (id, model_provider) VALUES (?1, ?2)",
+                ("default-id", "custom"),
+            )
+            .expect("insert override");
+            drop(conn);
+            db_providers = load_thread_model_providers_from_paths(&[db_path]);
+        }
+
+        let initial = scan_sessions_in_roots_with_metadata_and_status(
+            std::slice::from_ref(&sessions_dir),
+            &HashMap::new(),
+            &HashMap::new(),
+            &mut ScanStatus::default(),
+        );
+        let default_meta = initial
+            .iter()
+            .find(|s| s.session_id == "default-id")
+            .unwrap();
+        let custom_meta = initial
+            .iter()
+            .find(|s| s.session_id == "custom-id")
+            .unwrap();
+        assert_eq!(default_meta.codex_model_provider.as_deref(), Some("openai"));
+        assert_eq!(custom_meta.codex_model_provider.as_deref(), Some("custom"));
+
+        if !db_providers.is_empty() {
+            // Re-scanning hits PARSE_CACHE, but DB model_provider override must still win.
+            let overridden = scan_sessions_in_roots_with_metadata_and_status(
+                &[sessions_dir],
+                &HashMap::new(),
+                &db_providers,
+                &mut ScanStatus::default(),
+            );
+            let default_overridden = overridden
+                .iter()
+                .find(|s| s.session_id == "default-id")
+                .unwrap();
+            assert_eq!(
+                default_overridden.codex_model_provider.as_deref(),
+                Some("custom")
+            );
+        }
     }
 }

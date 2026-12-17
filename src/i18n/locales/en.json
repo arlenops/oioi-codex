@@ -403,7 +403,10 @@
       "officialBucket": "the official subscription",
       "thirdPartyBucket": "third-party providers",
       "migrationFinished": "Migrated {{count}} old sessions. Restart Codex to continue them.",
-      "migrationFailed": "Failed to migrate old sessions: {{error}}. OiOi-Codex will retry on next launch."
+      "migrationFailed": "Failed to migrate old sessions: {{error}}. OiOi-Codex will retry on next launch.",
+      "openUnifySettings": "Open unified history",
+      "goMigrateSession": "Migrate in Sessions",
+      "restartCodex": "Restart Codex"
     }
   },
   "confirm": {
@@ -1773,7 +1776,22 @@
       "expandContent": "Show full content",
       "collapseContent": "Collapse"
     },
-    "copilotDeleteHint": "Delete this session in GitHub Copilot CLI so its session store stays consistent"
+    "copilotDeleteHint": "Delete this session in GitHub Copilot CLI so its session store stays consistent",
+    "codexBucketOfficial": "Official",
+    "codexBucketMirror": "Mirror / Custom",
+    "codexBucketOther": "{{provider}}",
+    "migrateToCurrentMode": "Migrate to current mode",
+    "migrateToCurrentModeFor": "Migrate \"{{title}}\" to current mode",
+    "migratingSession": "Migrating...",
+    "migratedTitleSuffix": " (Migrated)",
+    "migrateSuccess": "Cloned to current mode ({{target}})",
+    "migrateOriginalIntact": "Original session kept intact. Restart Codex to view and continue the new session.",
+    "migrateOpaqueCompactionNote": "Skipped {{count}} cross-provider encrypted compaction block(s).",
+    "migrateStateDbWarning": "Session file created, but SQLite index registration reported: {{warning}}",
+    "migrateFailed": "Failed to migrate session: {{error}}",
+    "restartCodex": "Restart Codex",
+    "restartCodexFailed": "Failed to restart Codex: {{error}}",
+    "codexModeMismatchHint": "Current mode is {{current}}, while this session belongs to {{source}} (read-only in direct mode). Click \"Migrate to current mode\" above to clone a clean copy."
   },
   "console": {
     "openLinkFailed": "Failed to open link:",

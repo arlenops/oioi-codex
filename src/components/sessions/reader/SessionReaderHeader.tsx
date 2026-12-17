@@ -3,12 +3,14 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowRightLeft,
   ArrowUp,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   Folder,
+  Loader2,
   MoreHorizontal,
   Play,
   Search,
@@ -48,9 +50,12 @@ import { sessionMenuItemClass } from "../SessionItem";
 import {
   buildCdResumeCommand,
   canDeleteSession,
+  formatCodexBucketLabel,
   nativeDeleteHintKey,
   formatClock,
   formatShortDateTime,
+  getCodexSessionBucket,
+  isCodexBucketMismatch,
   isSessionAppId,
 } from "../utils";
 import { useReaderT } from "./i18n";
@@ -69,6 +74,8 @@ export interface SessionReaderHeaderProps {
   title: string;
   appName: string;
   launchTerminal: string | null;
+  codexLiveBucket?: string | null;
+  isMigrating?: boolean;
   hasPrev: boolean;
   hasNext: boolean;
   canCopyMarkdown: boolean;
@@ -78,6 +85,7 @@ export interface SessionReaderHeaderProps {
   onNext: () => void;
   onBack: () => void;
   onLaunch: () => void;
+  onMigrateCodex?: () => void;
   onCopy: (text: string, message: string) => void;
   onCopyMarkdown: () => void;
   onExportMarkdown: () => void;
@@ -91,6 +99,8 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
   title,
   appName,
   launchTerminal,
+  codexLiveBucket,
+  isMigrating = false,
   hasPrev,
   hasNext,
   canCopyMarkdown,
@@ -100,6 +110,7 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
   onNext,
   onBack,
   onLaunch,
+  onMigrateCodex,
   onCopy,
   onCopyMarkdown,
   onExportMarkdown,
@@ -111,6 +122,10 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
   const rt = useReaderT();
   const appId = isSessionAppId(session.providerId) ? session.providerId : null;
   const isCodex = session.providerId === "codex";
+  const codexMismatch = isCodexBucketMismatch(session, codexLiveBucket);
+  const canMigrateCodex = Boolean(
+    onMigrateCodex && isCodex && session.sourcePath,
+  );
   const command = session.resumeCommand;
   const deletable = canDeleteSession(session);
   // 只能在原软件里删的会话：说明去哪里删（与列表项的提示同一来源）
@@ -342,6 +357,21 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
         <DropdownMenuItem className={sessionMenuItemClass} onSelect={onReload}>
           {t("sessionManager.reload", { defaultValue: "重新读取" })}
         </DropdownMenuItem>
+        {canMigrateCodex && (
+          <DropdownMenuItem
+            className={sessionMenuItemClass}
+            disabled={isMigrating}
+            onSelect={onMigrateCodex}
+          >
+            {isMigrating
+              ? t("sessionManager.migratingSession", {
+                  defaultValue: "正在迁移…",
+                })
+              : t("sessionManager.migrateToCurrentMode", {
+                  defaultValue: "迁移到当前模式继续",
+                })}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           className={cn(
@@ -437,6 +467,27 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
               </button>
             </HoverTip>
           </div>
+          {canMigrateCodex && codexMismatch && (
+            <Button
+              variant="outline"
+              size="regular"
+              disabled={isMigrating}
+              onClick={onMigrateCodex}
+            >
+              {isMigrating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+              ) : (
+                <ArrowRightLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+              )}
+              {isMigrating
+                ? t("sessionManager.migratingSession", {
+                    defaultValue: "正在迁移…",
+                  })
+                : t("sessionManager.migrateToCurrentMode", {
+                    defaultValue: "迁移到当前模式继续",
+                  })}
+            </Button>
+          )}
           {resume}
           {moreMenu}
         </>
@@ -472,6 +523,7 @@ export interface FindState {
 
 export interface SessionReaderToolbarProps {
   session: SessionMeta;
+  codexLiveBucket?: string | null;
   failed: boolean;
   /** 轮次索引（提问目录、次数统计） */
   turnIndex: TurnIndex[];
@@ -538,6 +590,7 @@ function SessionUsageSummary({ session }: { session: SessionMeta }) {
 
 export const SessionReaderToolbar = memo(function SessionReaderToolbar({
   session,
+  codexLiveBucket,
   failed,
   turnIndex,
   messageCount,
@@ -568,6 +621,8 @@ export const SessionReaderToolbar = memo(function SessionReaderToolbar({
     session.lastActiveAt,
   );
   const toolCount = turnIndex.reduce((sum, item) => sum + item.stepCount, 0);
+  const codexBucket = getCodexSessionBucket(session);
+  const codexMismatch = isCodexBucketMismatch(session, codexLiveBucket);
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b border-border py-2 pe-4 ps-6">
@@ -810,12 +865,34 @@ export const SessionReaderToolbar = memo(function SessionReaderToolbar({
         {model && (
           <span className="min-w-0 [overflow-wrap:anywhere]">{model}</span>
         )}
+        {codexBucket && (
+          <span
+            className={cn(
+              "inline-flex h-[18px] shrink-0 items-center rounded-full border px-1.5 text-badge",
+              codexMismatch
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                : "border-border-strong text-fg-2",
+            )}
+          >
+            {formatCodexBucketLabel(codexBucket, t)}
+          </span>
+        )}
         <SessionUsageSummary session={session} />
       </div>
 
       {noResumeReason && (
         <p id="session-resume-note" className="m-0 mb-1 text-caption text-fg-2">
           {noResumeReason}
+        </p>
+      )}
+      {codexMismatch && codexBucket && codexLiveBucket && (
+        <p className="m-0 mb-1 text-caption text-amber-700 dark:text-amber-300">
+          {t("sessionManager.codexModeMismatchHint", {
+            defaultValue:
+              "当前为{{current}}模式，该会话属于{{source}}（直连模式下为只读）。可点击右上角「迁移到当前模式继续」无损克隆一份新对话。",
+            current: formatCodexBucketLabel(codexLiveBucket, t),
+            source: formatCodexBucketLabel(codexBucket, t),
+          })}
         </p>
       )}
     </div>

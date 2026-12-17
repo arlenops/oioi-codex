@@ -148,12 +148,15 @@ export interface SessionReaderProps {
   initialFind?: { query: string; messageIndex?: number };
   /** 一键恢复用的终端名；不是 macOS 时为 null（只能复制命令） */
   launchTerminal: string | null;
+  codexLiveBucket?: string | null;
+  isMigrating?: boolean;
   hasPrev: boolean;
   hasNext: boolean;
   onPrev: () => void;
   onNext: () => void;
   onBack: () => void;
   onLaunch: () => void;
+  onMigrateCodex?: () => void;
   onCopy: (text: string, message: string) => void;
   onOpenTerminalSettings: () => void;
   onReload: () => void;
@@ -171,12 +174,15 @@ export function SessionReader({
   listQuery,
   initialFind,
   launchTerminal,
+  codexLiveBucket,
+  isMigrating = false,
   hasPrev,
   hasNext,
   onPrev,
   onNext,
   onBack,
   onLaunch,
+  onMigrateCodex,
   onCopy,
   onOpenTerminalSettings,
   onReload,
@@ -781,6 +787,8 @@ export function SessionReader({
           title={title}
           appName={appName}
           launchTerminal={launchTerminal}
+          codexLiveBucket={codexLiveBucket}
+          isMigrating={isMigrating}
           hasPrev={hasPrev}
           hasNext={hasNext}
           canCopyMarkdown={!failed && turns.length > 0}
@@ -790,6 +798,7 @@ export function SessionReader({
           onNext={onNext}
           onBack={onBack}
           onLaunch={onLaunch}
+          onMigrateCodex={onMigrateCodex}
           onCopy={onCopy}
           onCopyMarkdown={copyMarkdown}
           onExportMarkdown={exportMarkdownFile}
@@ -799,6 +808,7 @@ export function SessionReader({
         />
         <SessionReaderToolbar
           session={session}
+          codexLiveBucket={codexLiveBucket}
           failed={failed}
           turnIndex={turnIndex}
           messageCount={messages.length}

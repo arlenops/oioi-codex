@@ -33,6 +33,7 @@ import {
   useSettingsQuery,
 } from "@/lib/query";
 import { piApi, sessionsApi, type AppId } from "@/lib/api";
+import { restartCodexDesktop } from "@/components/oioi/desktopLaunchFeedback";
 import type { SessionMeta } from "@/types";
 import { resolveVisibleApps } from "@/config/appConfig";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ import { sessionKeys, useSessionTranscript } from "@/lib/query/sessions";
 import { SessionDeleteDialog, SessionSourcesDialog } from "./SessionDialogs";
 import {
   canDeleteSession,
+  formatCodexBucketLabel,
   formatRelativeTime,
   getSessionKey,
   groupSessionsByProject,
@@ -184,8 +186,21 @@ export function SessionManagerPage({
   );
   const deleteSourceRef = useRef<DeleteSource>("row");
   const [isBatchDeleting, setIsBatchDeleting] = useState(false);
+  const [migratingSourcePath, setMigratingSourcePath] = useState<string | null>(
+    null,
+  );
   const [whereOpen, setWhereOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
+
+  const { data: codexLiveContext } = useQuery({
+    queryKey: ["codexLiveSessionContext"],
+    queryFn: () => sessionsApi.getCodexLiveContext(),
+    enabled:
+      (appFilter === "codex" || appFilter === "all") &&
+      typeof sessionsApi.getCodexLiveContext === "function",
+    staleTime: 5 * 1000,
+  });
+  const codexLiveBucket = codexLiveContext?.liveModelProvider ?? null;
 
   useEffect(() => {
     setAppFilter(isSessionAppId(appId) ? appId : "claude");
@@ -494,6 +509,95 @@ export function SessionManagerPage({
     focusSoon(["session-reader-back"]);
   };
 
+  const handleRestartCodex = useCallback(() => restartCodexDesktop(t), [t]);
+
+  const handleMigrateCodex = useCallback(
+    async (session: SessionMeta, fromReader: boolean) => {
+      if (!session.sourcePath || migratingSourcePath !== null) return;
+      setMigratingSourcePath(session.sourcePath);
+      try {
+        const titleSuffix = t("sessionManager.migratedTitleSuffix", {
+          defaultValue: " (已迁移)",
+        });
+        const result = await sessionsApi.migrateCodexSession(
+          session.sourcePath,
+          titleSuffix,
+        );
+        await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+        const refreshed = await refetch();
+        if (fromReader) {
+          const nextSession = refreshed.data?.find(
+            (item) =>
+              item.providerId === "codex" &&
+              (item.sourcePath === result.newSourcePath ||
+                item.sessionId === result.newSessionId),
+          );
+          if (nextSession) {
+            setReaderKey(getSessionKey(nextSession));
+            setReaderJump(null);
+          }
+        }
+
+        const targetLabel = formatCodexBucketLabel(
+          result.targetModelProvider,
+          t,
+        );
+        const details: string[] = [
+          t("sessionManager.migrateOriginalIntact", {
+            defaultValue:
+              "原对话已完整保留，请重启 Codex 客户端查看并继续新会话。",
+          }),
+        ];
+        if (result.droppedOpaqueCompactions > 0) {
+          details.push(
+            t("sessionManager.migrateOpaqueCompactionNote", {
+              defaultValue: "已跳过 {{count}} 段跨端不可解密压缩密文。",
+              count: result.droppedOpaqueCompactions,
+            }),
+          );
+        }
+        if (result.stateDbWarning) {
+          details.push(
+            t("sessionManager.migrateStateDbWarning", {
+              defaultValue: "会话文件已生成，但索引库写入受限：{{warning}}",
+              warning: result.stateDbWarning,
+            }),
+          );
+        }
+
+        toast.success(
+          t("sessionManager.migrateSuccess", {
+            defaultValue: "已无损克隆到当前模式（{{target}}）",
+            target: targetLabel,
+          }),
+          {
+            description: details.join(" "),
+            duration: 10000,
+            closeButton: true,
+            action: {
+              label: t("sessionManager.restartCodex", {
+                defaultValue: "重启 Codex",
+              }),
+              onClick: () => void handleRestartCodex(),
+            },
+          },
+        );
+      } catch (error) {
+        toast.error(
+          t("sessionManager.migrateFailed", {
+            defaultValue: "迁移会话失败：{{error}}",
+            error:
+              extractErrorMessage(error) ||
+              t("common.unknown", { defaultValue: "未知" }),
+          }),
+        );
+      } finally {
+        setMigratingSourcePath(null);
+      }
+    },
+    [handleRestartCodex, migratingSourcePath, queryClient, refetch, t],
+  );
+
   const backToList = () => {
     const key = readerKey;
     setReaderKey(null);
@@ -746,6 +850,10 @@ export function SessionManagerPage({
         searchQuery={trimmedQuery}
         contentHit={trimmedQuery ? contentHitOf(session) : undefined}
         launchTerminal={terminalName}
+        codexLiveBucket={codexLiveBucket}
+        isMigrating={Boolean(
+          session.sourcePath && migratingSourcePath === session.sourcePath,
+        )}
         bordered={bordered}
         openButtonId={openButtonId(key)}
         onOpen={() => openReader(session)}
@@ -753,6 +861,7 @@ export function SessionManagerPage({
         onToggleChecked={(checked) => toggleSelected(session, checked)}
         onStartSelect={() => enterSelection(session)}
         onLaunch={() => void handleLaunch(session)}
+        onMigrateCodex={() => void handleMigrateCodex(session, false)}
         onCopyResume={() =>
           session.resumeCommand &&
           handleCopy(
@@ -1209,6 +1318,11 @@ export function SessionManagerPage({
             listQuery={trimmedQuery}
             initialFind={readerInitialFind}
             launchTerminal={terminalName}
+            codexLiveBucket={codexLiveBucket}
+            isMigrating={Boolean(
+              readerSession.sourcePath &&
+                migratingSourcePath === readerSession.sourcePath,
+            )}
             hasPrev={readerIndex > 0}
             hasNext={
               readerIndex >= 0 && readerIndex < orderedSessions.length - 1
@@ -1224,6 +1338,7 @@ export function SessionManagerPage({
             }
             onBack={backToList}
             onLaunch={() => void handleLaunch(readerSession)}
+            onMigrateCodex={() => void handleMigrateCodex(readerSession, true)}
             onCopy={handleCopy}
             onOpenTerminalSettings={onOpenTerminalSettings ?? (() => undefined)}
             onReload={() => void reloadMessages()}

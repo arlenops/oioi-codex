@@ -32,6 +32,27 @@ export interface BlockContent {
   nextOffset?: number;
 }
 
+export interface CodexLiveSessionContext {
+  liveModelProvider: string;
+  liveModel?: string;
+  unifyEnabled: boolean;
+}
+
+export interface MigrateCodexSessionResult {
+  newSessionId: string;
+  newSourcePath: string;
+  newTitle: string;
+  resumeCommand: string;
+  sourceModelProvider?: string;
+  targetModelProvider: string;
+  removedReasoningItems: number;
+  replacedEncryptedParts: number;
+  sanitizedCompactionItems: number;
+  droppedOpaqueCompactions: number;
+  stateDbRegistered: boolean;
+  stateDbWarning?: string;
+}
+
 export interface BlockContentPage {
   offset?: number;
   limit?: number;
@@ -167,6 +188,20 @@ export const sessionsApi = {
       command,
       cwd,
       customConfig,
+    });
+  },
+
+  async getCodexLiveContext(): Promise<CodexLiveSessionContext> {
+    return await invoke("get_codex_live_session_context");
+  },
+
+  async migrateCodexSession(
+    sourcePath: string,
+    titleSuffix?: string,
+  ): Promise<MigrateCodexSessionResult> {
+    return await invoke("migrate_codex_session_to_current_mode", {
+      sourcePath,
+      titleSuffix,
     });
   },
 };

@@ -618,6 +618,7 @@ export interface SessionMeta {
   lastActiveAt?: number;
   sourcePath?: string;
   resumeCommand?: string;
+  codexModelProvider?: string;
 }
 
 // ─── 会话阅读页数据模型（对应 Rust session_manager/model.rs） ───

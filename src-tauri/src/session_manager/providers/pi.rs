@@ -458,6 +458,7 @@ fn parse_session_with_status(
         last_active_at: summary.last_active_at.or(header.timestamp),
         resume_command: Some((d.resume_command)(&source_path)?),
         source_path: Some(source_path),
+        codex_model_provider: None,
     })
 }
 

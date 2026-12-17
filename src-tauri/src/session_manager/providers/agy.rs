@@ -318,6 +318,7 @@ fn scan_root(root: &Path, resume: &ResumeMode) -> Vec<SessionMeta> {
             last_active_at: None,
             source_path: None,
             resume_command: resume.command(&id),
+            codex_model_provider: None,
         });
         let mut has_user_input = false;
         // Avoid parsing every transcript on list refresh when agy's own index is complete.
@@ -690,6 +691,7 @@ fn read_summaries(
                 last_active_at,
                 source_path: None,
                 resume_command: resume.command(&id),
+                codex_model_provider: None,
             },
         );
     }

@@ -1,5 +1,12 @@
 import { useId, useState } from "react";
-import { Copy, Folder, MoreHorizontal, Play } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Copy,
+  Folder,
+  Loader2,
+  MoreHorizontal,
+  Play,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -15,15 +22,18 @@ import { cn } from "@/lib/utils";
 import type { SessionContentHit, SessionMeta } from "@/types";
 import {
   canDeleteSession,
+  formatCodexBucketLabel,
   nativeDeleteHintKey,
   formatRelativeTime,
   formatSessionTitle,
   formatShortDateTime,
   getBaseName,
+  getCodexSessionBucket,
   getSessionLastText,
   highlightText,
   highlightTextRanges,
   isArchivedSession,
+  isCodexBucketMismatch,
   isSessionAppId,
 } from "./utils";
 
@@ -70,12 +80,15 @@ interface SessionItemProps {
   onOpenAt?: (messageIndex: number) => void;
   /** 一键恢复用的终端名；为空表示这个平台不能一键恢复 */
   launchTerminal: string | null;
+  codexLiveBucket?: string | null;
+  isMigrating?: boolean;
   bordered: boolean;
   openButtonId: string;
   onOpen: () => void;
   onToggleChecked: (checked: boolean) => void;
   onStartSelect: () => void;
   onLaunch: () => void;
+  onMigrateCodex?: () => void;
   onCopyResume: () => void;
   onCopyId: () => void;
   onCopySource: () => void;
@@ -92,12 +105,15 @@ export function SessionItem({
   contentHit,
   onOpenAt,
   launchTerminal,
+  codexLiveBucket,
+  isMigrating = false,
   bordered,
   openButtonId,
   onOpen,
   onToggleChecked,
   onStartSelect,
   onLaunch,
+  onMigrateCodex,
   onCopyResume,
   onCopyId,
   onCopySource,
@@ -116,6 +132,11 @@ export function SessionItem({
   const snippet = primarySnippet?.text;
   const extraSnippets = extraSnippetsOf(contentHit, selectionMode);
   const archived = isArchivedSession(session);
+  const codexBucket = getCodexSessionBucket(session);
+  const codexMismatch = isCodexBucketMismatch(session, codexLiveBucket);
+  const canMigrateCodex = Boolean(
+    onMigrateCodex && session.providerId === "codex" && session.sourcePath,
+  );
   const deletable = canDeleteSession(session);
   const blocked = selectionMode && !deletable;
   const hasCommand = Boolean(session.resumeCommand);
@@ -124,7 +145,11 @@ export function SessionItem({
     ? getBaseName(session.projectDir)
     : t("sessionManager.unknownDirectory", { defaultValue: "未知目录" });
   const hasMeta =
-    showDir || Boolean(snippet || lastText) || archived || blocked;
+    showDir ||
+    Boolean(snippet || lastText) ||
+    archived ||
+    Boolean(codexBucket) ||
+    blocked;
   const appId = isSessionAppId(session.providerId) ? session.providerId : null;
 
   const tip = [
@@ -270,6 +295,18 @@ export function SessionItem({
                 {t("sessionManager.archived", { defaultValue: "已归档" })}
               </span>
             )}
+            {codexBucket && (
+              <span
+                className={cn(
+                  "inline-flex h-[18px] shrink-0 items-center rounded-full border px-1.5 text-badge",
+                  codexMismatch
+                    ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    : "border-border-strong text-fg-2",
+                )}
+              >
+                {formatCodexBucketLabel(codexBucket, t)}
+              </span>
+            )}
             {blocked && (
               <span id={whyId} className="ms-auto shrink-0">
                 {deleteReason}
@@ -338,6 +375,46 @@ export function SessionItem({
                 </button>
               </HoverTip>
             )}
+            {canMigrateCodex && codexMismatch && (
+              <HoverTip
+                content={
+                  isMigrating
+                    ? t("sessionManager.migratingSession", {
+                        defaultValue: "正在迁移…",
+                      })
+                    : t("sessionManager.migrateToCurrentMode", {
+                        defaultValue: "迁移到当前模式继续",
+                      })
+                }
+              >
+                <button
+                  type="button"
+                  disabled={isMigrating}
+                  aria-label={t("sessionManager.migrateToCurrentModeFor", {
+                    defaultValue: "将「{{title}}」迁移到当前模式继续",
+                    title,
+                  })}
+                  onClick={onMigrateCodex}
+                  className={cn(
+                    rowIconButton,
+                    "text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200",
+                    isMigrating && "pointer-events-none opacity-60",
+                  )}
+                >
+                  {isMigrating ? (
+                    <Loader2
+                      className="h-[15px] w-[15px] animate-spin"
+                      strokeWidth={1.5}
+                    />
+                  ) : (
+                    <ArrowRightLeft
+                      className="h-[15px] w-[15px]"
+                      strokeWidth={1.5}
+                    />
+                  )}
+                </button>
+              </HoverTip>
+            )}
             <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <HoverTip content={t("common.more", { defaultValue: "更多" })}>
                 <DropdownMenuTrigger asChild>
@@ -377,6 +454,21 @@ export function SessionItem({
                     defaultValue: "复制源文件路径",
                   })}
                 </DropdownMenuItem>
+                {canMigrateCodex && (
+                  <DropdownMenuItem
+                    className={sessionMenuItemClass}
+                    disabled={isMigrating}
+                    onSelect={onMigrateCodex}
+                  >
+                    {isMigrating
+                      ? t("sessionManager.migratingSession", {
+                          defaultValue: "正在迁移…",
+                        })
+                      : t("sessionManager.migrateToCurrentMode", {
+                          defaultValue: "迁移到当前模式继续",
+                        })}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className={cn(

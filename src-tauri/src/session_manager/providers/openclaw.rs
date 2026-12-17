@@ -260,6 +260,7 @@ fn parse_session_with_status(
         last_active_at,
         source_path: Some(path.to_string_lossy().to_string()),
         resume_command: None, // OpenClaw sessions are gateway-managed, no CLI resume
+        codex_model_provider: None,
     })
 }
 

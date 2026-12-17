@@ -108,6 +108,7 @@ import { RefreshAllQuotaButton } from "@/components/settings/auth/RefreshAllQuot
 import { checkToolUpdatesInBackground } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
+import { restartCodexDesktop } from "@/components/oioi/desktopLaunchFeedback";
 import type { OiOiPortalTicketCategory } from "@/lib/api/oioiAccount";
 import { SwitchModePanel } from "@/components/providers/mode/SwitchModePanel";
 import { proxyApi } from "@/lib/api/proxy";
@@ -444,6 +445,10 @@ function App() {
   } = useProviderActions(
     activeApp,
     isProxyRunning && isCurrentAppTakeoverActive,
+    {
+      onOpenSessions: () => openPage("sessions"),
+      onOpenUnifySettings: () => openSettings("appConfig", "codex"),
+    },
   );
   const handleEnablePiProvider = async (
     provider: Provider,
@@ -551,6 +556,11 @@ function App() {
             await queryClient.invalidateQueries({
               queryKey: ["providers", event.appType],
             });
+            if (event.appType === "codex") {
+              await queryClient.invalidateQueries({
+                queryKey: ["codexLiveSessionContext"],
+              });
+            }
             if (event.appType === "pi") {
               await invalidatePiProviderCaches(queryClient);
             }
@@ -605,7 +615,10 @@ function App() {
   // 开启统一会话历史后的后台迁入跑完了：提示用户现在可以重启 Codex
   useTauriEvent<CodexUnifyMigrationFinished>(
     CODEX_UNIFY_MIGRATION_FINISHED_EVENT,
-    (payload) => showCodexUnifyMigrationFinished(payload, t),
+    (payload) =>
+      showCodexUnifyMigrationFinished(payload, t, {
+        onRestartCodex: () => void restartCodexDesktop(t),
+      }),
   );
 
   // 应用项目后刷新相关缓存（providers 由既有 provider-switched 监听承接；

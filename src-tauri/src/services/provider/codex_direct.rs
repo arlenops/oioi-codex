@@ -587,6 +587,27 @@ impl Planned {
     }
 }
 
+/// 判断模型名是否明确属于非 OpenAI 第三方厂商，切回官方时需从配置中剥离，
+/// 让 Codex 回落到官方默认 GPT 模型；OpenAI 官方与未知/内部代号模型一律放行。
+pub(crate) fn is_clearly_non_openai_codex_model(model: &str) -> bool {
+    let trimmed = model.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.contains('/') {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    const NON_OPENAI_PREFIXES: &[&str] = &[
+        "claude", "gemini", "deepseek", "qwen", "glm", "kimi", "moonshot", "minimax", "mimo",
+        "grok", "longcat", "doubao", "step-", "ernie", "spark", "llama", "mistral", "yi-",
+        "baichuan", "hunyuan", "abab",
+    ];
+    NON_OPENAI_PREFIXES
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+}
+
 /// 算出写入内容；行有问题（比如会把官方登录发给第三方）就在这里报错，什么都不写。
 pub(crate) fn plan(
     db: &Database,
@@ -598,7 +619,7 @@ pub(crate) fn plan(
     let provider = target_provider(target);
     let projection = provider.map(project).transpose()?;
 
-    let (top, mut nested, mut exclusive) = match (&projection, provider) {
+    let (mut top, mut nested, mut exclusive) = match (&projection, provider) {
         (Some(projection), Some(provider)) => (
             projection.top.clone(),
             projection.nested.clone(),
@@ -608,6 +629,19 @@ pub(crate) fn plan(
     };
 
     let official = provider.is_some_and(is_official);
+    if official {
+        top.retain(|(key, value)| {
+            !matches!(key.as_str(), "model" | "review_model")
+                || value
+                    .as_str()
+                    .is_none_or(|model| !is_clearly_non_openai_codex_model(model))
+        });
+        nested.retain(|(_, value)| {
+            value
+                .as_str()
+                .is_none_or(|model| !is_clearly_non_openai_codex_model(model))
+        });
+    }
     let managed_login = prepared.target_login.as_ref().map(|(_, auth)| auth.clone());
     let mut openai_route = None;
     // 「暂停使用官方登录」只管代理契约：直连照常。
@@ -1395,7 +1429,12 @@ pub(crate) fn preflight(db: &Database, provider: &Provider) -> Result<(), AppErr
 
 #[cfg(test)]
 mod tests {
-    use super::{is_proxy_base_url, stack_subagent_nested};
+    use super::{
+        is_clearly_non_openai_codex_model, is_proxy_base_url, plan, stack_subagent_nested,
+    };
+    use crate::app_config::AppType;
+    use crate::database::Database;
+    use crate::provider::Provider;
     use serde_json::json;
 
     /// 子代理设置按合并目录校验：不在目录里、或者父 agent 用新版工具时会拒收的
@@ -1472,5 +1511,139 @@ mod tests {
             "127.0.0.1",
             0
         ));
+    }
+
+    #[test]
+    fn non_openai_codex_model_detection_covers_third_party_without_false_positives() {
+        for third_party in [
+            "claude-sonnet-4",
+            "Claude-3.7-Sonnet",
+            "gemini-2.5-pro",
+            "deepseek-r1",
+            "qwen3-coder-plus",
+            "glm-4.5",
+            "kimi-k2",
+            "moonshot-v1",
+            "minimax-m2",
+            "mimo-v2",
+            "grok-3",
+            "longcat-flash",
+            "doubao-seed-code",
+            "step-2-16k",
+            "ernie-4.5",
+            "spark-max",
+            "llama-3.3",
+            "mistral-large",
+            "yi-lightning",
+            "baichuan-4",
+            "hunyuan-turbos",
+            "abab6.5s",
+            "anthropic/claude-sonnet-4",
+            "ccs-ds/v4",
+        ] {
+            assert!(
+                is_clearly_non_openai_codex_model(third_party),
+                "expected third-party model to match: {third_party}"
+            );
+        }
+
+        for openai_or_generic in [
+            "",
+            "   ",
+            "gpt-5.4",
+            "gpt-5.3-codex",
+            "gpt-6.3-astra",
+            "gpt-6-sol",
+            "o1",
+            "o3-pro",
+            "o4-mini",
+            "codex-mini-latest",
+            "chatgpt-4o-latest",
+            "high",
+        ] {
+            assert!(
+                !is_clearly_non_openai_codex_model(openai_or_generic),
+                "expected OpenAI/neutral value not to match: {openai_or_generic}"
+            );
+        }
+    }
+
+    #[test]
+    fn official_plan_strips_non_openai_models_while_keeping_gpt_models() {
+        let db = Database::memory().expect("in-memory db");
+        let make_official = |config: &str| {
+            let mut p = Provider::with_id(
+                "codex-official".to_string(),
+                "OpenAI Official".to_string(),
+                json!({ "auth": {}, "config": config }),
+                None,
+            );
+            p.category = Some("official".to_string());
+            p
+        };
+
+        let polluted = make_official(
+            r#"
+model = "claude-sonnet-4"
+review_model = "gemini-2.5-pro"
+
+[agents]
+default_subagent_model = "anthropic/claude-3.7-sonnet"
+
+[memories]
+extract_model = "qwen3-coder"
+"#,
+        );
+        db.save_provider(&AppType::Codex, &polluted)
+            .expect("save polluted official");
+
+        let planned = plan(
+            &db,
+            &super::super::codex_direct::Owner::None,
+            &super::super::codex_direct::Target::Direct(Some(&polluted)),
+            &super::super::codex_direct::Prepared::default(),
+        )
+        .expect("plan polluted official");
+
+        let mut doc: toml_edit::DocumentMut =
+            "model = \"claude-sonnet-4\"\nreview_model = \"gemini-2.5-pro\"\n"
+                .parse()
+                .expect("toml");
+        planned
+            .config()
+            .apply_to(std::path::Path::new("config.toml"), &mut doc)
+            .expect("apply patch");
+        assert!(doc.get("model").is_none());
+        assert!(doc.get("review_model").is_none());
+
+        let clean = make_official(
+            r#"
+model = "gpt-5.4"
+review_model = "o4-mini"
+
+[agents]
+default_subagent_model = "gpt-5.4-mini"
+"#,
+        );
+        db.save_provider(&AppType::Codex, &clean)
+            .expect("save clean official");
+        let clean_planned = plan(
+            &db,
+            &super::super::codex_direct::Owner::None,
+            &super::super::codex_direct::Target::Direct(Some(&clean)),
+            &super::super::codex_direct::Prepared::default(),
+        )
+        .expect("plan clean official");
+        let mut clean_doc: toml_edit::DocumentMut = "".parse().expect("empty toml");
+        clean_planned
+            .config()
+            .apply_to(std::path::Path::new("config.toml"), &mut clean_doc)
+            .expect("apply clean patch");
+        assert_eq!(clean_doc["model"].as_str(), Some("gpt-5.4"));
+        assert_eq!(clean_doc["review_model"].as_str(), Some("o4-mini"));
+        assert_eq!(
+            clean_doc["agents"]["default_subagent_model"].as_str(),
+            Some("gpt-5.4-mini")
+        );
     }
 }

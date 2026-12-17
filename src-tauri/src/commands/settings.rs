@@ -20,6 +20,44 @@ struct CodexUnifyMigrationFinished {
     error: Option<String>,
 }
 
+/// 后台执行一次 Codex 官方会话向统一共享桶的增量迁移，并通过事件通知前端结果。
+pub(crate) fn spawn_codex_unify_background_migration(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let finished = match crate::codex_history_migration::maybe_migrate_codex_official_history_to_unified_bucket() {
+            Ok(outcome) => {
+                if let Some(reason) = outcome.skipped_reason {
+                    log::debug!("○ Codex official history unify migration skipped: {reason}");
+                    None
+                } else {
+                    log::info!(
+                        "✓ Codex official history unify migration completed: jsonl_files={}, state_rows={}",
+                        outcome.migrated_jsonl_files,
+                        outcome.migrated_state_rows
+                    );
+                    Some(CodexUnifyMigrationFinished {
+                        migrated_state_rows: outcome.migrated_state_rows,
+                        migrated_jsonl_files: outcome.migrated_jsonl_files,
+                        error: None,
+                    })
+                }
+            }
+            Err(e) => {
+                log::warn!("✗ Codex official history unify migration failed: {e}");
+                Some(CodexUnifyMigrationFinished {
+                    migrated_state_rows: 0,
+                    migrated_jsonl_files: 0,
+                    error: Some(e.to_string()),
+                })
+            }
+        };
+        if let Some(payload) = finished {
+            if let Err(e) = app.emit(CODEX_UNIFY_MIGRATION_FINISHED_EVENT, payload) {
+                log::warn!("发送 Codex 统一迁移完成事件失败: {e}");
+            }
+        }
+    });
+}
+
 fn merge_settings_for_save(
     mut incoming: crate::settings::AppSettings,
     existing: &crate::settings::AppSettings,
@@ -200,41 +238,7 @@ pub async fn save_settings(
             // 失败时下次启动自动重试。
             // 迁完（或失败）发事件给前端提示：「开启统一」时前端只说了“后台迁入中”，
             // 用户要等到这一刻再重启 Codex，旧会话才会解锁。
-            let app = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                let finished = match crate::codex_history_migration::maybe_migrate_codex_official_history_to_unified_bucket() {
-                    Ok(outcome) => {
-                        if let Some(reason) = outcome.skipped_reason {
-                            log::debug!("○ Codex official history unify migration skipped: {reason}");
-                            None
-                        } else {
-                            log::info!(
-                                "✓ Codex official history unify migration completed: jsonl_files={}, state_rows={}",
-                                outcome.migrated_jsonl_files,
-                                outcome.migrated_state_rows
-                            );
-                            Some(CodexUnifyMigrationFinished {
-                                migrated_state_rows: outcome.migrated_state_rows,
-                                migrated_jsonl_files: outcome.migrated_jsonl_files,
-                                error: None,
-                            })
-                        }
-                    }
-                    Err(e) => {
-                        log::warn!("✗ Codex official history unify migration failed: {e}");
-                        Some(CodexUnifyMigrationFinished {
-                            migrated_state_rows: 0,
-                            migrated_jsonl_files: 0,
-                            error: Some(e.to_string()),
-                        })
-                    }
-                };
-                if let Some(payload) = finished {
-                    if let Err(e) = app.emit(CODEX_UNIFY_MIGRATION_FINISHED_EVENT, payload) {
-                        log::warn!("发送 Codex 统一迁移完成事件失败: {e}");
-                    }
-                }
-            });
+            spawn_codex_unify_background_migration(app.clone());
         } else {
             // 清除标记与迁移意愿，让重新开启并再次勾选时能补迁
             // 关闭期间落入 openai 桶的官方会话。

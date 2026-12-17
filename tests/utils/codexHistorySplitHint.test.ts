@@ -47,12 +47,74 @@ describe("codexHistorySplitToastExtras", () => {
     );
     expect(other.description).toContain("thirdPartyBucket:3");
   });
+
+  it("attaches openUnifySettings action under proxy mode and goMigrateSession under direct mode", () => {
+    const onOpenUnifySettings = vi.fn();
+    const onOpenSessions = vi.fn();
+
+    const proxyExtras = codexHistorySplitToastExtras(
+      { previousBucket: "openai", currentBucket: "custom", lockedThreads: 4 },
+      t,
+      {
+        isProxyTakeover: true,
+        onOpenUnifySettings,
+        onOpenSessions,
+      },
+    );
+    expect(proxyExtras.duration).toBe(8000);
+    expect(proxyExtras.action).toMatchObject({
+      label: "notifications.codexHistorySplit.openUnifySettings",
+    });
+    (proxyExtras.action as unknown as { onClick: () => void }).onClick();
+    expect(onOpenUnifySettings).toHaveBeenCalledTimes(1);
+    expect(onOpenSessions).not.toHaveBeenCalled();
+
+    const directExtras = codexHistorySplitToastExtras(
+      { previousBucket: "custom", currentBucket: "openai", lockedThreads: 2 },
+      t,
+      {
+        isProxyTakeover: false,
+        onOpenUnifySettings,
+        onOpenSessions,
+      },
+    );
+    expect(directExtras.duration).toBe(8000);
+    expect(directExtras.action).toMatchObject({
+      label: "notifications.codexHistorySplit.goMigrateSession",
+    });
+    (directExtras.action as unknown as { onClick: () => void }).onClick();
+    expect(onOpenSessions).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("showCodexUnifyMigrationFinished", () => {
   beforeEach(() => {
     successMock.mockReset();
     errorMock.mockReset();
+  });
+
+  it("attaches restartCodex action when callback is provided", () => {
+    const onRestartCodex = vi.fn();
+    showCodexUnifyMigrationFinished(
+      { migratedStateRows: 5, migratedJsonlFiles: 5, error: null },
+      t,
+      { onRestartCodex },
+    );
+    expect(successMock).toHaveBeenCalledWith(
+      "notifications.codexHistorySplit.migrationFinished:undefined:5",
+      expect.objectContaining({
+        duration: 10000,
+        closeButton: true,
+        action: expect.objectContaining({
+          label: "notifications.codexHistorySplit.restartCodex",
+        }),
+      }),
+    );
+    const toastOptions = successMock.mock.calls[0][1] as {
+      action: { onClick: () => void };
+    };
+    toastOptions.action.onClick();
+    expect(onRestartCodex).toHaveBeenCalledTimes(1);
   });
 
   it("tells the user how many sessions moved so they can restart Codex", () => {

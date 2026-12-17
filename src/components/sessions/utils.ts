@@ -117,6 +117,35 @@ export const isArchivedSession = (session: SessionMeta) =>
   (session.providerId === "codex" || session.providerId === "grokbuild") &&
   /[\\/]archived_sessions[\\/]/.test(session.sourcePath ?? "");
 
+export const getCodexSessionBucket = (session: SessionMeta): string | null =>
+  session.providerId === "codex" ? (session.codexModelProvider ?? null) : null;
+
+export const isCodexBucketMismatch = (
+  session: SessionMeta,
+  liveBucket?: string | null,
+): boolean => {
+  const bucket = getCodexSessionBucket(session);
+  return Boolean(bucket && liveBucket && bucket !== liveBucket);
+};
+
+export const formatCodexBucketLabel = (
+  bucket: string,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string => {
+  if (bucket === "openai") {
+    return t("sessionManager.codexBucketOfficial", { defaultValue: "官方" });
+  }
+  if (bucket === "custom") {
+    return t("sessionManager.codexBucketMirror", {
+      defaultValue: "镜像/第三方",
+    });
+  }
+  return t("sessionManager.codexBucketOther", {
+    defaultValue: "{{provider}}",
+    provider: bucket,
+  });
+};
+
 export const getBaseName = (value?: string | null) => {
   if (!value) return "";
   const trimmed = value.trim();

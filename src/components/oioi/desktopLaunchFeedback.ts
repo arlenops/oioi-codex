@@ -1,5 +1,9 @@
-import type { OiOiDesktopLaunchResult } from "@/lib/api/oioiAccount";
+import {
+  oioiAccountApi,
+  type OiOiDesktopLaunchResult,
+} from "@/lib/api/oioiAccount";
 import { toast } from "@/lib/toast";
+import { extractErrorMessage } from "@/utils/errorUtils";
 
 type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
 
@@ -25,5 +29,21 @@ export function handleDesktopLaunchOutcome(
     case "launchedNormal":
     default:
       toast.success(t("oioiAccount.launchAppSuccess", { app }));
+  }
+}
+
+export async function restartCodexDesktop(t: TranslateFn): Promise<void> {
+  try {
+    const res = await oioiAccountApi.openDesktopApp({ forceRestart: true });
+    handleDesktopLaunchOutcome(res, t, () => undefined);
+  } catch (error) {
+    toast.error(
+      t("sessionManager.restartCodexFailed", {
+        defaultValue: "重启 Codex 客户端失败：{{error}}",
+        error:
+          extractErrorMessage(error) ||
+          t("common.unknown", { defaultValue: "未知" }),
+      }),
+    );
   }
 }

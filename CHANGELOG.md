@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.33] - 2026-12-17
+
+### Added
+
+- Added lossless cross-mode Codex session cloning & sanitization ([codex_migrate.rs](src-tauri/src/session_manager/codex_migrate.rs), [session_manager.rs](src-tauri/src/commands/session_manager.rs), [sessions.ts](src/lib/api/sessions.ts)): read-only parses `.jsonl` / `.jsonl.zst` rollouts, strips unreadable cross-provider `reasoning`, `encrypted_content`, and foreign item IDs (preserving `call_id` continuity), writes a fresh UUID session, appends `session_index.jsonl`, and inserts a `legacy` row into `state_5.sqlite` without modifying original sessions.
+- Added Codex bucket metadata (`codex_model_provider` / `codexModelProvider` with `state_5.sqlite` override) in [codex.rs](src-tauri/src/session_manager/providers/codex.rs) and [types.ts](src/types.ts), plus bucket badges, mismatch hints, and one-click migration controls with **Restart Codex** in [SessionItem.tsx](src/components/sessions/SessionItem.tsx), [SessionReaderHeader.tsx](src/components/sessions/reader/SessionReaderHeader.tsx), [SessionReader.tsx](src/components/sessions/reader/SessionReader.tsx), and [SessionManagerPage.tsx](src/components/sessions/SessionManagerPage.tsx).
+
+### Changed
+
+- Automatically run incremental background official-to-custom bucketing on Codex `switch_provider` when unified session history and existing-session migration are both enabled ([settings.rs](src-tauri/src/commands/settings.rs), [provider.rs](src-tauri/src/commands/provider.rs)).
+- Enhanced cross-bucket switch and background unify-completion toasts with mode-appropriate actions (**Open unified history** in Proxy mode, **Migrate in Sessions** in Direct mode, **Restart Codex** on completion) and invalidated `codexLiveSessionContext` on `provider-switched` ([codexHistorySplitHint.ts](src/utils/codexHistorySplitHint.ts), [useProviderActions.ts](src/hooks/useProviderActions.ts), [App.tsx](src/App.tsx)).
+
+### Fixed
+
+- Filtered clearly non-OpenAI third-party models from `top` and `nested` config keys when planning the Official Codex provider ([codex_direct.rs](src-tauri/src/services/provider/codex_direct.rs)), preventing official accounts from failing on leftover third-party model settings.
+
 ## [0.4.32] - 2026-12-16
 
 ### Added

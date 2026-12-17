@@ -1,4 +1,5 @@
 pub mod cache;
+pub mod codex_migrate;
 pub mod content;
 #[cfg(windows)]
 pub(crate) mod hermes_wsl;
@@ -41,6 +42,9 @@ pub struct SessionMeta {
     pub source_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_command: Option<String>,
+    /// Codex 会话当前归属的 provider 桶（如 `"openai"` / `"custom"`），非 Codex 为 `None`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex_model_provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

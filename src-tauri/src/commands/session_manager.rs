@@ -311,3 +311,28 @@ pub async fn export_session_markdown<R: tauri::Runtime>(
     crate::config::write_text_file(&path, &content)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
+
+#[tauri::command]
+pub async fn get_codex_live_session_context(
+) -> Result<session_manager::codex_migrate::CodexLiveSessionContext, String> {
+    tauri::async_runtime::spawn_blocking(
+        session_manager::codex_migrate::get_codex_live_session_context,
+    )
+    .await
+    .map_err(|e| format!("Failed to read Codex live session context: {e}"))
+}
+
+#[tauri::command]
+pub async fn migrate_codex_session_to_current_mode(
+    sourcePath: String,
+    titleSuffix: Option<String>,
+) -> Result<session_manager::codex_migrate::MigrateCodexSessionResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        session_manager::codex_migrate::migrate_codex_session_to_current_mode(
+            &sourcePath,
+            titleSuffix.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("Failed to migrate Codex session: {e}"))?
+}

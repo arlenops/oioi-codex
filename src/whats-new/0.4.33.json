@@ -1,0 +1,25 @@
+{
+  "version": "0.4.33",
+  "items": [
+    {
+      "type": "new",
+      "zh": "会话页支持官方与镜像跨模式无损迁移并一键重启 Codex",
+      "en": "Losslessly migrate Codex sessions across Official and Mirror modes with one-click restart"
+    },
+    {
+      "type": "improve",
+      "zh": "会话列表与阅读页展示归属模式标签，自动高亮需迁移会话",
+      "en": "Show Official vs Mirror session badges and highlight cross-mode threads in Sessions"
+    },
+    {
+      "type": "improve",
+      "zh": "统一历史开启时切换 Codex 自动后台增量归桶并引导操作",
+      "en": "Auto-bucket official threads on Codex switch when unified history is on, with action toasts"
+    },
+    {
+      "type": "fix",
+      "zh": "切回官方模式自动剥离第三方模型，防止官方订阅账号报错",
+      "en": "Strip third-party models when switching back to Official mode so official accounts stay intact"
+    }
+  ]
+}

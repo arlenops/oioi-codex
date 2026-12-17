@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import { useTranslation } from "react-i18next";
@@ -35,6 +35,11 @@ import { logFrontendInfo } from "@/lib/frontendLogger";
 import { codexHistorySplitToastExtras } from "@/utils/codexHistorySplitHint";
 import { appHas } from "@/config/appSpecs";
 
+export interface CodexSplitToastCallbacks {
+  onOpenSessions?: () => void;
+  onOpenUnifySettings?: () => void;
+}
+
 /**
  * Hook for managing provider actions (add, update, delete, switch)
  * Extracts business logic from App.tsx
@@ -42,9 +47,12 @@ import { appHas } from "@/config/appSpecs";
 export function useProviderActions(
   activeApp: AppId,
   isProxyTakeover?: boolean,
+  codexSplitCallbacks?: CodexSplitToastCallbacks,
 ) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const codexSplitCallbacksRef = useRef(codexSplitCallbacks);
+  codexSplitCallbacksRef.current = codexSplitCallbacks;
 
   const addProviderMutation = useAddProviderMutation(activeApp);
   const updateProviderMutation = useUpdateProviderMutation(activeApp);
@@ -266,8 +274,15 @@ export function useProviderActions(
         }
 
         // 会话分组的提醒并进「切换成功」那条，不另弹
+        const splitCallbacks = codexSplitCallbacksRef.current;
         const splitExtras = result?.codexHistorySplit
-          ? codexHistorySplitToastExtras(result.codexHistorySplit, t)
+          ? splitCallbacks
+            ? codexHistorySplitToastExtras(result.codexHistorySplit, t, {
+                isProxyTakeover: Boolean(isProxyTakeover),
+                onOpenSessions: splitCallbacks.onOpenSessions,
+                onOpenUnifySettings: splitCallbacks.onOpenUnifySettings,
+              })
+            : codexHistorySplitToastExtras(result.codexHistorySplit, t)
           : undefined;
 
         // 若已弹过 proxyRequired 警告则不再弹 success
@@ -308,6 +323,7 @@ export function useProviderActions(
           toast.info(splitExtras.description as string, {
             closeButton: true,
             duration: splitExtras.duration,
+            ...(splitExtras.action ? { action: splitExtras.action } : {}),
           });
         }
       } catch {

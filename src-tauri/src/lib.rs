@@ -1934,6 +1934,8 @@ pub fn run() {
             commands::delete_session,
             commands::delete_sessions,
             commands::launch_session_terminal,
+            commands::get_codex_live_session_context,
+            commands::migrate_codex_session_to_current_mode,
             commands::get_tool_versions,
             commands::run_tool_lifecycle_action,
             commands::prepare_tool_uninstall,

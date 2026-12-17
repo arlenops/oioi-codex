@@ -403,7 +403,10 @@
       "officialBucket": "官方订阅",
       "thirdPartyBucket": "第三方供应商",
       "migrationFinished": "已迁入 {{count}} 个旧会话，重启 Codex 后即可继续",
-      "migrationFailed": "迁入旧会话失败：{{error}}。下次启动 OiOi-Codex 会自动重试"
+      "migrationFailed": "迁入旧会话失败：{{error}}。下次启动 OiOi-Codex 会自动重试",
+      "openUnifySettings": "开启统一历史",
+      "goMigrateSession": "去会话页迁移",
+      "restartCodex": "重启 Codex"
     }
   },
   "confirm": {
@@ -1773,7 +1776,22 @@
       "expandContent": "展开完整内容",
       "collapseContent": "收起"
     },
-    "copilotDeleteHint": "请在 GitHub Copilot CLI 中删除此会话，以保持会话存储一致"
+    "copilotDeleteHint": "请在 GitHub Copilot CLI 中删除此会话，以保持会话存储一致",
+    "codexBucketOfficial": "官方",
+    "codexBucketMirror": "镜像/第三方",
+    "codexBucketOther": "{{provider}}",
+    "migrateToCurrentMode": "迁移到当前模式继续",
+    "migrateToCurrentModeFor": "将「{{title}}」迁移到当前模式继续",
+    "migratingSession": "正在迁移…",
+    "migratedTitleSuffix": " (已迁移)",
+    "migrateSuccess": "已无损克隆到当前模式（{{target}}）",
+    "migrateOriginalIntact": "原对话已完整保留，请重启 Codex 客户端查看并继续新会话。",
+    "migrateOpaqueCompactionNote": "已跳过 {{count}} 段跨端不可解密压缩密文。",
+    "migrateStateDbWarning": "会话文件已生成，但索引库写入受限：{{warning}}",
+    "migrateFailed": "迁移会话失败：{{error}}",
+    "restartCodex": "重启 Codex",
+    "restartCodexFailed": "重启 Codex 客户端失败：{{error}}",
+    "codexModeMismatchHint": "当前为{{current}}模式，该会话属于{{source}}（直连模式下为只读）。可点击右上角「迁移到当前模式继续」无损克隆一份新对话。"
   },
   "console": {
     "openLinkFailed": "打开链接失败:",

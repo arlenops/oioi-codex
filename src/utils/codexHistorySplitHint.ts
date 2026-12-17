@@ -13,10 +13,17 @@ export interface CodexUnifyMigrationFinished {
   error?: string | null;
 }
 
+export interface CodexHistorySplitToastOptions {
+  isProxyTakeover?: boolean;
+  onOpenSessions?: () => void;
+  onOpenUnifySettings?: () => void;
+}
+
 /** 迁完才算数：此刻重启 Codex，原来锁住的旧会话才能继续。 */
 export function showCodexUnifyMigrationFinished(
   payload: CodexUnifyMigrationFinished,
   t: TFunction,
+  options?: { onRestartCodex?: () => void },
 ) {
   if (payload.error) {
     toast.error(
@@ -37,20 +44,33 @@ export function showCodexUnifyMigrationFinished(
       defaultValue: "已迁入 {{count}} 个旧会话，重启 Codex 后即可继续",
       count,
     }),
-    { duration: 10000, closeButton: true },
+    {
+      duration: 10000,
+      closeButton: true,
+      ...(options?.onRestartCodex
+        ? {
+            action: {
+              label: t("notifications.codexHistorySplit.restartCodex", {
+                defaultValue: "重启 Codex",
+              }),
+              onClick: options.onRestartCodex,
+            },
+          }
+        : {}),
+    },
   );
 }
 
 /**
  * Codex 切换跨了组（官方 openai ↔ 第三方 custom）、统一会话历史又关着时，在「切换成功」
- * 那条提示下面多一行：新版 Codex 只能继续当前组的会话，另一组只能查看。只是提醒，
- * 不带按钮（要合并两组去设置里开「统一 Codex 会话历史」，开启会先备份会话记录），
- * 多停几秒让人看得完。
+ * 那条提示下面多一行：新版 Codex 只能继续当前组的会话，另一组只能查看，并按当前模式
+ * 提供一键直达入口（代理路由 -> 开启统一历史；原生直连 -> 去会话页单会话迁移）。
  */
 export function codexHistorySplitToastExtras(
   hint: CodexHistorySplitHint,
   t: TFunction,
-): Pick<ExternalToast, "description" | "duration"> {
+  options?: CodexHistorySplitToastOptions,
+): Pick<ExternalToast, "description" | "duration" | "action"> {
   const previous =
     hint.previousBucket === "openai"
       ? t("notifications.codexHistorySplit.officialBucket", {
@@ -60,12 +80,31 @@ export function codexHistorySplitToastExtras(
           defaultValue: "第三方供应商",
         });
 
+  const action = options?.isProxyTakeover
+    ? options.onOpenUnifySettings
+      ? {
+          label: t("notifications.codexHistorySplit.openUnifySettings", {
+            defaultValue: "开启统一历史",
+          }),
+          onClick: options.onOpenUnifySettings,
+        }
+      : undefined
+    : options?.onOpenSessions
+      ? {
+          label: t("notifications.codexHistorySplit.goMigrateSession", {
+            defaultValue: "去会话页迁移",
+          }),
+          onClick: options.onOpenSessions,
+        }
+      : undefined;
+
   return {
     description: t("notifications.codexHistorySplit.hint", {
       defaultValue: "之前在{{previous}}下的 {{count}} 个会话现在只能查看",
       previous,
       count: hint.lockedThreads,
     }),
-    duration: 6000,
+    duration: action ? 8000 : 6000,
+    ...(action ? { action } : {}),
   };
 }

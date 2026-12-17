@@ -927,4 +927,87 @@ describe("SessionManagerPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "退出选择" }));
     expect(screen.queryByText(/已选/)).not.toBeInTheDocument();
   });
+
+  it("shows Codex bucket badges, migrates mismatched sessions, and offers Restart Codex toast action", async () => {
+    const now = Date.now();
+    const officialSource = "/mock/codex/official-1.jsonl";
+    const customSource = "/mock/codex/custom-2.jsonl";
+    setSessionFixtures(
+      [
+        {
+          providerId: "codex",
+          sessionId: "codex-official-1",
+          title: "Official Thread",
+          projectDir: "/mock/codex",
+          createdAt: now - 2 * HOUR,
+          lastActiveAt: now - HOUR,
+          sourcePath: officialSource,
+          resumeCommand: "codex resume codex-official-1",
+          codexModelProvider: "openai",
+        },
+        {
+          providerId: "codex",
+          sessionId: "codex-custom-2",
+          title: "Mirror Thread",
+          projectDir: "/mock/codex",
+          createdAt: now - 3 * HOUR,
+          lastActiveAt: now - 2 * HOUR,
+          sourcePath: customSource,
+          resumeCommand: "codex resume codex-custom-2",
+          codexModelProvider: "custom",
+        },
+      ],
+      {
+        [`codex:${officialSource}`]: [
+          {
+            role: "user",
+            content: "",
+            blocks: [{ type: "text", text: "hello" }],
+          },
+        ],
+      },
+    );
+
+    const migrateSpy = vi.spyOn(sessionsApi, "migrateCodexSession");
+    renderPage("codex");
+
+    await screen.findByText("Official Thread");
+    expect(await screen.findByText("官方")).toBeInTheDocument();
+    expect(screen.getByText("镜像/第三方")).toBeInTheDocument();
+
+    const quickMigrateBtn = await screen.findByRole("button", {
+      name: "将「Official Thread」迁移到当前模式继续",
+    });
+    expect(
+      screen.queryByRole("button", {
+        name: "将「Mirror Thread」迁移到当前模式继续",
+      }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(quickMigrateBtn);
+
+    await waitFor(() =>
+      expect(migrateSpy).toHaveBeenCalledWith(officialSource, " (已迁移)"),
+    );
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "已无损克隆到当前模式（镜像/第三方）",
+        expect.objectContaining({
+          description: expect.stringContaining("原对话已完整保留"),
+          action: expect.objectContaining({
+            label: "重启 Codex",
+          }),
+        }),
+      ),
+    );
+
+    openRow("Official Thread");
+    expect(
+      await screen.findByText(
+        /当前为镜像\/第三方模式，该会话属于官方（直连模式下为只读）/,
+      ),
+    ).toBeInTheDocument();
+
+    migrateSpy.mockRestore();
+  });
 });
