@@ -198,10 +198,12 @@ export const sessionsApi = {
   async migrateCodexSession(
     sourcePath: string,
     titleSuffix?: string,
+    targetProvider?: "openai" | "custom",
   ): Promise<MigrateCodexSessionResult> {
     return await invoke("migrate_codex_session_to_current_mode", {
       sourcePath,
       titleSuffix,
+      ...(targetProvider !== undefined ? { targetProvider } : {}),
     });
   },
 };

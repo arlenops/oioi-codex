@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.34] - 2026-12-18
+
+### Added
+
+- Added optional `targetProvider` (`"openai" | "custom"`) support to `migrate_codex_session_to_current_mode` ([codex_migrate.rs](src-tauri/src/session_manager/codex_migrate.rs), [session_manager.rs](src-tauri/src/commands/session_manager.rs), [sessions.ts](src/lib/api/sessions.ts)), allowing direct cross-mode Mirror ↔ Official cloning without switching the active provider first.
+- Added the embedded local Codex session browser ([CodexInlineSessionsPanel.tsx](src/components/oioi/CodexInlineSessionsPanel.tsx)) inside the Compute Mode accordion with active-mode/all scope filtering, keyword search, project/time sorting, bucket badges, and one-click cross-mode session migration with **Restart Codex** toast actions.
+
+### Changed
+
+- Applied Apple frosted glass and ambient aurora visuals across the app shell, top header, mode tabs, quick guide, and low-balance warning dialogs ([index.css](src/index.css), [App.tsx](src/App.tsx), [TopNavHeader.tsx](src/components/shell/TopNavHeader.tsx), [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx), [ModeTabs.tsx](src/components/providers/mode/ModeTabs.tsx), [OiOiQuickGuideDialog.tsx](src/components/oioi/OiOiQuickGuideDialog.tsx), [OiOiLowBalanceDialog.tsx](src/components/oioi/OiOiLowBalanceDialog.tsx)).
+- Upgraded subscription quota liquid rendering ([OiOiQuotaWaterLayer.tsx](src/components/oioi/OiOiQuotaWaterLayer.tsx), [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx)) with multi-stop flowing starlight gradients, aurora sheen, deterministic sparkle stars, and top-up refill bubble animations while preserving the full-level water calibration.
+- Converted the Compute Mode section into a collapsible accordion with collapsed summary metrics and unified sliding-plate radio mode cards ([ProviderList.tsx](src/components/providers/ProviderList.tsx), [ProviderCard.tsx](src/components/providers/ProviderCard.tsx), [codexModeDisplay.tsx](src/components/providers/codexModeDisplay.tsx), [zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)).
+
 ## [0.4.33] - 2026-12-17
 
 ### Added

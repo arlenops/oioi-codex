@@ -677,7 +677,7 @@ export function SwitchModePanel({
               <span
                 tabIndex={0}
                 aria-label={`${status.lead} ${status.value}`}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-black/[0.07] bg-white px-3 py-1 text-xs font-medium text-[#4a4a4a] dark:border-white/[0.1] dark:bg-[#1c1c1c] dark:text-[#ccc]"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/65 px-3 py-1 text-xs font-medium text-[#515154] shadow-2xs backdrop-blur-md dark:border-white/[0.1] dark:bg-white/[0.07] dark:text-[#d2d2d7]"
               >
                 <span
                   aria-hidden="true"

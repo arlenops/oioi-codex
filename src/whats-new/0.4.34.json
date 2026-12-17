@@ -1,0 +1,20 @@
+{
+  "version": "0.4.34",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "首页全新苹果磨砂与极光视觉，升级多色流光水波与注水动画",
+      "en": "Refreshed frosted glass & aurora UI with flowing starlight quota liquid and refill animation"
+    },
+    {
+      "type": "new",
+      "zh": "选择算力模式改为可折叠手风琴并内嵌本地聊天记录列表",
+      "en": "Collapsible compute mode accordion with embedded local Codex chat log browser"
+    },
+    {
+      "type": "new",
+      "zh": "内嵌聊天列表支持按项目/时间筛选并一键跨模式迁移会话",
+      "en": "Filter inline sessions by mode/project/time and migrate Mirror ↔ Official in one click"
+    }
+  ]
+}

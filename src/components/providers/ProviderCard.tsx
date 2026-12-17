@@ -1,5 +1,11 @@
 import { useMemo, useState, useEffect } from "react";
-import { GripVertical, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  Check,
+  GripVertical,
+  ChevronDown,
+  ChevronUp,
+  Pencil,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { QueryKey } from "@tanstack/react-query";
 import type {
@@ -10,6 +16,7 @@ import type { Provider } from "@/types";
 import type { AppId } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
+import { DisabledReason } from "@/components/ui/help-tip";
 import { HoverTip } from "@/components/ui/hover-tip";
 import UsageFooter from "@/components/UsageFooter";
 import SubscriptionQuotaFooter from "@/components/SubscriptionQuotaFooter";
@@ -101,6 +108,7 @@ interface ProviderCardProps {
   onOpenTerminal?: (provider: Provider) => void;
   isTesting?: boolean;
   oioiVisual?: boolean;
+  slidingTrackActive?: boolean;
   dragHandleProps?: DragHandleProps;
 }
 
@@ -253,6 +261,7 @@ export function ProviderCard({
   onOpenTerminal,
   isTesting,
   oioiVisual = false,
+  slidingTrackActive = false,
   dragHandleProps,
 }: ProviderCardProps) {
   const { t } = useTranslation();
@@ -538,18 +547,15 @@ export function ProviderCard({
   ) : (
     xaiSubtitle
   );
-  const oioiToneClass = presentation.tone
-    ? presentation.tone === "direct"
-      ? "border-[1.5px] border-zinc-950 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-12px_rgba(15,23,42,0.06)] dark:border-white dark:bg-[#161616] dark:shadow-none"
-      : TONE_CLASS[presentation.tone]
-    : "border-zinc-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-zinc-300 dark:border-white/[0.1] dark:bg-[#161616] dark:shadow-none dark:hover:border-white/25";
-
   const hideQuotaForManaged =
     isOiOiCodexCard && provider.id === OIOI_MANAGED_PROVIDER_ID;
 
   const iconNode =
     codexModeDisplay && codexModeDisplay.kind !== "custom" ? (
-      <CodexModeIcon kind={codexModeDisplay.kind} />
+      <CodexModeIcon
+        kind={codexModeDisplay.kind}
+        size={isOiOiCodexCard ? "sm" : "md"}
+      />
     ) : (
       <ProviderIconBox
         icon={resolveProviderIcon(appId, provider.icon, provider.iconColor)}
@@ -571,11 +577,25 @@ export function ProviderCard({
 
   const subtitleNode =
     isOiOiCodexCard && manualNote ? (
-      <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+      <p
+        className={cn(
+          "mt-1 text-xs leading-relaxed transition-colors",
+          presentation.status
+            ? "text-[#515154] dark:text-[#b4b4bb]"
+            : "text-[#86868b] dark:text-[#8e8e93]",
+        )}
+      >
         {manualNote}
       </p>
     ) : isOiOiCodexCard && codexModeDisplay?.defaultDescription ? (
-      <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+      <p
+        className={cn(
+          "mt-1 text-xs leading-relaxed transition-colors",
+          presentation.status
+            ? "text-[#515154] dark:text-[#b4b4bb]"
+            : "text-[#86868b] dark:text-[#8e8e93]",
+        )}
+      >
         {codexModeDisplay.defaultDescription}
       </p>
     ) : isCodebuddyOfficial ? (
@@ -810,25 +830,91 @@ export function ProviderCard({
   );
 
   if (isOiOiCodexCard) {
+    const isModeSelected = Boolean(presentation.status);
+    const primaryActionButton = presentation.buttons[0];
+    const canActivateMode = Boolean(
+      !isModeSelected &&
+        primaryActionButton &&
+        !primaryActionButton.disabledReason,
+    );
+    const handleCardActivate = () => {
+      if (canActivateMode) {
+        primaryActionButton?.onClick();
+      }
+    };
+    const cardModeClass = isModeSelected
+      ? slidingTrackActive
+        ? "provider-slider-plate md:!bg-transparent md:!border-transparent md:!shadow-none md:!backdrop-filter-none"
+        : "provider-slider-plate"
+      : "bg-transparent border border-transparent hover:bg-white/40 dark:hover:bg-white/[0.04] opacity-75 hover:opacity-100";
+
+    const modeRoleBadge =
+      codexModeDisplay?.kind === "mirror"
+        ? t("codexMode.badgeRecommended")
+        : codexModeDisplay?.kind === "official"
+          ? t("codexMode.badgeOfficial")
+          : null;
+
+    const modeTags =
+      codexModeDisplay?.kind === "mirror"
+        ? [t("codexMode.mirrorTagDirect"), t("codexMode.mirrorTagMultiModel")]
+        : codexModeDisplay?.kind === "official"
+          ? [t("codexMode.officialTagNative"), t("codexMode.officialTagProxy")]
+          : [];
+
+    const displayName = codexModeDisplay?.displayName ?? provider.name;
+
     return (
-      <article
+      <div
+        role="radio"
+        aria-checked={isModeSelected}
+        tabIndex={0}
+        onClick={handleCardActivate}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            handleCardActivate();
+          }
+        }}
         className={cn(
-          "group relative flex h-full flex-col justify-between rounded-[18px] border transition-all duration-200",
-          oioiToneClass,
+          "group flex h-full select-none flex-col justify-between gap-3.5 rounded-[18px] p-4 transition-all duration-300 sm:p-[18px]",
+          canActivateMode
+            ? "cursor-pointer"
+            : isModeSelected
+              ? "cursor-default"
+              : "cursor-not-allowed",
+          cardModeClass,
           dragHandleProps?.isDragging && "cursor-grabbing shadow-v7-md",
         )}
       >
-        <div className="flex items-start gap-3.5 p-5 pb-0">
-          {iconNode}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            {iconNode}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3
-                  className="m-0 min-w-0 truncate text-[15px] font-semibold text-zinc-950 dark:text-white"
-                  title={codexModeDisplay?.displayName ?? provider.name}
+                  className={cn(
+                    "m-0 truncate text-sm font-semibold tracking-[-0.01em] transition-colors",
+                    isModeSelected
+                      ? "text-[#1d1d1f] dark:text-white"
+                      : "text-[#515154] group-hover:text-[#1d1d1f] dark:text-[#b4b4bb] dark:group-hover:text-white",
+                  )}
+                  title={displayName}
                 >
-                  {codexModeDisplay?.displayName ?? provider.name}
+                  {displayName}
                 </h3>
+                {modeRoleBadge ? (
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-[10px] font-medium",
+                      isModeSelected
+                        ? "bg-blue-500/10 text-blue-600 dark:text-blue-300"
+                        : "bg-black/[0.05] text-[#6e6e73] dark:bg-white/10 dark:text-[#a1a1a6]",
+                    )}
+                  >
+                    {modeRoleBadge}
+                  </span>
+                ) : null}
                 {presentation.chips.map((chip) => (
                   <CardChipBadge key={chip.key} chip={chip} oioiVisual={true} />
                 ))}
@@ -847,27 +933,82 @@ export function ProviderCard({
                   />
                 )}
               </div>
-              {presentation.tone === "direct" ? (
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-2 w-2 shrink-0 rounded-full bg-emerald-500 ring-4 ring-emerald-500/15"
-                />
-              ) : null}
+              {subtitleNode}
             </div>
-            {subtitleNode}
           </div>
+
+          <span
+            aria-hidden="true"
+            className={cn(
+              "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-all duration-300",
+              isModeSelected
+                ? "scale-100 bg-[#1d1d1f] text-white shadow-xs dark:bg-white dark:text-[#1d1d1f]"
+                : "scale-95 border border-black/20 bg-transparent group-hover:border-black/40 dark:border-white/25 dark:group-hover:border-white/45",
+            )}
+          >
+            {isModeSelected ? (
+              <Check className="h-3 w-3" strokeWidth={2.6} />
+            ) : null}
+          </span>
         </div>
 
-        {quotaNode ? (
-          <div className="flex items-center justify-end gap-1 px-5 pt-3 text-end empty:hidden">
-            {quotaNode}
+        <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] pt-2.5 dark:border-white/[0.06]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isModeSelected ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span>{t("codexMode.currentMode")}</span>
+              </span>
+            ) : primaryActionButton?.disabledReason ? (
+              <DisabledReason
+                reason={primaryActionButton.disabledReason}
+                align="start"
+              >
+                <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium text-[#86868b] opacity-60">
+                  {primaryActionButton.label}
+                </span>
+              </DisabledReason>
+            ) : (
+              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium text-[#86868b] transition-colors group-hover:text-[#1d1d1f] dark:text-[#8e8e93] dark:group-hover:text-white">
+                {primaryActionButton?.label ?? t("codexMode.clickToSwitch")}
+              </span>
+            )}
+            {modeTags.map((tag) => (
+              <span
+                key={tag}
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[10px] font-medium",
+                  isModeSelected
+                    ? "bg-black/[0.05] text-[#515154] dark:bg-white/10 dark:text-[#d2d2d7]"
+                    : "bg-black/[0.04] text-[#86868b] dark:bg-white/[0.06] dark:text-[#8e8e93]",
+                )}
+              >
+                {tag}
+              </span>
+            ))}
           </div>
-        ) : null}
 
-        <div className="mx-5 mb-5 mt-5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3.5 dark:border-white/[0.08]">
-          {actionsNode}
+          <div
+            className="flex shrink-0 items-center gap-1"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <HoverTip
+              content={t("providerCard.action.edit", { name: displayName })}
+            >
+              <button
+                type="button"
+                aria-label={t("providerCard.action.edit", {
+                  name: displayName,
+                })}
+                onClick={() => onEdit(provider)}
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#6e6e73] transition-colors hover:bg-black/[0.06] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <Pencil className="h-3.5 w-3.5" strokeWidth={1.8} />
+              </button>
+            </HoverTip>
+          </div>
         </div>
-      </article>
+      </div>
     );
   }
 

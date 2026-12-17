@@ -47,7 +47,7 @@ export function OiOiQuickGuideDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="oioi-quick-guide-dialog"
-        className="w-[calc(100vw-2rem)] max-w-[460px] gap-0 rounded-[24px] border border-black/[0.08] bg-white p-6 shadow-2xl dark:border-white/[0.12] dark:bg-[#161619]"
+        className="apple-modal w-[calc(100vw-2rem)] max-w-[460px] gap-0 rounded-[26px] p-6"
       >
         <DialogHeader className="flex-row items-center justify-between gap-3 space-y-0 p-0">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -78,7 +78,7 @@ export function OiOiQuickGuideDialog({
           {steps.map((step) => (
             <div
               key={step.num}
-              className="flex items-start gap-3 rounded-2xl border border-black/[0.05] bg-[#fafafa] p-3.5 dark:border-white/[0.07] dark:bg-[#1e1e22]"
+              className="apple-inner-card flex items-start gap-3 rounded-2xl p-3.5"
             >
               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
                 {step.num}

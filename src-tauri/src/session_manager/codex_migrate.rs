@@ -80,9 +80,19 @@ pub fn get_codex_live_session_context() -> CodexLiveSessionContext {
     }
 }
 
+pub fn resolve_target_provider(target_provider: Option<&str>) -> Result<String, String> {
+    match target_provider.map(str::trim).filter(|s| !s.is_empty()) {
+        Some("openai") => Ok("openai".to_string()),
+        Some("custom") => Ok("custom".to_string()),
+        Some(other) => Err(format!("Unsupported Codex target provider: {other}")),
+        None => Ok(codex_live_history_bucket().unwrap_or_else(|| "openai".to_string())),
+    }
+}
+
 pub fn migrate_codex_session_to_current_mode(
     source_path: &str,
     title_suffix: Option<&str>,
+    target_provider: Option<&str>,
 ) -> Result<MigrateCodexSessionResult, String> {
     let validated = validate_source("codex", source_path)?;
     let canonical_source = match &validated.location {
@@ -94,7 +104,7 @@ pub fn migrate_codex_session_to_current_mode(
 
     let codex_dir = get_codex_config_dir();
     let config_text = read_codex_config_text().unwrap_or_default();
-    let target_provider = codex_live_history_bucket().unwrap_or_else(|| "openai".to_string());
+    let target_provider = resolve_target_provider(target_provider)?;
     let target_model = codex_top_level_model(&config_text)
         .filter(|m| target_provider != "openai" || !is_clearly_non_openai_codex_model(m));
 
@@ -1376,5 +1386,18 @@ mod tests {
             .expect("query new");
         assert_eq!(mp, "custom");
         assert_eq!(acct, None);
+    }
+
+    #[test]
+    fn resolve_target_provider_accepts_known_buckets_and_rejects_unknown() {
+        assert_eq!(
+            resolve_target_provider(Some("openai")).unwrap(),
+            "openai".to_string()
+        );
+        assert_eq!(
+            resolve_target_provider(Some(" custom ")).unwrap(),
+            "custom".to_string()
+        );
+        assert!(resolve_target_provider(Some("unknown")).is_err());
     }
 }

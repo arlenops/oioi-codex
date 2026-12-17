@@ -15,14 +15,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { Info, Search, X } from "lucide-react";
+import { ChevronDown, Info, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
-import type { OpenClawProviderConfig, Provider } from "@/types";
+import type { OpenClawProviderConfig, Provider, SessionMeta } from "@/types";
 import { getOpencodeDeclaredModels } from "@/components/providers/forms/helpers/opencodeFormUtils";
 import type { AppId } from "@/lib/api";
 import { providersApi } from "@/lib/api/providers";
+import { sessionsApi } from "@/lib/api/sessions";
 import {
   extractErrorMessage,
   translatePiProviderMutationError,
@@ -54,7 +55,12 @@ import { isTextEditableTarget } from "@/utils/domUtils";
 import { extractProviderBaseUrl } from "@/utils/codexConfigUtils";
 import { usePiCurrentState } from "@/lib/query/pi";
 import { useCodebuddyOfficialCards } from "@/lib/query/codebuddy";
-import { isOfficialAccount } from "@/utils/providerCapabilities";
+import {
+  isOfficialAccount,
+  CODEX_OFFICIAL_PROVIDER_ID,
+} from "@/utils/providerCapabilities";
+import { CodexInlineSessionsPanel } from "@/components/oioi/CodexInlineSessionsPanel";
+import { getCodexSessionBucket } from "@/components/sessions/utils";
 import { isHermesReadOnlyProvider } from "@/config/hermesProviderMeta";
 import { isWorkBuddyOfficial } from "@/components/providers/workbuddyOfficial";
 import { useWorkBuddyOfficial } from "@/components/providers/useWorkBuddyOfficial";
@@ -363,6 +369,18 @@ export function ProviderList({
   }, [isSearchOpen, focusSearch]);
 
   const isFixedOiOiCodexList = Boolean(oioiVisual && appId === "codex");
+  const showOiOiModeHeader = isFixedOiOiCodexList;
+  const [isComputeExpanded, setIsComputeExpanded] = useState(false);
+
+  const { data: allSessionsData = [], isLoading: isSessionsLoading } = useQuery<
+    SessionMeta[]
+  >({
+    queryKey: ["sessions"],
+    queryFn: () => sessionsApi.list(),
+    enabled: showOiOiModeHeader && typeof sessionsApi?.list === "function",
+    staleTime: 30 * 1000,
+  });
+
   const visibleProviders = useMemo(
     () =>
       isFixedOiOiCodexList
@@ -401,6 +419,12 @@ export function ProviderList({
     isSearchOpen || (hideInternalSearchField && searchTerm.trim().length > 0)
       ? searchTerm.trim().toLowerCase()
       : "";
+
+  useEffect(() => {
+    if (showOiOiModeHeader && searchKeyword.length > 0) {
+      setIsComputeExpanded(true);
+    }
+  }, [showOiOiModeHeader, searchKeyword]);
 
   // DSH 登录了 DeepSeek 账号时，「已添加」最前面画一张官方账号卡（不是供应商行，见 DshAccountCard）
   const { data: dshAccount } = useDshAccountStatus(appId === "dsh");
@@ -662,7 +686,11 @@ export function ProviderList({
     return provider.id === currentProviderId;
   };
 
-  const renderCard = (provider: Provider, presentation: CardPresentation) => (
+  const renderCard = (
+    provider: Provider,
+    presentation: CardPresentation,
+    slidingTrackActive = false,
+  ) => (
     <SortableProviderCard
       key={provider.id}
       provider={provider}
@@ -670,6 +698,7 @@ export function ProviderList({
       presentation={presentation}
       isCurrent={isCurrentFor(provider)}
       oioiVisual={oioiVisual}
+      slidingTrackActive={slidingTrackActive}
       onEdit={onEdit}
       onDelete={onDelete}
       onDuplicate={onDuplicate}
@@ -769,9 +798,209 @@ export function ProviderList({
   const showListHeader =
     !hostedSearch && (Boolean(leadSection?.title) || isSearchOpen);
 
-  const showOiOiModeHeader = Boolean(oioiVisual && appId === "codex");
   const totalOiOiModes =
     filteredProviders.length + (showMirrorPlaceholder ? 1 : 0);
+
+  if (showOiOiModeHeader) {
+    const codexSessions = allSessionsData.filter(
+      (session) => session.providerId === "codex",
+    );
+    const liveActiveModeId = switchMode
+      ? switchMode.active === "route"
+        ? switchMode.routeId
+        : switchMode.directId
+      : currentProviderId;
+    const liveActiveProvider =
+      visibleProviders.find((provider) => provider.id === liveActiveModeId) ??
+      visibleProviders.find((provider) => provider.id === currentProviderId) ??
+      visibleProviders[0];
+    const activeModeKind: "mirror" | "official" =
+      liveActiveProvider?.id === CODEX_OFFICIAL_PROVIDER_ID
+        ? "official"
+        : "mirror";
+    const activeModeDisplayName = liveActiveProvider
+      ? resolveCodexModeDisplay(liveActiveProvider, t).displayName
+      : t("codexMode.mirrorName");
+    const activeBucket = activeModeKind === "official" ? "openai" : "custom";
+    const currentModeSessionCount = codexSessions.filter(
+      (session) =>
+        (getCodexSessionBucket(session) ?? "openai") === activeBucket,
+    ).length;
+
+    const singleSectionItems = sections.length === 1 ? sections[0].items : [];
+    const totalTrackCards =
+      (showMirrorPlaceholder ? 1 : 0) + singleSectionItems.length;
+    const activeTrackIndex = showMirrorPlaceholder
+      ? singleSectionItems[0]?.presentation.status
+        ? 1
+        : -1
+      : singleSectionItems.findIndex((item) =>
+          Boolean(item.presentation.status),
+        );
+    const canShowSlidingTrack =
+      !searchKeyword &&
+      sections.length === 1 &&
+      !switchMode?.failoverOn &&
+      totalTrackCards === 2 &&
+      activeTrackIndex >= 0;
+
+    return (
+      <div className="space-y-3.5">
+        {piStateErrorNotice}
+        {liveConfigErrorNotice}
+        {unreadableNotice}
+        {searchSlot && searchField && createPortal(searchField, searchSlot)}
+
+        <div
+          id="compute-mode-section"
+          className="apple-surface overflow-hidden rounded-[26px] transition-all"
+        >
+          <button
+            type="button"
+            id="compute-section-toggle"
+            aria-expanded={isComputeExpanded}
+            aria-controls="compute-section-body"
+            onClick={() => setIsComputeExpanded((prev) => !prev)}
+            className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-black/[0.018] dark:hover:bg-white/[0.025] sm:px-6"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <h2 className="m-0 text-sm font-semibold tracking-[-0.01em] text-[#1d1d1f] dark:text-white">
+                {t("codexMode.sectionTitle")}
+              </h2>
+              <span className="rounded-full bg-black/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-[#6e6e73] dark:bg-white/10 dark:text-[#d2d2d7]">
+                {t("codexMode.modeCount", { count: totalOiOiModes })}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.06] bg-white/75 px-2.5 py-0.5 text-[11px] font-medium text-[#515154] dark:border-white/[0.1] dark:bg-white/[0.08] dark:text-[#d2d2d7]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#10b981]" />
+                <span>{t("codexMode.collapsedCurrentPrefix")}</span>
+                <span className="font-semibold text-[#1d1d1f] dark:text-white">
+                  {activeModeDisplayName}
+                </span>
+                <span className="opacity-35">·</span>
+                <span className="text-[#6e6e73] dark:text-[#a1a1a6]">
+                  {t("codexMode.localSessionsCount", {
+                    count: currentModeSessionCount,
+                  })}
+                </span>
+              </span>
+            </div>
+
+            <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-black/[0.04] px-3 py-1 text-xs font-medium text-[#515154] dark:bg-white/[0.07] dark:text-[#d2d2d7]">
+              <span>
+                {isComputeExpanded
+                  ? t("codexMode.collapseToggleLabel")
+                  : t("codexMode.expandToggleLabel")}
+              </span>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform duration-300 ease-out",
+                  isComputeExpanded && "rotate-180",
+                )}
+                strokeWidth={2}
+              />
+            </div>
+          </button>
+
+          <div
+            id="compute-section-body"
+            className={cn(
+              "collapsible-body",
+              isComputeExpanded && "is-expanded",
+            )}
+          >
+            <div className="collapsible-inner">
+              <div className="space-y-4 border-t border-black/[0.06] px-5 pb-5 pt-3.5 dark:border-white/[0.08] sm:px-6 sm:pb-6">
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.04] bg-black/[0.035] px-3 py-1 text-[11px] text-[#6e6e73] dark:border-white/[0.07] dark:bg-white/[0.05] dark:text-[#a1a1a6]">
+                  <Info
+                    className="h-3.5 w-3.5 shrink-0 text-[#86868b]"
+                    strokeWidth={1.8}
+                  />
+                  <span>{t("codexMode.inlineHistoryNotice")}</span>
+                </div>
+
+                {filteredProviders.length === 0 && !showMirrorPlaceholder ? (
+                  <div className="rounded-2xl border border-dashed border-black/15 px-6 py-8 text-center text-xs text-[#888] dark:border-white/15">
+                    {t("codexMode.emptySearch")}
+                  </div>
+                ) : (
+                  <DndContext
+                    sensors={sensors}
+                    modifiers={verticalDragModifiers}
+                    collisionDetection={closestCenter}
+                    onDragEnd={handleDragEnd}
+                  >
+                    {canShowSlidingTrack ? (
+                      <div className="apple-pill-track relative rounded-[22px] p-1.5">
+                        <div className="pointer-events-none absolute inset-1.5 z-0 hidden md:block">
+                          <div
+                            className="provider-slider-plate h-full w-[calc(50%-3px)] rounded-[18px] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                            style={{
+                              transform:
+                                activeTrackIndex === 0
+                                  ? "translateX(0)"
+                                  : "translateX(calc(100% + 6px))",
+                            }}
+                          />
+                        </div>
+                        <SortableContext
+                          items={singleSectionItems.map(
+                            (item) => item.provider.id,
+                          )}
+                          strategy={verticalListSortingStrategy}
+                        >
+                          <div className="relative z-10 grid grid-cols-1 gap-1.5 md:grid-cols-2">
+                            {showMirrorPlaceholder && mirrorPlaceholderCard}
+                            {singleSectionItems.map((item) =>
+                              renderCard(
+                                item.provider,
+                                item.presentation,
+                                true,
+                              ),
+                            )}
+                          </div>
+                        </SortableContext>
+                      </div>
+                    ) : (
+                      sections.map((section, index) => (
+                        <section key={section.key} className="space-y-3">
+                          {section.title ? (
+                            <div className="pt-1">
+                              {renderSectionTitle(section)}
+                            </div>
+                          ) : null}
+                          <SortableContext
+                            items={section.items.map(
+                              (item) => item.provider.id,
+                            )}
+                            strategy={verticalListSortingStrategy}
+                          >
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                              {index === 0 &&
+                                showMirrorPlaceholder &&
+                                mirrorPlaceholderCard}
+                              {section.items.map((item) =>
+                                renderCard(item.provider, item.presentation),
+                              )}
+                            </div>
+                          </SortableContext>
+                        </section>
+                      ))
+                    )}
+                  </DndContext>
+                )}
+
+                <CodexInlineSessionsPanel
+                  codexSessions={codexSessions}
+                  activeModeKind={activeModeKind}
+                  isLoading={isSessionsLoading}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // 卡片列表铺满主区域，和页头同宽
   return (
@@ -780,24 +1009,6 @@ export function ProviderList({
       {liveConfigErrorNotice}
       {unreadableNotice}
       {searchSlot && searchField && createPortal(searchField, searchSlot)}
-      {showOiOiModeHeader && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2.5">
-              <h2 className="m-0 text-[15px] font-semibold tracking-tight text-zinc-900 dark:text-white">
-                {t("codexMode.sectionTitle")}
-              </h2>
-              <span className="rounded-full border border-zinc-200/80 bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-zinc-500 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/10 dark:bg-[#161616] dark:text-zinc-400">
-                {t("codexMode.modeCount", { count: totalOiOiModes })}
-              </span>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5 rounded-xl border border-zinc-200/70 bg-white/75 px-3.5 py-2.5 text-[12px] leading-relaxed text-zinc-500 dark:border-white/[0.08] dark:bg-[#161616]/80 dark:text-zinc-400">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
-            <p className="m-0">{t("codexMode.historyIsolationHint")}</p>
-          </div>
-        </div>
-      )}
       {!showOiOiModeHeader && showListHeader && (
         <div
           className={cn(
@@ -896,6 +1107,7 @@ interface SortableProviderCardProps {
   presentation: CardPresentation;
   isCurrent: boolean;
   oioiVisual?: boolean;
+  slidingTrackActive?: boolean;
   onEdit: (provider: Provider) => void;
   onDelete: (provider: Provider) => void;
   onDuplicate: (provider: Provider) => void;

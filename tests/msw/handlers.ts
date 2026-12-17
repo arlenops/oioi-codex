@@ -253,19 +253,23 @@ export const handlers = [
   http.post(
     `${TAURI_ENDPOINT}/migrate_codex_session_to_current_mode`,
     async ({ request }) => {
-      const { sourcePath, titleSuffix } = await withJson<{
+      const { sourcePath, titleSuffix, targetProvider } = await withJson<{
         sourcePath: string;
         titleSuffix?: string;
+        targetProvider?: "openai" | "custom";
       }>(request);
       const newSessionId = "migrated-codex-session-id";
       const suffix = titleSuffix ?? " (已迁移)";
+      const targetModelProvider = targetProvider ?? "custom";
+      const sourceModelProvider =
+        targetModelProvider === "openai" ? "custom" : "openai";
       return success({
         newSessionId,
         newSourcePath: `${sourcePath}.migrated.jsonl`,
         newTitle: `Migrated Session${suffix}`,
         resumeCommand: `codex resume ${newSessionId}`,
-        sourceModelProvider: "openai",
-        targetModelProvider: "custom",
+        sourceModelProvider,
+        targetModelProvider,
         removedReasoningItems: 0,
         replacedEncryptedParts: 0,
         sanitizedCompactionItems: 0,

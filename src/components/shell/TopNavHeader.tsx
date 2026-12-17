@@ -243,10 +243,7 @@ export function TopNavHeader({
   ];
 
   return (
-    <header
-      id="app-top-header"
-      className="shrink-0 border-b border-black/[0.06] bg-[#fafaf9]/90 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#141414]/90"
-    >
+    <header id="app-top-header" className="apple-header relative z-10 shrink-0">
       <a
         href="#main-content"
         className="absolute -start-[999px] top-2 z-20 rounded-control bg-surface px-2 py-1 text-caption shadow-v7-sm focus:start-2"
@@ -286,9 +283,9 @@ export function TopNavHeader({
             <img
               src={oioiLogo}
               alt={APP_DISPLAY_NAME}
-              className="h-7 w-7 shrink-0 rounded-lg object-cover shadow-sm"
+              className="h-7 w-7 shrink-0 rounded-full object-cover shadow-sm ring-1 ring-white/30"
             />
-            <span className="text-sm font-semibold tracking-tight text-[#0d0d0d] dark:text-white sm:text-[15px]">
+            <span className="text-sm font-semibold tracking-[-0.02em] text-[#1d1d1f] dark:text-white sm:text-[15px]">
               {APP_DISPLAY_NAME}
             </span>
           </button>
@@ -316,7 +313,7 @@ export function TopNavHeader({
         >
           {showSearchControls &&
             (searchOpen ? (
-              <div className="flex items-center rounded-full border border-black/[0.1] bg-white px-3 py-1 transition-all dark:border-white/[0.14] dark:bg-[#1c1c1c]">
+              <div className="flex items-center rounded-full border border-black/[0.08] bg-white/75 px-3 py-1 backdrop-blur-md transition-all dark:border-white/[0.14] dark:bg-white/[0.08]">
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -419,7 +416,7 @@ export function TopNavHeader({
           aria-label={t("oioiShell.navLabel")}
           style={NO_DRAG}
           {...NO_DRAG_ATTR}
-          className="inline-flex items-center gap-1 rounded-full border border-black/[0.06] bg-[#f1f1ef] p-1 dark:border-white/[0.08] dark:bg-[#1b1b1b]"
+          className="apple-pill-track inline-flex items-center gap-1 rounded-full p-1"
         >
           {navItems.map((item) => (
             <button
@@ -430,8 +427,8 @@ export function TopNavHeader({
               className={cn(
                 "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all sm:text-[13px]",
                 item.selected
-                  ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
-                  : "text-[#5d5d5d] hover:text-[#0d0d0d] dark:text-[#a3a3a3] dark:hover:text-white",
+                  ? "bg-[#1d1d1f] text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
+                  : "text-[#555] hover:text-[#111111] dark:text-[#a3a3a3] dark:hover:text-white",
               )}
             >
               {item.icon}

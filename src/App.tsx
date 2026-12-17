@@ -138,6 +138,7 @@ import OpenClawHealthBanner from "@/components/openclaw/OpenClawHealthBanner";
 import { orderAppIds, resolveVisibleApps } from "@/config/appConfig";
 import { EditProviderHost } from "@/components/providers/EditProviderHost";
 import { preloadOnIdle } from "@/lib/preloadOnIdle";
+import { cn } from "@/lib/utils";
 import { useCreateEditProviderStore } from "@/components/providers/editProviderStore";
 import {
   APP_IDS,
@@ -1761,25 +1762,25 @@ function App() {
     activeApp === "codex" &&
     oioiAuthenticated === false &&
     !providers[OIOI_MANAGED_PROVIDER_ID] ? (
-      <article className="flex h-full flex-col justify-between rounded-[18px] border border-zinc-200/85 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-200 hover:border-zinc-300 dark:border-white/[0.1] dark:bg-[#161616] dark:shadow-none dark:hover:border-white/25">
-        <div className="flex items-start gap-3.5">
-          <CodexModeIcon kind="mirror" />
+      <article className="apple-card flex h-full flex-col justify-between rounded-[18px] p-5 transition-all duration-200">
+        <div className="flex items-start gap-3">
+          <CodexModeIcon kind="mirror" size="sm" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="m-0 truncate text-[15px] font-semibold text-zinc-950 dark:text-white">
+              <h3 className="m-0 truncate text-sm font-semibold tracking-[-0.01em] text-[#1d1d1f] dark:text-white">
                 {t("codexMode.mirrorName")}
               </h3>
             </div>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs leading-relaxed text-[#515154] dark:text-[#b4b4bb]">
               {t("codexMode.mirrorDesc")}
             </p>
           </div>
         </div>
-        <div className="mt-5 flex items-center justify-between gap-2 border-t border-zinc-100 pt-3.5 dark:border-white/[0.08]">
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-black/[0.05] pt-3 dark:border-white/[0.06]">
           <button
             type="button"
             onClick={() => setOioiLoginRequestNonce((n) => n + 1)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-zinc-950 px-3.5 text-[12.5px] font-medium text-white shadow-sm transition-all duration-150 hover:bg-zinc-800 active:scale-[0.98] dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#1d1d1f] px-3.5 text-xs font-semibold text-white shadow-sm transition-all duration-150 hover:opacity-85 active:scale-[0.98] dark:bg-white dark:text-[#1d1d1f]"
           >
             {t("codexMode.loginToEnable")}
           </button>
@@ -2117,7 +2118,10 @@ function App() {
 
   return (
     <WindowControlsContext.Provider value={null}>
-      <div className="flex h-screen flex-col overflow-hidden bg-app text-fg-1 selection:bg-action/25">
+      <div className="relative flex h-screen flex-col overflow-hidden bg-gradient-to-br from-[#eef2f7] via-[#f5f7fb] to-[#eceff6] text-[#1d1d1f] selection:bg-blue-600 selection:text-white dark:from-[#050507] dark:via-[#09090d] dark:to-[#07080c] dark:text-[#f5f5f7]">
+        <div aria-hidden="true" className="aurora-orb-1" />
+        <div aria-hidden="true" className="aurora-orb-2" />
+        <div aria-hidden="true" className="aurora-orb-3" />
         <TopNavHeader
           view={currentView}
           onSelectStart={() => selectApp("codex")}
@@ -2143,7 +2147,10 @@ function App() {
         <main
           ref={mainScrollRef}
           id="content-area"
-          className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-app"
+          className={cn(
+            "relative isolate z-10 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+            isAppPage(currentView) ? "bg-transparent" : "bg-app",
+          )}
         >
           {showEnvBanner && envConflicts.length > 0 && (
             <EnvWarningBanner

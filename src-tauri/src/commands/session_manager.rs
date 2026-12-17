@@ -326,11 +326,13 @@ pub async fn get_codex_live_session_context(
 pub async fn migrate_codex_session_to_current_mode(
     sourcePath: String,
     titleSuffix: Option<String>,
+    targetProvider: Option<String>,
 ) -> Result<session_manager::codex_migrate::MigrateCodexSessionResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         session_manager::codex_migrate::migrate_codex_session_to_current_mode(
             &sourcePath,
             titleSuffix.as_deref(),
+            targetProvider.as_deref(),
         )
     })
     .await

@@ -96,7 +96,7 @@ export function ModeTabs({
         aria-label={t("mode.tabsLabel")}
         className={
           inline
-            ? "relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full border border-zinc-200/80 bg-zinc-100/90 p-[3px] dark:border-white/[0.1] dark:bg-white/[0.06]"
+            ? "apple-pill-track relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-full p-[3px]"
             : "relative inline-flex h-9 shrink-0 items-center gap-0.5 rounded-[10px] bg-subtle p-[3px]"
         }
       >

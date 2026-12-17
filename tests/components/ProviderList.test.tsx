@@ -1591,4 +1591,71 @@ describe("ProviderList Component", () => {
     ).toBeInTheDocument();
     expect(screen.queryByTestId("dsh-account-card")).not.toBeInTheDocument();
   });
+
+  it("renders the collapsible OiOi Codex compute mode accordion closed by default, toggles open on click, and auto-expands on search", async () => {
+    const mirror = createProvider({ id: "oioi-managed", name: "Codex镜像版" });
+    const official = createProvider({
+      id: "codex-official",
+      name: "Codex官方版",
+      category: "official",
+    });
+    useDragSortMock.mockReturnValue({
+      sortedProviders: [mirror, official],
+      sensors: [],
+      handleDragEnd: vi.fn(),
+    });
+
+    const commonProps = {
+      providers: {
+        "oioi-managed": mirror,
+        "codex-official": official,
+      },
+      currentProviderId: "oioi-managed",
+      appId: "codex" as const,
+      oioiVisual: true,
+      hideInternalSearchField: true,
+      onSwitch: vi.fn(),
+      onEdit: vi.fn(),
+      onDelete: vi.fn(),
+      onDuplicate: vi.fn(),
+      onOpenWebsite: vi.fn(),
+    };
+
+    const { rerender, container } = renderWithQueryClient(
+      <ProviderList {...commonProps} searchTerm="" />,
+    );
+
+    const toggleBtn = await screen.findByRole("button", {
+      name: /codexMode\.sectionTitle/,
+    });
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("codexMode.expandToggleLabel")).toBeInTheDocument();
+    expect(
+      screen.getByText("codexMode.localSessionsCount"),
+    ).toBeInTheDocument();
+    const bodyEl = container.querySelector("#compute-section-body");
+    expect(bodyEl).not.toHaveClass("is-expanded");
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText("codexMode.collapseToggleLabel"),
+    ).toBeInTheDocument();
+    expect(bodyEl).toHaveClass("is-expanded");
+
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    expect(bodyEl).not.toHaveClass("is-expanded");
+
+    rerender(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <ProviderList {...commonProps} searchTerm="Codex" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /codexMode\.sectionTitle/ }),
+      ).toHaveAttribute("aria-expanded", "true");
+    });
+  });
 });

@@ -151,17 +151,15 @@ function mergeAccountSummary(
   };
 }
 
-const PANEL_SHELL_CLASS =
-  "overflow-hidden rounded-[22px] border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-12px_rgba(15,23,42,0.06)] dark:border-white/[0.1] dark:bg-[#161616] dark:shadow-none";
+const PANEL_SHELL_CLASS = "overflow-hidden rounded-[26px] apple-surface";
 
-const BENTO_CARD_CLASS =
-  "rounded-[16px] border border-zinc-200/75 bg-[#FAFAFB] p-5 dark:border-white/[0.08] dark:bg-[#1c1c1c]";
+const BENTO_CARD_CLASS = "rounded-[22px] apple-card p-5 sm:p-6";
 
 const ACTION_PILL_CLASS =
-  "inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-zinc-200/90 bg-zinc-50/80 px-3.5 text-[13px] font-medium text-zinc-700 transition-all duration-150 hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-zinc-200 dark:hover:bg-white/[0.1]";
+  "inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-black/[0.06] bg-white/70 px-3.5 text-xs font-medium text-[#1d1d1f] backdrop-blur-md transition-all duration-150 hover:bg-white/95 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.08] dark:text-white dark:hover:bg-white/[0.14]";
 
 const PRIMARY_PILL_CLASS =
-  "inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-zinc-950 px-4 text-[13px] font-medium text-white shadow-sm transition-all duration-150 hover:bg-zinc-800 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200";
+  "inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[#1d1d1f] px-4 text-xs font-semibold text-white shadow-sm transition-all duration-150 hover:opacity-85 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 dark:bg-white dark:text-[#1d1d1f]";
 
 export function OiOiAccountPanel({
   managedCurrentModel,
@@ -219,10 +217,13 @@ export function OiOiAccountPanel({
     Record<number, OiOiCodexPlan>
   >({});
   const [selectedSubId, setSelectedSubId] = useState<number | null>(null);
+  const [refillAmountUsd, setRefillAmountUsd] = useState<number | null>(null);
 
   const copyTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const refillTimerRef = useRef<number | null>(null);
   const quotaCardRef = useRef<HTMLDivElement | null>(null);
+  const subscriptionRemainingRef = useRef<number | null>(null);
   const promptedLowBalanceKeysRef = useRef<Set<string>>(new Set());
   const syncingRef = useRef(false);
   const refreshingStatusRef = useRef(false);
@@ -241,6 +242,9 @@ export function OiOiAccountPanel({
       }
       if (highlightTimerRef.current !== null) {
         window.clearTimeout(highlightTimerRef.current);
+      }
+      if (refillTimerRef.current !== null) {
+        window.clearTimeout(refillTimerRef.current);
       }
     };
   }, []);
@@ -707,6 +711,23 @@ export function OiOiAccountPanel({
 
   const lowBalanceTargetSubId = subscriptionView.lowBalanceTargetSubId;
   const autoPromptLowBalance = subscriptionView.autoPromptLowBalance;
+  subscriptionRemainingRef.current = subscriptionView.hasSub
+    ? (subscriptionView.resolved?.totalRemainingUsd ??
+      subscriptionView.sub?.remainingUsd ??
+      null)
+    : null;
+
+  const triggerRefillAnimation = useCallback((deltaUsd: number) => {
+    if (!Number.isFinite(deltaUsd) || deltaUsd < 0.01) return;
+    setRefillAmountUsd(Math.round(deltaUsd * 100) / 100);
+    if (refillTimerRef.current !== null) {
+      window.clearTimeout(refillTimerRef.current);
+    }
+    refillTimerRef.current = window.setTimeout(() => {
+      setRefillAmountUsd(null);
+      refillTimerRef.current = null;
+    }, 2800);
+  }, []);
   useEffect(() => {
     if (!isAuthenticated || !hasBootstrap || !autoPromptLowBalance) {
       return;
@@ -766,6 +787,19 @@ export function OiOiAccountPanel({
       nextSubscription?: OiOiSubscriptionSummary | null,
       nextBalance?: OiOiBalanceSummary | null,
     ) => {
+      const prevRemaining = subscriptionRemainingRef.current;
+      const immediateRemaining =
+        nextSubscription?.hasActive &&
+        typeof nextSubscription.remainingUsd === "number"
+          ? nextSubscription.remainingUsd
+          : nextSubscription?.activeSubscriptions?.[0]?.remainingUsd;
+      if (
+        prevRemaining !== null &&
+        typeof immediateRemaining === "number" &&
+        immediateRemaining - prevRemaining >= 0.01
+      ) {
+        triggerRefillAnimation(immediateRemaining - prevRemaining);
+      }
       if (nextSubscription || nextBalance) {
         setBootstrap((prev) =>
           prev
@@ -780,6 +814,18 @@ export function OiOiAccountPanel({
       void oioiAccountApi
         .status()
         .then((next) => {
+          const nextRemaining =
+            next.subscription?.hasActive &&
+            typeof next.subscription.remainingUsd === "number"
+              ? next.subscription.remainingUsd
+              : next.subscription?.activeSubscriptions?.[0]?.remainingUsd;
+          if (
+            prevRemaining !== null &&
+            typeof nextRemaining === "number" &&
+            nextRemaining - prevRemaining >= 0.01
+          ) {
+            triggerRefillAnimation(nextRemaining - prevRemaining);
+          }
           const nowMs = Date.now();
           lastStatusRefreshAtRef.current = nowMs;
           setNowUnixSeconds(Math.floor(nowMs / 1000));
@@ -811,7 +857,7 @@ export function OiOiAccountPanel({
         })
         .catch(() => undefined);
     },
-    [loadPlanCatalog, onUnreadPortalCountChange],
+    [loadPlanCatalog, onUnreadPortalCountChange, triggerRefillAnimation],
   );
 
   const handleOpenHome = async () => {
@@ -1163,9 +1209,9 @@ export function OiOiAccountPanel({
   return (
     <section className={PANEL_SHELL_CLASS}>
       {/* 1. Top Row: Account Identity, Mode Switcher & Quick Actions */}
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-zinc-100 px-5 py-4 dark:border-white/[0.08] sm:px-7 sm:py-5">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-black/[0.06] px-5 py-4 dark:border-white/[0.08] sm:px-7 sm:py-5">
         <div className="flex min-w-0 items-center gap-3.5">
-          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-zinc-950 text-[15px] font-semibold text-white shadow-sm ring-4 ring-zinc-100 dark:bg-white dark:text-zinc-950 dark:ring-white/[0.08]">
+          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#1d1d1f] text-[15px] font-semibold text-white shadow-sm ring-4 ring-white/50 dark:bg-white dark:text-[#1d1d1f] dark:ring-white/[0.08]">
             {initialChar}
             <span
               aria-hidden="true"
@@ -1432,7 +1478,7 @@ export function OiOiAccountPanel({
                           : t("oioiAccount.currentSubscription")}
                     </span>
                     {hasSub && activeSubs.length > 1 ? (
-                      <span className="shrink-0 rounded-full border border-zinc-200/80 bg-white px-2.5 py-0.5 text-[11px] font-medium text-zinc-500 dark:border-white/10 dark:bg-[#141414] dark:text-zinc-400">
+                      <span className="shrink-0 rounded-full border border-black/[0.06] bg-white/75 px-2.5 py-0.5 text-[11px] font-medium text-[#6e6e73] dark:border-white/[0.1] dark:bg-white/[0.08] dark:text-[#d2d2d7]">
                         {t("oioiAccount.activePlanCount", {
                           count: activeSubs.length,
                         })}
@@ -1440,17 +1486,17 @@ export function OiOiAccountPanel({
                     ) : null}
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2.5 text-[12px] text-zinc-400 dark:text-zinc-400">
+                  <div className="flex shrink-0 items-center gap-2.5 text-xs text-[#86868b]">
                     <span className="hidden sm:inline">
                       {t("oioiAccount.autoRefreshQuotaHint")}
                     </span>
-                    <span className="hidden h-3 w-px bg-zinc-200 dark:bg-white/10 sm:inline-block" />
+                    <span className="hidden h-3 w-px bg-black/10 dark:bg-white/10 sm:inline-block" />
                     <HoverTip content={tipParts.join(" · ")}>
                       <button
                         type="button"
                         onClick={() => void refreshStatus(false)}
                         disabled={refreshingStatus || syncing}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-mono text-[12px] font-medium text-zinc-600 ring-1 ring-inset ring-zinc-200/80 transition-colors hover:bg-zinc-50 hover:text-zinc-950 disabled:opacity-50 dark:bg-[#141414] dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-black/[0.06] bg-white/75 px-2.5 py-0.5 font-mono text-xs font-medium text-[#515154] transition-colors hover:bg-white hover:text-[#1d1d1f] disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.08] dark:text-[#d2d2d7] dark:hover:bg-white/[0.14] dark:hover:text-white"
                       >
                         {refreshingStatus ? (
                           <RefreshCw className="h-3 w-3 animate-spin text-zinc-400" />
@@ -1476,7 +1522,7 @@ export function OiOiAccountPanel({
                   <div
                     role="tablist"
                     aria-label={t("oioiAccount.activePlansTabList")}
-                    className="mt-3.5 inline-flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-full border border-zinc-200/80 bg-zinc-100/90 p-0.5 dark:border-white/[0.08] dark:bg-white/[0.06]"
+                    className="apple-pill-track mt-3.5 inline-flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-full p-1"
                   >
                     {activeSubs.map((item) => {
                       const selected = item.id === activeItem.id;
@@ -1496,10 +1542,10 @@ export function OiOiAccountPanel({
                           aria-selected={selected}
                           onClick={() => setSelectedSubId(item.id)}
                           className={cn(
-                            "max-w-[140px] truncate rounded-full px-3.5 py-1 text-[12px] font-medium transition-all duration-150",
+                            "max-w-[140px] truncate rounded-full px-3.5 py-1 text-xs transition-all duration-150",
                             selected
-                              ? "bg-zinc-950 text-white shadow-sm dark:bg-white dark:text-zinc-950"
-                              : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white",
+                              ? "bg-[#1d1d1f] font-semibold text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
+                              : "font-medium text-[#515154] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
                           )}
                         >
                           {tabLabel}
@@ -1516,8 +1562,8 @@ export function OiOiAccountPanel({
                       data-quota-layout="dual"
                       className="mt-4 grid flex-1 grid-cols-1 gap-3.5 sm:grid-cols-2"
                     >
-                      {/* 周限额：纯白容器 + 蓝色液态水位（低于 20% 自动变红） */}
-                      <div className="relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141414] dark:shadow-none sm:p-5">
+                      {/* 周限额：毛玻璃白底 + 蓝紫流光星光水位（低于 20% 自动变红） */}
+                      <div className="apple-inner-card relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5">
                         <OiOiQuotaWaterLayer
                           availablePct={weeklyAvailPct}
                           theme="blue"
@@ -1622,14 +1668,25 @@ export function OiOiAccountPanel({
                         </div>
                       </div>
 
-                      {/* 总额度：纯白容器 + 绿色液态水位（低于 20% 自动变红） */}
-                      <div className="relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141414] dark:shadow-none sm:p-5">
+                      {/* 总额度：毛玻璃白底 + 青绿流光星光水位（低于 20% 自动变红） */}
+                      <div
+                        className={cn(
+                          "apple-inner-card relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5",
+                          refillAmountUsd !== null && "quota-refill-glow",
+                        )}
+                      >
                         <OiOiQuotaWaterLayer
                           availablePct={totalAvailPct}
                           theme="emerald"
                           compact
                           barId="total"
+                          refilling={refillAmountUsd !== null}
                         />
+                        {refillAmountUsd !== null ? (
+                          <span className="refill-float-badge pointer-events-none absolute right-4 top-3.5 z-20 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 shadow-xs dark:bg-emerald-400/20 dark:text-emerald-200">
+                            +{formatShortQuotaUsd(refillAmountUsd)}
+                          </span>
+                        ) : null}
                         <div className="relative z-10 flex h-full flex-col justify-between gap-4">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-1.5">
@@ -1736,7 +1793,7 @@ export function OiOiAccountPanel({
                   ) : resolved.unlimitedTotal ? (
                     <div
                       data-quota-layout="unlimited"
-                      className="relative mt-4 flex min-h-[168px] flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-white/[0.08] dark:bg-[#141414] dark:shadow-none sm:p-6"
+                      className="apple-inner-card relative mt-4 flex min-h-[168px] flex-1 flex-col justify-between overflow-hidden rounded-2xl p-5 sm:p-6"
                     >
                       <OiOiQuotaWaterLayer
                         availablePct={100}
@@ -1767,13 +1824,22 @@ export function OiOiAccountPanel({
                   ) : (
                     <div
                       data-quota-layout="single"
-                      className="relative mt-4 flex min-h-[168px] flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-black/[0.07] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all dark:border-white/[0.08] dark:bg-[#141414] dark:shadow-none sm:p-6"
+                      className={cn(
+                        "apple-inner-card relative mt-4 flex min-h-[168px] flex-1 flex-col justify-between overflow-hidden rounded-2xl p-5 transition-all sm:p-6",
+                        refillAmountUsd !== null && "quota-refill-glow",
+                      )}
                     >
                       <OiOiQuotaWaterLayer
                         availablePct={singleRemainPct}
                         theme="emerald"
                         barId="total"
+                        refilling={refillAmountUsd !== null}
                       />
+                      {refillAmountUsd !== null ? (
+                        <span className="refill-float-badge pointer-events-none absolute right-4 top-3.5 z-20 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 shadow-xs dark:bg-emerald-400/20 dark:text-emerald-200">
+                          +{formatShortQuotaUsd(refillAmountUsd)}
+                        </span>
+                      ) : null}
                       <div className="relative z-10 flex h-full flex-col justify-between gap-6">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
@@ -2008,7 +2074,7 @@ export function OiOiAccountPanel({
                   <button
                     type="button"
                     onClick={() => setQuickGuideOpen(true)}
-                    className="inline-flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-[#111111] px-3 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#262626] active:scale-[0.98] dark:bg-white dark:text-[#111111] dark:hover:bg-white/90"
+                    className="inline-flex h-12 w-full items-center justify-center gap-1.5 rounded-xl bg-[#1d1d1f] px-3 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#2c2c2e] active:scale-[0.98] dark:bg-white dark:text-[#1d1d1f] dark:hover:bg-white/90"
                     title={t("oioiAccount.quickGuideButton")}
                   >
                     <BookOpen className="h-4 w-4 shrink-0" strokeWidth={2} />
@@ -2039,7 +2105,7 @@ export function OiOiAccountPanel({
                   <button
                     type="button"
                     onClick={() => setModelConfigOpen(true)}
-                    className="flex h-12 w-full items-center justify-between gap-2 rounded-xl border border-black/[0.1] bg-white px-3 text-left shadow-[0_2px_10px_-6px_rgba(0,0,0,0.08)] transition-all hover:border-blue-500/60 dark:border-white/[0.14] dark:bg-[#141417] dark:shadow-none dark:hover:border-blue-400/60"
+                    className="apple-inner-card flex h-12 w-full items-center justify-between gap-2 rounded-xl px-3 text-left transition-all hover:border-blue-500/60 dark:hover:border-blue-400/60"
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <ChevronDown
@@ -2079,12 +2145,12 @@ export function OiOiAccountPanel({
                     {t("oioiAccount.launchCodexClientDesc")}
                   </p>
                 </div>
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-black/[0.07] bg-white text-zinc-700 dark:border-white/10 dark:bg-[#141417] dark:text-zinc-300">
+                <div className="apple-inner-card flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#1d1d1f] dark:text-[#f5f5f7]">
                   <Terminal className="h-4 w-4" strokeWidth={2} />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/[0.06] bg-white px-3.5 py-2.5 dark:border-white/[0.08] dark:bg-[#141417]">
+              <div className="apple-inner-card flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate text-xs font-medium text-zinc-700 dark:text-zinc-200">
@@ -2165,7 +2231,7 @@ export function OiOiAccountPanel({
                 <button
                   type="button"
                   onClick={() => setEnvCheckOpen(true)}
-                  className="inline-flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-black/[0.09] bg-white px-3 text-xs font-semibold text-zinc-900 transition-colors hover:bg-black/[0.03] active:scale-[0.98] dark:border-white/[0.12] dark:bg-[#141417] dark:text-white dark:hover:bg-white/[0.06] sm:text-[13px]"
+                  className="apple-inner-card inline-flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-semibold text-[#1d1d1f] transition-all hover:bg-white/95 active:scale-[0.98] dark:text-white dark:hover:bg-white/[0.12] sm:text-[13px]"
                 >
                   <Activity
                     className="h-4 w-4 shrink-0 opacity-75"
