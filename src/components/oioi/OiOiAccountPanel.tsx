@@ -1352,46 +1352,46 @@ export function OiOiAccountPanel({
           ) : null}
 
           {!bootstrap ? (
-            <button
-              type="button"
-              className={ACTION_PILL_CLASS}
-              onClick={() => setEnvCheckOpen(true)}
-            >
-              <Activity
-                className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400"
-                strokeWidth={2}
-              />
-              <span>{t("oioiAccount.envCheck")}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={ACTION_PILL_CLASS}
+                onClick={() => setEnvCheckOpen(true)}
+              >
+                <Activity
+                  className="h-3.5 w-3.5 text-zinc-500 dark:text-zinc-400"
+                  strokeWidth={2}
+                />
+                <span>{t("oioiAccount.envCheck")}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void loadBootstrap(false)}
+                disabled={syncing}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#515154] transition-all hover:bg-black/[0.04] hover:text-[#1d1d1f] disabled:pointer-events-none disabled:opacity-50 dark:text-[#a1a1a6] dark:hover:bg-white/[0.08] dark:hover:text-white"
+              >
+                <RefreshCw
+                  className={cn(
+                    "h-3.5 w-3.5 opacity-75",
+                    syncing && "animate-spin",
+                  )}
+                  strokeWidth={2}
+                />
+                <span>{t("oioiAccount.resync")}</span>
+              </button>
+            </>
           ) : null}
 
           <button
             type="button"
-            onClick={() => void loadBootstrap(false)}
-            disabled={syncing}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#515154] transition-all hover:bg-black/[0.04] hover:text-[#1d1d1f] disabled:pointer-events-none disabled:opacity-50 dark:text-[#a1a1a6] dark:hover:bg-white/[0.08] dark:hover:text-white"
+            onClick={() => void handleLogout()}
+            disabled={loggingOut}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#515154] transition-all hover:bg-rose-500/[0.08] hover:text-rose-600 disabled:pointer-events-none disabled:opacity-50 dark:text-[#a1a1a6] dark:hover:bg-rose-500/[0.12] dark:hover:text-rose-400"
           >
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5 opacity-75",
-                syncing && "animate-spin",
-              )}
-              strokeWidth={2}
-            />
-            <span>{t("oioiAccount.resync")}</span>
+            <LogOut className="h-3.5 w-3.5 opacity-80" strokeWidth={2} />
+            <span>{t("oioiAccount.logout")}</span>
           </button>
-
-          <HoverTip content={t("oioiAccount.logout")}>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              disabled={loggingOut}
-              aria-label={t("oioiAccount.logout")}
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#86868b] transition-colors hover:bg-rose-500/[0.08] hover:text-rose-600 disabled:pointer-events-none disabled:opacity-50 dark:hover:text-rose-400"
-            >
-              <LogOut className="h-3.5 w-3.5" strokeWidth={2} />
-            </button>
-          </HoverTip>
         </div>
       </header>
 
@@ -1527,74 +1527,93 @@ export function OiOiAccountPanel({
                   lowBalanceHighlight && "quota-card-highlight",
                 )}
               >
-                {/* Card Header: Plan Title + Inline Frosted Multi-Plan Switcher */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-                        hasSub
-                          ? "bg-amber-400/15 text-amber-500"
-                          : "bg-zinc-200/70 text-zinc-500 dark:bg-white/10 dark:text-zinc-400",
-                      )}
-                    >
-                      <Crown className="h-4 w-4" strokeWidth={2} />
-                    </span>
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate text-base font-semibold tracking-[-0.015em] text-[#1d1d1f] dark:text-white">
-                        {hasSub && activeItem
-                          ? activeItem.planTitle ||
-                            t("oioiAccount.activeSubscriptionFallback")
-                          : subUnavailable
-                            ? t("oioiAccount.subscriptionUnavailable")
-                            : t("oioiAccount.currentSubscription")}
+                {/* Card Header: Plan Title + Left-aligned Multi-Plan Switcher + Right Refresh */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={cn(
+                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
+                          hasSub
+                            ? "bg-amber-400/15 text-amber-500"
+                            : "bg-zinc-200/70 text-zinc-500 dark:bg-white/10 dark:text-zinc-400",
+                        )}
+                      >
+                        <Crown className="h-4 w-4" strokeWidth={2} />
                       </span>
-                      {hasSub && activeSubs.length > 1 ? (
-                        <span className="shrink-0 rounded-full bg-black/[0.04] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#a1a1a6]">
-                          {t("oioiAccount.activePlanCount", {
-                            count: activeSubs.length,
-                          })}
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-base font-semibold tracking-[-0.015em] text-[#1d1d1f] dark:text-white">
+                          {hasSub && activeItem
+                            ? activeItem.planTitle ||
+                              t("oioiAccount.activeSubscriptionFallback")
+                            : subUnavailable
+                              ? t("oioiAccount.subscriptionUnavailable")
+                              : t("oioiAccount.currentSubscription")}
                         </span>
-                      ) : null}
+                        {hasSub && activeSubs.length > 1 ? (
+                          <span className="shrink-0 rounded-full bg-black/[0.04] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#a1a1a6]">
+                            {t("oioiAccount.activePlanCount", {
+                              count: activeSubs.length,
+                            })}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
+
+                    {hasSub && activeSubs.length > 1 && activeItem ? (
+                      <div
+                        role="tablist"
+                        aria-label={t("oioiAccount.activePlansTabList")}
+                        className="apple-pill-track inline-flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-full p-1"
+                      >
+                        {activeSubs.map((item) => {
+                          const selected = item.id === activeItem.id;
+                          const count = titleCounts.get(item.planTitle) ?? 0;
+                          let tabLabel = item.planTitle;
+                          if (count > 1) {
+                            const nextIdx =
+                              (titleIndexes.get(item.planTitle) ?? 0) + 1;
+                            titleIndexes.set(item.planTitle, nextIdx);
+                            tabLabel = `${item.planTitle} #${nextIdx}`;
+                          }
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={selected}
+                              onClick={() => setSelectedSubId(item.id)}
+                              className={cn(
+                                "max-w-[140px] cursor-pointer truncate rounded-full px-2.5 py-1 text-xs transition-all duration-150",
+                                selected
+                                  ? "bg-white/95 font-semibold text-[#1d1d1f] shadow-sm dark:bg-white/15 dark:text-white"
+                                  : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
+                              )}
+                            >
+                              {tabLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </div>
 
-                  {hasSub && activeSubs.length > 1 && activeItem ? (
-                    <div
-                      role="tablist"
-                      aria-label={t("oioiAccount.activePlansTabList")}
-                      className="apple-pill-track inline-flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-full p-1"
-                    >
-                      {activeSubs.map((item) => {
-                        const selected = item.id === activeItem.id;
-                        const count = titleCounts.get(item.planTitle) ?? 0;
-                        let tabLabel = item.planTitle;
-                        if (count > 1) {
-                          const nextIdx =
-                            (titleIndexes.get(item.planTitle) ?? 0) + 1;
-                          titleIndexes.set(item.planTitle, nextIdx);
-                          tabLabel = `${item.planTitle} #${nextIdx}`;
-                        }
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={selected}
-                            onClick={() => setSelectedSubId(item.id)}
-                            className={cn(
-                              "max-w-[140px] cursor-pointer truncate rounded-full px-3 py-1 text-xs transition-all duration-150",
-                              selected
-                                ? "bg-white/95 font-semibold text-[#1d1d1f] shadow-sm dark:bg-white/15 dark:text-white"
-                                : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
-                            )}
-                          >
-                            {tabLabel}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => void loadBootstrap(false)}
+                    disabled={syncing}
+                    title={t("oioiAccount.refreshStatusTip")}
+                    className="ml-auto inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#515154] transition-all hover:bg-black/[0.04] hover:text-[#1d1d1f] disabled:pointer-events-none disabled:opacity-50 dark:text-[#a1a1a6] dark:hover:bg-white/[0.08] dark:hover:text-white"
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "h-3.5 w-3.5 opacity-75",
+                        syncing && "animate-spin",
+                      )}
+                      strokeWidth={2}
+                    />
+                    <span>{t("oioiAccount.resync")}</span>
+                  </button>
                 </div>
 
                 {/* Inner Quota Display Area */}

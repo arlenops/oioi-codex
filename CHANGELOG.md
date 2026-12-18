@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.37] - 2026-12-18
+
+### Changed
+
+- Refined the account header and subscription card layout in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx): moved the multi-plan switcher capsule left beside the plan title and count badge, placed the **Refresh** button in the subscription card's top-right corner, and replaced the icon-only sign-out trigger in the top bar with a labeled **Sign Out** pill; updated `oioiAccount.resync` and `oioiAccount.logout` copy in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json).
+
 ## [0.4.36] - 2026-12-18
 
 ### Added

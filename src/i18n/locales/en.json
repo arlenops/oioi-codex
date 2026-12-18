@@ -5752,7 +5752,7 @@
     "openingTerminal": "Opening...",
     "enterHome": "Open Home",
     "openHomeFailed": "Failed to open homepage",
-    "resync": "Sync",
+    "resync": "Refresh",
     "logout": "Sign Out",
     "retrySync": "Retry sync",
     "availableQuota": "Available Quota (USD)",

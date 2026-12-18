@@ -1,0 +1,10 @@
+{
+  "version": "0.4.37",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "订阅额度卡片新增右上角刷新按钮，多套餐切换胶囊左移更紧凑",
+      "en": "Moved plan switcher left with a top-right Refresh button and labeled Sign Out action"
+    }
+  ]
+}
