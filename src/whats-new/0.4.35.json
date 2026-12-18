@@ -1,0 +1,20 @@
+{
+  "version": "0.4.35",
+  "items": [
+    {
+      "type": "new",
+      "zh": "未登录与退出后自动展示动态极光丝绸 OAuth 授权锁屏页",
+      "en": "Full-window dynamic aurora silk OAuth lock screen when signed out, with reopen and cancel controls"
+    },
+    {
+      "type": "improve",
+      "zh": "登录后右侧整合为单张 Codex 启动台并升级黑金流光启动按钮",
+      "en": "Unified Codex Launchpad card with metallic gold Top Up and obsidian-gold ripple Launch CTA"
+    },
+    {
+      "type": "improve",
+      "zh": "左侧套餐切换胶囊内嵌标题行，顶部操作栏更精简克制",
+      "en": "Inline frosted plan switcher in the quota header and a quieter top secondary toolbar"
+    }
+  ]
+}

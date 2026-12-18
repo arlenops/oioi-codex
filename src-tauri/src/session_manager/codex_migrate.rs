@@ -1357,7 +1357,7 @@ mod tests {
         .expect("create minimal table");
         conn.execute(
             "INSERT INTO threads (id, rollout_path, created_at, updated_at, source, model_provider, cwd, title, sandbox_policy, approval_mode, creator_account_id) VALUES (?1, ?2, 1, 2, 'vscode', 'openai', '/tmp/app', 'Hello mirror', '{}', 'never', 'acct-old')",
-            ["orig-2", &src_path.to_string_lossy().into_owned()],
+            ["orig-2", src_path.to_string_lossy().as_ref()],
         )
         .expect("insert orig");
         drop(conn);

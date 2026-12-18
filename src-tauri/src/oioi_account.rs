@@ -32,6 +32,7 @@ pub const OIOI_MANAGED_PROVIDER_NAME: &str = "OiOi Codex";
 pub const EMAIL_VERIFICATION_REQUIRED_PREFIX: &str = "EMAIL_VERIFICATION_REQUIRED:";
 pub const DESKTOP_APP_NOT_INSTALLED_PREFIX: &str = "DESKTOP_APP_NOT_INSTALLED:";
 pub const DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX: &str = "DESKTOP_ZH_UNLOCK_REQUIRED:";
+pub const OIOI_LOGIN_CANCELLED_CODE: &str = "OIOI_LOGIN_CANCELLED";
 pub const DESKTOP_INSTALLER_PROGRESS_EVENT: &str = "oioi-desktop-installer-progress";
 const DESKTOP_ZH_FEATURE_CODE: &str = "desktop_zh_launch";
 const DEFAULT_DESKTOP_ZH_PRICE_FEN: i64 = 500;
@@ -52,6 +53,60 @@ static OIOI_SESSION_LOCK: std::sync::LazyLock<Mutex<()>> =
     std::sync::LazyLock::new(|| Mutex::new(()));
 static DESKTOP_INSTALLER_DOWNLOADING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+
+struct PendingLoginControl {
+    id: u64,
+    auth_url: String,
+    cancel_tx: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+static NEXT_LOGIN_ATTEMPT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static PENDING_LOGIN_CONTROL: std::sync::LazyLock<std::sync::Mutex<Option<PendingLoginControl>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
+struct PendingLoginGuard {
+    id: u64,
+}
+
+impl Drop for PendingLoginGuard {
+    fn drop(&mut self) {
+        let mut slot = PENDING_LOGIN_CONTROL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if slot.as_ref().is_some_and(|c| c.id == self.id) {
+            *slot = None;
+        }
+    }
+}
+
+pub fn cancel_pending_login() -> bool {
+    let prev = {
+        let mut slot = PENDING_LOGIN_CONTROL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        slot.take()
+    };
+    if let Some(mut control) = prev {
+        if let Some(tx) = control.cancel_tx.take() {
+            return tx.send(()).is_ok();
+        }
+    }
+    false
+}
+
+pub fn reopen_pending_login(app: &AppHandle) -> Result<bool, String> {
+    let auth_url = {
+        let slot = PENDING_LOGIN_CONTROL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        slot.as_ref().map(|c| c.auth_url.clone())
+    };
+    let Some(auth_url) = auth_url else {
+        return Ok(false);
+    };
+    crate::host_open::open_url(app, &auth_url).map_err(|e| format!("打开系统浏览器失败: {e}"))?;
+    Ok(true)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1637,9 +1692,18 @@ Connection: close\r\n\r\n{}",
     )
 }
 
+#[cfg(test)]
 async fn wait_for_loopback_code(
     listener: TcpListener,
     expected_state: &str,
+) -> Result<String, String> {
+    wait_for_loopback_code_with_cancel(listener, expected_state, None).await
+}
+
+async fn wait_for_loopback_code_with_cancel(
+    listener: TcpListener,
+    expected_state: &str,
+    mut cancel_rx: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> Result<String, String> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(LOGIN_CALLBACK_TIMEOUT_SECS);
     loop {
@@ -1648,7 +1712,15 @@ async fn wait_for_loopback_code(
             return Err("登录授权超时，请重新点击登录".to_string());
         }
         let remaining = deadline - now;
-        let accept_res = tokio::time::timeout(remaining, listener.accept()).await;
+        let accept_res = match cancel_rx.as_mut() {
+            Some(rx) => {
+                tokio::select! {
+                    _ = rx => return Err(OIOI_LOGIN_CANCELLED_CODE.to_string()),
+                    res = tokio::time::timeout(remaining, listener.accept()) => res,
+                }
+            }
+            None => tokio::time::timeout(remaining, listener.accept()).await,
+        };
         let (mut stream, _addr): (_, SocketAddr) = accept_res
             .map_err(|_| "登录授权超时，请重新点击登录".to_string())?
             .map_err(|e| format!("接收登录回调失败: {e}"))?;
@@ -1972,10 +2044,30 @@ pub async fn login_and_bootstrap(
         crate::edition::IS_AGENT_EDITION,
     )?;
 
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let attempt_id = NEXT_LOGIN_ATTEMPT_ID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let prev_control = {
+        let mut slot = PENDING_LOGIN_CONTROL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        slot.replace(PendingLoginControl {
+            id: attempt_id,
+            auth_url: auth_url.as_str().to_string(),
+            cancel_tx: Some(cancel_tx),
+        })
+    };
+    if let Some(mut prev) = prev_control {
+        if let Some(tx) = prev.cancel_tx.take() {
+            let _ = tx.send(());
+        }
+    }
+    let _pending_guard = PendingLoginGuard { id: attempt_id };
+
     crate::host_open::open_url(app, auth_url.as_str())
         .map_err(|e| format!("打开系统浏览器失败: {e}"))?;
 
-    let code = wait_for_loopback_code(listener, &oauth_state).await?;
+    let code = wait_for_loopback_code_with_cancel(listener, &oauth_state, Some(cancel_rx)).await?;
+    drop(_pending_guard);
 
     let client = build_http_client()?;
     let exchange_url = format!("{origin}/api/codex/auth/exchange");
@@ -5324,6 +5416,21 @@ mod tests {
             .expect("join server")
             .expect("should recover code after forged callback");
         assert_eq!(code, "real_code_456");
+    }
+
+    #[tokio::test]
+    async fn wait_for_loopback_code_with_cancel_exits_promptly_when_cancelled() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind loopback test listener");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            wait_for_loopback_code_with_cancel(listener, "expected_state_123", Some(rx)).await
+        });
+
+        tx.send(()).expect("send cancel");
+        let result = server.await.expect("join server");
+        assert_eq!(result.unwrap_err(), OIOI_LOGIN_CANCELLED_CODE);
     }
 
     #[test]

@@ -474,6 +474,7 @@ export type OiOiPortalTicketCategory =
 
 export const EMAIL_VERIFICATION_REQUIRED_PREFIX =
   "EMAIL_VERIFICATION_REQUIRED:";
+export const OIOI_LOGIN_CANCELLED_CODE = "OIOI_LOGIN_CANCELLED";
 
 export interface OiOiPortalTicket {
   id: number;
@@ -524,6 +525,10 @@ export const oioiAccountApi = {
 
   login: (origin?: string): Promise<OiOiBootstrapView> =>
     invoke("oioi_account_login", { origin: origin?.trim() || null }),
+
+  cancelLogin: (): Promise<boolean> => invoke("oioi_account_cancel_login"),
+
+  reopenLogin: (): Promise<boolean> => invoke("oioi_account_reopen_login"),
 
   bootstrap: (): Promise<OiOiBootstrapView> => invoke("oioi_account_bootstrap"),
 

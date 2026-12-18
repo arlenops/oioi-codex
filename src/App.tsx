@@ -108,8 +108,13 @@ import { RefreshAllQuotaButton } from "@/components/settings/auth/RefreshAllQuot
 import { checkToolUpdatesInBackground } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
+import { OiOiAuthGateScreen } from "@/components/oioi/OiOiAuthGateScreen";
 import { restartCodexDesktop } from "@/components/oioi/desktopLaunchFeedback";
-import type { OiOiPortalTicketCategory } from "@/lib/api/oioiAccount";
+import {
+  oioiAccountApi,
+  type OiOiBootstrapView,
+  type OiOiPortalTicketCategory,
+} from "@/lib/api/oioiAccount";
 import { SwitchModePanel } from "@/components/providers/mode/SwitchModePanel";
 import { proxyApi } from "@/lib/api/proxy";
 import type { AppMode, StartupAttachFailure } from "@/types/proxy";
@@ -274,8 +279,34 @@ function App() {
   const [oioiAuthenticated, setOioiAuthenticated] = useState<boolean | null>(
     null,
   );
+  const [oioiInitialOrigin, setOioiInitialOrigin] = useState<
+    string | undefined
+  >(undefined);
+  const [initialOiOiBootstrap, setInitialOiOiBootstrap] =
+    useState<OiOiBootstrapView | null>(null);
   const [oioiLoginRequestNonce, setOioiLoginRequestNonce] = useState(0);
   const [unreadPortalCount, setUnreadPortalCount] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void oioiAccountApi
+      .getSession()
+      .then((sess) => {
+        if (cancelled) return;
+        if (sess.origin) {
+          setOioiInitialOrigin(sess.origin);
+        }
+        setOioiAuthenticated(Boolean(sess.authenticated));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setOioiAuthenticated(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [ticketInitialCategory, setTicketInitialCategory] =
     useState<OiOiPortalTicketCategory>("agent");
   const [ticketCategoryNonce, setTicketCategoryNonce] = useState(0);
@@ -1688,6 +1719,24 @@ function App() {
     ]);
   }, [queryClient]);
 
+  const handleOiOiAuthStateChange = useCallback((authenticated: boolean) => {
+    setOioiAuthenticated(authenticated);
+    if (!authenticated) {
+      setInitialOiOiBootstrap(null);
+    }
+  }, []);
+
+  const handleAuthGateAuthenticated = useCallback(
+    (data: OiOiBootstrapView) => {
+      setOioiInitialOrigin(data.origin);
+      setInitialOiOiBootstrap(data);
+      setOioiAuthenticated(true);
+      setUnreadPortalCount(data.unreadPortalCount ?? 0);
+      handleOiOiProvidersMutated();
+    },
+    [handleOiOiProvidersMutated],
+  );
+
   const handleOiOiSkillsMutated = useCallback(() => {
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: ["skills", "installed"] }),
@@ -1720,6 +1769,9 @@ function App() {
 
   const managedCodexProvider =
     activeApp === "codex" ? providers[OIOI_MANAGED_PROVIDER_ID] : undefined;
+  const oioiTerminalTarget =
+    managedCodexProvider ??
+    (currentProviderId ? providers[currentProviderId] : undefined);
   const managedCurrentModel = useMemo(() => {
     const cfg = managedCodexProvider?.settingsConfig?.config;
     return typeof cfg === "string"
@@ -1814,11 +1866,17 @@ function App() {
                 managedCatalogEntries={managedCatalogEntries}
                 managedBaseUrl={managedBaseUrl}
                 codexAppMode={codexAppModeView?.mode ?? "direct"}
+                initialBootstrap={initialOiOiBootstrap}
                 onProvidersMutated={handleOiOiProvidersMutated}
                 onSkillsMutated={handleOiOiSkillsMutated}
-                onAuthStateChange={setOioiAuthenticated}
+                onAuthStateChange={handleOiOiAuthStateChange}
                 onUnreadPortalCountChange={setUnreadPortalCount}
                 onOpenTickets={openTicketsPage}
+                onOpenTerminal={
+                  oioiTerminalTarget
+                    ? () => setTerminalProvider(oioiTerminalTarget)
+                    : undefined
+                }
                 loginRequestNonce={oioiLoginRequestNonce}
                 modeTabsSlotRef={setOioiModeTabsSlot}
               />
@@ -1860,11 +1918,17 @@ function App() {
               managedCatalogEntries={managedCatalogEntries}
               managedBaseUrl={managedBaseUrl}
               codexAppMode={codexAppModeView?.mode ?? "direct"}
+              initialBootstrap={initialOiOiBootstrap}
               onProvidersMutated={handleOiOiProvidersMutated}
               onSkillsMutated={handleOiOiSkillsMutated}
-              onAuthStateChange={setOioiAuthenticated}
+              onAuthStateChange={handleOiOiAuthStateChange}
               onUnreadPortalCountChange={setUnreadPortalCount}
               onOpenTickets={openTicketsPage}
+              onOpenTerminal={
+                oioiTerminalTarget
+                  ? () => setTerminalProvider(oioiTerminalTarget)
+                  : undefined
+              }
               loginRequestNonce={oioiLoginRequestNonce}
             />
           ) : null}
@@ -2082,7 +2146,7 @@ function App() {
             initialCategory={ticketInitialCategory}
             categoryNonce={ticketCategoryNonce}
             onRequestLogin={handleTicketsRequestLogin}
-            onAuthStateChange={setOioiAuthenticated}
+            onAuthStateChange={handleOiOiAuthStateChange}
             onUnreadCountChange={setUnreadPortalCount}
           />
         );
@@ -2115,6 +2179,19 @@ function App() {
     }
     return isAppPage(currentView) ? renderAppPage() : renderGlobalPage();
   };
+
+  if (oioiAuthenticated !== true) {
+    return (
+      <WindowControlsContext.Provider value={null}>
+        <OiOiAuthGateScreen
+          checkingSession={oioiAuthenticated === null}
+          initialOrigin={oioiInitialOrigin}
+          onAuthenticated={handleAuthGateAuthenticated}
+          windowControls={useAppWindowControls ? <WindowControls /> : null}
+        />
+      </WindowControlsContext.Provider>
+    );
+  }
 
   return (
     <WindowControlsContext.Provider value={null}>

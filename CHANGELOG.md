@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.35] - 2026-12-18
+
+### Added
+
+- Added backend OAuth cancellation and reopen controls (`oioi_account_cancel_login`, `oioi_account_reopen_login`, `OIOI_LOGIN_CANCELLED`) via oneshot cancellation in the loopback waiter ([oioi_account.rs](src-tauri/src/oioi_account.rs), [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), [lib.rs](src-tauri/src/lib.rs), [oioiAccount.ts](src/lib/api/oioiAccount.ts)).
+- Added full-window OAuth lock screen ([OiOiAuthGateScreen.tsx](src/components/oioi/OiOiAuthGateScreen.tsx), [App.tsx](src/App.tsx)) with dynamic aurora silk background, waiting-for-callback reopen/cancel controls, and automatic workspace isolation until signed in ([zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)).
+
+### Changed
+
+- Redesigned the logged-in dashboard ([OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), [index.css](src/index.css)): merged right-hand configuration and launch controls into a single unified **Codex Launchpad** card featuring a metallic gold **Top Up / Redeem** button and an obsidian-gold ripple **Launch Now** CTA, moved the frosted multi-plan switcher inline into the quota card header, and simplified top secondary actions.
+
+### Fixed
+
+- Resolved `--all-targets` Clippy lints (`clippy::type_complexity` and `clippy::unnecessary_to_owned`) in [mcp_image_server.rs](src-tauri/src/mcp_image_server.rs) and [codex_migrate.rs](src-tauri/src/session_manager/codex_migrate.rs).
+
 ## [0.4.34] - 2026-12-18
 
 ### Added

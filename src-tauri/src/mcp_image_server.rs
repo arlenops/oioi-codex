@@ -1282,9 +1282,11 @@ mod tests {
         0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
     ];
 
+    type RecordedImageCall = (String, String, String, Vec<u8>);
+
     #[derive(Clone, Default)]
     struct MockApiState {
-        calls: Arc<Mutex<Vec<(String, String, String, Vec<u8>)>>>,
+        calls: Arc<Mutex<Vec<RecordedImageCall>>>,
     }
 
     async fn start_mock_image_api() -> (String, MockApiState) {

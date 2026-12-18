@@ -1702,6 +1702,8 @@ pub fn run() {
             commands::get_codex_oauth_models,
             commands::oioi_account_get_session,
             commands::oioi_account_login,
+            commands::oioi_account_cancel_login,
+            commands::oioi_account_reopen_login,
             commands::oioi_account_bootstrap,
             commands::oioi_account_status,
             commands::oioi_account_set_model,

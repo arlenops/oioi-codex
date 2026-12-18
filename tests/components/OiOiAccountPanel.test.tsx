@@ -513,25 +513,30 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("$295.00")).toBeInTheDocument();
   });
 
-  it("renders Bento runtime config card, hides removed reset key action, and clears timer on unmount", async () => {
+  it("renders unified Codex launchpad card with black-gold CTA, hides removed reset key action, and clears timer on unmount", async () => {
     const { unmount } = render(<OiOiAccountPanel />);
     await flushTimers();
 
     expect(
       screen.getByText("oioiAccount.autoRefreshQuotaHint"),
     ).toBeInTheDocument();
+    expect(screen.getByText("oioiAccount.launchpadTitle")).toBeInTheDocument();
     expect(
-      screen.getByText("oioiAccount.launchCodexClientDesc"),
+      screen.getByText("oioiAccount.defaultModelShort"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.modelRestartHintShort"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /oioiAccount\.enterHome/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("oioiAccount.runtimeConfigTitle"),
+      screen.getByRole("button", { name: "oioiAccount.rechargeButton" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("oioiAccount.runtimeConfigHint"),
+      screen.getByRole("button", { name: /oioiAccount\.envCheckAction/ }),
     ).toBeInTheDocument();
+    expect(screen.getByText("oioiAccount.envReadyShort")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /oioiAccount\.resetKey|重置密钥/i }),
     ).not.toBeInTheDocument();
@@ -551,6 +556,11 @@ describe("OiOiAccountPanel", () => {
     ).toBeInTheDocument();
     fireEvent.click(modelConfigButton);
     expect(screen.getByTestId("oioi-model-config-dialog")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.rechargeButton" }),
+    );
+    expect(screen.getByTestId("oioi-topup-dialog")).toBeInTheDocument();
 
     unmount();
     await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
