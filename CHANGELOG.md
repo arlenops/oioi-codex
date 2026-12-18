@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.36] - 2026-12-18
+
+### Added
+
+- Added the built-in isolated OAuth WebView login child window (`oioi-oauth-login`) in [oioi_account.rs](src-tauri/src/oioi_account.rs) featuring `incognito(true)` session isolation, strict navigation allowlist (same-origin `/oauth/*`, `/sso/*`, `/auth*`, `/api/auth/*`, and exact loopback `/callback` port), `on_new_window` popup denial, disabled context menu and DevTools shortcuts, edition-aware window title (`OiOi-Codex` / `OiOi-GPT`), and automatic cancellation when the popup is closed by the user; added unit tests for navigation filtering, window title, and attempt-scoped cancellation.
+
+### Changed
+
+- Updated `oioi_account_cancel_login` and `oioi_account_reopen_login` in [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs) and [oioi_account.rs](src-tauri/src/oioi_account.rs) to close, focus, or recreate the in-app OAuth login window while keeping commands async.
+- Updated global window event handling and `tauri-plugin-window-state` denylist in [lib.rs](src-tauri/src/lib.rs) so closing `oioi-oauth-login` never minimizes/exits the app and closing the main window cancels any pending login window.
+- Updated Chinese and English auth-gate UI copy in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json) to match the built-in authorization window workflow.
+
 ## [0.4.35] - 2026-12-18
 
 ### Added

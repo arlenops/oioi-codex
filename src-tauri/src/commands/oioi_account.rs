@@ -25,13 +25,13 @@ pub async fn oioi_account_login(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-pub async fn oioi_account_cancel_login() -> Result<bool, String> {
-    Ok(oioi_account::cancel_pending_login())
+pub async fn oioi_account_cancel_login(app: AppHandle) -> Result<bool, String> {
+    Ok(oioi_account::cancel_pending_login(&app))
 }
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_reopen_login(app: AppHandle) -> Result<bool, String> {
-    oioi_account::reopen_pending_login(&app)
+    oioi_account::reopen_pending_login(&app).await
 }
 
 #[tauri::command(rename_all = "camelCase")]

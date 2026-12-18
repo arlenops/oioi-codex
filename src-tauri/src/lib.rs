@@ -541,12 +541,16 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         // 拦截窗口关闭：根据设置决定是否最小化到托盘
         .on_window_event(|window, event| {
-            // 托盘面板自己处理关闭（只隐藏），不走主窗口的「最小化到托盘 / 退出」
-            if window.label() == tray_panel::PANEL_LABEL {
+            // 托盘面板与内置 OAuth 登录弹窗各自独立处理关闭，不走主窗口的「最小化到托盘 / 退出」
+            if matches!(
+                window.label(),
+                tray_panel::PANEL_LABEL | oioi_account::OIOI_OAUTH_LOGIN_WINDOW_LABEL
+            ) {
                 return;
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 log::info!("收到窗口关闭请求: label={}", window.label());
+                oioi_account::cancel_pending_login(window.app_handle());
                 // 数据库版本过新的恢复模式下没有托盘可唤回，关闭即退出，避免应用隐身后台
                 let in_db_recovery = crate::init_status::get_init_error()
                     .map(|p| p.kind.as_deref() == Some("db_version_too_new"))
@@ -580,7 +584,10 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
-                .with_denylist(&[tray_panel::PANEL_LABEL])
+                .with_denylist(&[
+                    tray_panel::PANEL_LABEL,
+                    oioi_account::OIOI_OAUTH_LOGIN_WINDOW_LABEL,
+                ])
                 .build(),
         )
         .setup(|app| {

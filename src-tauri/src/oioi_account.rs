@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
@@ -33,7 +33,38 @@ pub const EMAIL_VERIFICATION_REQUIRED_PREFIX: &str = "EMAIL_VERIFICATION_REQUIRE
 pub const DESKTOP_APP_NOT_INSTALLED_PREFIX: &str = "DESKTOP_APP_NOT_INSTALLED:";
 pub const DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX: &str = "DESKTOP_ZH_UNLOCK_REQUIRED:";
 pub const OIOI_LOGIN_CANCELLED_CODE: &str = "OIOI_LOGIN_CANCELLED";
+pub const OIOI_OAUTH_LOGIN_WINDOW_LABEL: &str = "oioi-oauth-login";
 pub const DESKTOP_INSTALLER_PROGRESS_EVENT: &str = "oioi-desktop-installer-progress";
+const OIOI_OAUTH_LOGIN_WINDOW_WIDTH: f64 = 500.0;
+const OIOI_OAUTH_LOGIN_WINDOW_HEIGHT: f64 = 680.0;
+const OIOI_OAUTH_LOGIN_WINDOW_MIN_WIDTH: f64 = 420.0;
+const OIOI_OAUTH_LOGIN_WINDOW_MIN_HEIGHT: f64 = 560.0;
+const OAUTH_LOGIN_LOCKDOWN_INIT_SCRIPT: &str = r#"
+(function () {
+  document.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    var key = (e.key || '').toUpperCase();
+    var mod = e.ctrlKey || e.metaKey;
+    if (key === 'F12') {
+      e.preventDefault();
+      e.stopPropagation();
+      return false;
+    }
+    if (mod && e.shiftKey && (key === 'I' || key === 'J' || key === 'C')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return false;
+    }
+    if (mod && !e.shiftKey && key === 'U') {
+      e.preventDefault();
+      e.stopPropagation();
+      return false;
+    }
+  }, true);
+})();
+"#;
 const DESKTOP_ZH_FEATURE_CODE: &str = "desktop_zh_launch";
 const DEFAULT_DESKTOP_ZH_PRICE_FEN: i64 = 500;
 const DESKTOP_ZH_ENTITLEMENT_SIG_DOMAIN: &str = "oioi-codex:desktop_zh_entitlement:v1";
@@ -57,6 +88,8 @@ static DESKTOP_INSTALLER_DOWNLOADING: std::sync::atomic::AtomicBool =
 struct PendingLoginControl {
     id: u64,
     auth_url: String,
+    origin: String,
+    callback_port: u16,
     cancel_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -66,25 +99,117 @@ static PENDING_LOGIN_CONTROL: std::sync::LazyLock<std::sync::Mutex<Option<Pendin
 
 struct PendingLoginGuard {
     id: u64,
+    app: AppHandle,
 }
 
 impl Drop for PendingLoginGuard {
     fn drop(&mut self) {
-        let mut slot = PENDING_LOGIN_CONTROL
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if slot.as_ref().is_some_and(|c| c.id == self.id) {
-            *slot = None;
+        let cleared = {
+            let mut slot = PENDING_LOGIN_CONTROL
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_some_and(|c| c.id == self.id) {
+                *slot = None;
+                true
+            } else {
+                false
+            }
+        };
+        if cleared {
+            close_oauth_login_window(&self.app, true);
         }
     }
 }
 
-pub fn cancel_pending_login() -> bool {
+fn oauth_login_window_title() -> String {
+    format!("{} 账号登录", crate::edition::APP_DISPLAY_NAME)
+}
+
+fn is_allowed_oauth_login_origin(url: &Url, expected: &Url) -> bool {
+    if url.scheme() != expected.scheme()
+        || url.port_or_known_default() != expected.port_or_known_default()
+    {
+        return false;
+    }
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    let Some(expected_host) = expected.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    if host == expected_host {
+        return true;
+    }
+    (OFFICIAL_OIOI_HOSTS.contains(&host.as_str())
+        && OFFICIAL_OIOI_HOSTS.contains(&expected_host.as_str()))
+        || (DEV_OIOI_HOSTS.contains(&host.as_str())
+            && DEV_OIOI_HOSTS.contains(&expected_host.as_str()))
+}
+
+fn is_allowed_oauth_login_path(path: &str) -> bool {
+    let normalized = path.trim_end_matches('/');
+    let normalized = if normalized.is_empty() {
+        "/"
+    } else {
+        normalized
+    };
+    normalized == "/oauth/authorize"
+        || normalized.starts_with("/oauth/")
+        || normalized == "/sso/login"
+        || normalized.starts_with("/sso/")
+        || normalized == "/auth"
+        || normalized.starts_with("/auth/")
+        || normalized.starts_with("/api/auth/")
+}
+
+fn is_allowed_oauth_login_navigation(url: &Url, expected_origin: &str, callback_port: u16) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    if url.scheme() == "http"
+        && url.host_str() == Some("127.0.0.1")
+        && url.port() == Some(callback_port)
+        && url.path() == "/callback"
+    {
+        return true;
+    }
+    let Ok(expected) = Url::parse(expected_origin) else {
+        return false;
+    };
+    is_allowed_oauth_login_origin(url, &expected) && is_allowed_oauth_login_path(url.path())
+}
+
+fn focus_main_window_if_visible(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        if main.is_visible().unwrap_or(false) {
+            let _ = main.unminimize();
+            let _ = main.set_focus();
+        }
+    }
+}
+
+fn close_oauth_login_window(app: &AppHandle, focus_main: bool) {
+    if let Some(window) = app.get_webview_window(OIOI_OAUTH_LOGIN_WINDOW_LABEL) {
+        let _ = window.destroy();
+    }
+    if focus_main {
+        focus_main_window_if_visible(app);
+    }
+}
+
+fn cancel_pending_login_for_attempt(attempt_id: u64) -> bool {
     let prev = {
         let mut slot = PENDING_LOGIN_CONTROL
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        slot.take()
+        if slot.as_ref().is_some_and(|c| c.id == attempt_id) {
+            slot.take()
+        } else {
+            None
+        }
     };
     if let Some(mut control) = prev {
         if let Some(tx) = control.cancel_tx.take() {
@@ -94,17 +219,117 @@ pub fn cancel_pending_login() -> bool {
     false
 }
 
-pub fn reopen_pending_login(app: &AppHandle) -> Result<bool, String> {
-    let auth_url = {
+async fn open_oauth_login_window(
+    app: &AppHandle,
+    attempt_id: u64,
+    auth_url: &Url,
+    expected_origin: &str,
+    callback_port: u16,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window(OIOI_OAUTH_LOGIN_WINDOW_LABEL) {
+        let _ = existing.destroy();
+        for _ in 0..20 {
+            if app
+                .get_webview_window(OIOI_OAUTH_LOGIN_WINDOW_LABEL)
+                .is_none()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    let allowed_origin = expected_origin.to_string();
+    let app_handle_for_event = app.clone();
+    let window = WebviewWindowBuilder::new(
+        app,
+        OIOI_OAUTH_LOGIN_WINDOW_LABEL,
+        WebviewUrl::External(auth_url.clone()),
+    )
+    .title(oauth_login_window_title())
+    .inner_size(
+        OIOI_OAUTH_LOGIN_WINDOW_WIDTH,
+        OIOI_OAUTH_LOGIN_WINDOW_HEIGHT,
+    )
+    .min_inner_size(
+        OIOI_OAUTH_LOGIN_WINDOW_MIN_WIDTH,
+        OIOI_OAUTH_LOGIN_WINDOW_MIN_HEIGHT,
+    )
+    .center()
+    .resizable(true)
+    .maximizable(false)
+    .minimizable(false)
+    .focused(true)
+    .incognito(true)
+    .devtools(false)
+    .initialization_script(OAUTH_LOGIN_LOCKDOWN_INIT_SCRIPT)
+    .on_navigation(move |url| {
+        let allowed = is_allowed_oauth_login_navigation(url, &allowed_origin, callback_port);
+        if !allowed {
+            log::warn!("已拦截内置登录窗口越界跳转: {}", url);
+        }
+        allowed
+    })
+    .on_new_window(|url, _features| {
+        log::warn!("已拦截内置登录窗口弹窗请求: {}", url);
+        tauri::webview::NewWindowResponse::Deny
+    })
+    .build()
+    .map_err(|e| format!("创建内置登录窗口失败: {e}"))?;
+
+    window.on_window_event(move |event| {
+        if matches!(
+            event,
+            tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+        ) && cancel_pending_login_for_attempt(attempt_id)
+        {
+            focus_main_window_if_visible(&app_handle_for_event);
+        }
+    });
+
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
+}
+
+pub fn cancel_pending_login(app: &AppHandle) -> bool {
+    let prev = {
+        let mut slot = PENDING_LOGIN_CONTROL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        slot.take()
+    };
+    close_oauth_login_window(app, true);
+    if let Some(mut control) = prev {
+        if let Some(tx) = control.cancel_tx.take() {
+            return tx.send(()).is_ok();
+        }
+    }
+    false
+}
+
+pub async fn reopen_pending_login(app: &AppHandle) -> Result<bool, String> {
+    if let Some(window) = app.get_webview_window(OIOI_OAUTH_LOGIN_WINDOW_LABEL) {
+        let _ = window.unminimize();
+        window
+            .show()
+            .map_err(|e| format!("显示内置登录窗口失败: {e}"))?;
+        let _ = window.set_focus();
+        return Ok(true);
+    }
+
+    let pending = {
         let slot = PENDING_LOGIN_CONTROL
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        slot.as_ref().map(|c| c.auth_url.clone())
+        slot.as_ref()
+            .map(|c| (c.id, c.auth_url.clone(), c.origin.clone(), c.callback_port))
     };
-    let Some(auth_url) = auth_url else {
+    let Some((attempt_id, auth_url_raw, origin, callback_port)) = pending else {
         return Ok(false);
     };
-    crate::host_open::open_url(app, &auth_url).map_err(|e| format!("打开系统浏览器失败: {e}"))?;
+    let auth_url = Url::parse(&auth_url_raw).map_err(|e| format!("解析登录地址失败: {e}"))?;
+    open_oauth_login_window(app, attempt_id, &auth_url, &origin, callback_port).await?;
     Ok(true)
 }
 
@@ -1804,9 +2029,8 @@ async fn wait_for_loopback_code_with_cancel(
             return Err("登录回调缺少授权码".to_string());
         };
 
-        let success_msg = crate::edition::apply_brand_name(
-            "已登录 OiOi-Codex 桌面端，正在自动同步配置。您可以安全关闭此浏览器页面。",
-        );
+        let success_msg =
+            crate::edition::apply_brand_name("已登录 OiOi-Codex 桌面端，正在自动返回并同步配置。");
         let _ = stream
             .write_all(html_page_response("200 OK", "OiOi 账号授权成功", &success_msg).as_bytes())
             .await;
@@ -2053,6 +2277,8 @@ pub async fn login_and_bootstrap(
         slot.replace(PendingLoginControl {
             id: attempt_id,
             auth_url: auth_url.as_str().to_string(),
+            origin: origin.clone(),
+            callback_port: port,
             cancel_tx: Some(cancel_tx),
         })
     };
@@ -2061,10 +2287,19 @@ pub async fn login_and_bootstrap(
             let _ = tx.send(());
         }
     }
-    let _pending_guard = PendingLoginGuard { id: attempt_id };
+    let _pending_guard = PendingLoginGuard {
+        id: attempt_id,
+        app: app.clone(),
+    };
 
-    crate::host_open::open_url(app, auth_url.as_str())
-        .map_err(|e| format!("打开系统浏览器失败: {e}"))?;
+    if let Err(err) = open_oauth_login_window(app, attempt_id, &auth_url, &origin, port).await {
+        if crate::edition::IS_AGENT_EDITION {
+            return Err(format!("打开内置登录窗口失败: {err}"));
+        }
+        log::warn!("内置登录窗口创建失败，回退系统浏览器: {err}");
+        crate::host_open::open_url(app, auth_url.as_str())
+            .map_err(|e| format!("打开登录窗口与系统浏览器均失败: {e}"))?;
+    }
 
     let code = wait_for_loopback_code_with_cancel(listener, &oauth_state, Some(cancel_rx)).await?;
     drop(_pending_guard);
@@ -6734,5 +6969,97 @@ mod tests {
         assert_eq!(history.items[0].status, "redeemed");
         assert_eq!(history.items[1].status, "fulfill_failed");
         assert_eq!(history.items[1].fulfill_error, "upstream timeout");
+    }
+
+    #[test]
+    fn oauth_login_navigation_allows_only_expected_auth_and_loopback_urls() {
+        let port = 54321;
+        let allowed = [
+            "about:blank",
+            "https://oioiart.com/oauth/authorize?response_type=code&client_id=oioi-codex",
+            "https://www.oioiart.com/sso/login?returnTo=%2Foauth%2Fauthorize&channel=agent",
+            "https://oioiart.com/sso/login/",
+            "https://oioiart.com/auth",
+            "https://oioiart.com/auth/register",
+            "https://oioiart.com/api/auth/sso-context",
+            "http://127.0.0.1:54321/callback?code=abc&state=xyz",
+        ];
+        for raw in allowed {
+            let parsed = Url::parse(raw).expect("valid allowed test url");
+            assert!(
+                is_allowed_oauth_login_navigation(&parsed, "https://oioiart.com", port),
+                "expected allowed url: {raw}"
+            );
+        }
+
+        let dev_parsed =
+            Url::parse("http://127.0.0.1:8080/sso/login?returnTo=%2Foauth%2Fauthorize")
+                .expect("valid dev url");
+        assert!(is_allowed_oauth_login_navigation(
+            &dev_parsed,
+            "http://127.0.0.1:8080",
+            port
+        ));
+
+        let blocked = [
+            "https://oioiart.com/",
+            "https://oioiart.com/pricing",
+            "https://oioiart.com/app/codex",
+            "https://oioiart.com/oauth/../pricing",
+            "https://evil.com/sso/login",
+            "https://oioiart.com@evil.com/sso/login",
+            "https://user:pass@oioiart.com/sso/login",
+            "https://oioiart.com:8443/sso/login",
+            "http://oioiart.com/sso/login",
+            "http://127.0.0.1:9999/callback?code=abc",
+            "http://127.0.0.1:54321/other",
+            "http://localhost:54321/callback?code=abc",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "tauri://localhost/index.html",
+        ];
+        for raw in blocked {
+            let parsed = Url::parse(raw).expect("valid blocked test url");
+            assert!(
+                !is_allowed_oauth_login_navigation(&parsed, "https://oioiart.com", port),
+                "expected blocked url: {raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn oauth_login_window_title_reflects_edition_display_name() {
+        let title = oauth_login_window_title();
+        assert!(title.contains(crate::edition::APP_DISPLAY_NAME));
+        assert!(title.ends_with("账号登录"));
+    }
+
+    #[test]
+    fn cancel_pending_login_for_attempt_ignores_mismatched_attempt() {
+        let mut slot = PENDING_LOGIN_CONTROL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let saved = slot.take();
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let attempt_id = 9_999_001;
+        *slot = Some(PendingLoginControl {
+            id: attempt_id,
+            auth_url: "https://oioiart.com/oauth/authorize".to_string(),
+            origin: "https://oioiart.com".to_string(),
+            callback_port: 54321,
+            cancel_tx: Some(tx),
+        });
+        drop(slot);
+
+        assert!(!cancel_pending_login_for_attempt(attempt_id + 1));
+        assert!(rx.try_recv().is_err());
+
+        assert!(cancel_pending_login_for_attempt(attempt_id));
+        assert!(rx.try_recv().is_ok());
+
+        let mut slot = PENDING_LOGIN_CONTROL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *slot = saved;
     }
 }

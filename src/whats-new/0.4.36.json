@@ -1,0 +1,15 @@
+{
+  "version": "0.4.36",
+  "items": [
+    {
+      "type": "new",
+      "zh": "OAuth 登录升级为客户端内置安全窗口，全程无需跳出浏览器",
+      "en": "Built-in isolated OAuth sign-in window replaces external browser redirect for seamless login"
+    },
+    {
+      "type": "improve",
+      "zh": "登录弹窗启用无痕隔离与导航白名单，支持一键置顶与关闭即取消",
+      "en": "Incognito login window with URL allowlist, focus-on-reopen, and instant cancel on close"
+    }
+  ]
+}
