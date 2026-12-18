@@ -896,7 +896,8 @@ html[data-density="comfortable"] .auth-quota-refresh {
   .codex-silk-wave-2,
   .hero-ripple-ring,
   .hero-ambient-aura,
-  .hero-launch-btn::after {
+  .hero-launch-btn::after,
+  .tour-spotlight-ring {
     animation: none !important;
   }
 }
@@ -1763,4 +1764,30 @@ html[data-density="comfortable"] .auth-quota-refresh {
 
 .quota-refill-glow {
   animation: oioi-quota-card-form 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes oioi-tour-ring-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(59, 130, 246, 0.85),
+      0 0 0 6px rgba(59, 130, 246, 0.18),
+      0 14px 36px -8px rgba(37, 99, 235, 0.28);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(96, 165, 250, 0.95),
+      0 0 0 10px rgba(59, 130, 246, 0.26),
+      0 18px 44px -6px rgba(37, 99, 235, 0.38);
+  }
+}
+
+.tour-spotlight-ring {
+  border-radius: 18px;
+  transition:
+    top 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: oioi-tour-ring-pulse 2.2s ease-in-out infinite;
 }

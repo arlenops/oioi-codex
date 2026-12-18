@@ -853,6 +853,7 @@ export function ProviderList({
 
         <div
           id="compute-mode-section"
+          data-tour="oioi-compute-mode"
           className="apple-surface overflow-hidden rounded-[26px] transition-all"
         >
           <button

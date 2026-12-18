@@ -552,8 +552,8 @@ describe("OiOiAccountPanel", () => {
       screen.getByText("oioiAccount.modelConfigDefaultBadge"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("oioiAccount.modelConfigAddPill"),
-    ).toBeInTheDocument();
+      screen.queryByText("oioiAccount.modelConfigAddPill"),
+    ).not.toBeInTheDocument();
     fireEvent.click(modelConfigButton);
     expect(screen.getByTestId("oioi-model-config-dialog")).toBeInTheDocument();
 
@@ -568,6 +568,7 @@ describe("OiOiAccountPanel", () => {
 
     const { unmount: unmountCatalog } = render(
       <OiOiAccountPanel
+        codexAppMode="route"
         managedCurrentModel="gemini-4-carbon"
         managedCatalogModels={[
           "gemini-4-carbon",
@@ -583,10 +584,13 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.getByText("oioiAccount.modelConfigCount:3"),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.modelConfigAddPill"),
+    ).toBeInTheDocument();
     unmountCatalog();
   });
 
-  it("opens quick guide dialog and launches model config from its primary action", async () => {
+  it("opens quick guide spotlight tour, advances steps, and launches model config", async () => {
     render(<OiOiAccountPanel />);
     await flushTimers();
 
@@ -595,9 +599,18 @@ describe("OiOiAccountPanel", () => {
     );
     const guideDialog = screen.getByTestId("oioi-quick-guide-dialog");
     expect(guideDialog).toBeInTheDocument();
+    expect(guideDialog).toHaveAttribute("data-tour-step", "quota-card");
     expect(
       screen.getByText("oioiAccount.quickGuideTitle:OiOi-Codex"),
     ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.quickGuideNext" }),
+    );
+    expect(screen.getByTestId("oioi-quick-guide-dialog")).toHaveAttribute(
+      "data-tour-step",
+      "model-selector",
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "oioiAccount.quickGuideAddModel" }),

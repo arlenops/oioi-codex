@@ -1,0 +1,20 @@
+{
+  "version": "0.4.38",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新手引导升级为分步聚光灯高亮小窗，逐区讲解工作台核心功能",
+      "en": "Interactive spotlight guided tour with floating tooltips across core workspace sections"
+    },
+    {
+      "type": "improve",
+      "zh": "原生官网模式改名为「Codex模式」，仅更多模型模式展示添加模型",
+      "en": "Renamed Official Native to Codex Mode and show + Add Model only in More Models mode"
+    },
+    {
+      "type": "improve",
+      "zh": "Codex官方版卡片图标升级为官方白底黑标风格",
+      "en": "Updated Codex Official mode card icon to the crisp monochrome official app logo style"
+    }
+  ]
+}

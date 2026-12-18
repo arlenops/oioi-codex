@@ -1332,6 +1332,7 @@ export function OiOiAccountPanel({
         {modeTabsSlotRef ? (
           <div
             ref={modeTabsSlotRef}
+            data-tour="oioi-mode-tabs"
             className="order-3 flex w-full flex-wrap items-center justify-center gap-1.5 empty:hidden lg:order-2 lg:w-auto"
           />
         ) : null}
@@ -1520,6 +1521,7 @@ export function OiOiAccountPanel({
             return (
               <div
                 id="oioi-quota-card"
+                data-tour="oioi-quota-card"
                 ref={quotaCardRef}
                 className={cn(
                   BENTO_CARD_CLASS,
@@ -2175,7 +2177,7 @@ export function OiOiAccountPanel({
             {/* Middle Config Group: Full-Width Model Selector + Inline Feature Switches */}
             <div className="my-auto space-y-3">
               {/* 1. Full-Width Model Selector */}
-              <div className="space-y-1.5">
+              <div data-tour="oioi-model-selector" className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 px-0.5">
                   <span
                     title={t("oioiAccount.modelConfigLabel")}
@@ -2207,15 +2209,20 @@ export function OiOiAccountPanel({
                         t("oioiAccount.defaultModelPlaceholder")}
                     </span>
                   </span>
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500/10 dark:text-blue-400">
-                    <Plus className="h-3 w-3 shrink-0" strokeWidth={2.4} />
-                    <span>{t("oioiAccount.modelConfigAddPill")}</span>
-                  </span>
+                  {codexAppMode !== "direct" ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500/10 dark:text-blue-400">
+                      <Plus className="h-3 w-3 shrink-0" strokeWidth={2.4} />
+                      <span>{t("oioiAccount.modelConfigAddPill")}</span>
+                    </span>
+                  ) : null}
                 </button>
               </div>
 
               {/* 2. Quiet Inline Feature Switches */}
-              <div className="apple-inner-card grid grid-cols-1 gap-2.5 rounded-xl px-3.5 py-2.5 sm:grid-cols-2">
+              <div
+                data-tour="oioi-feature-switches"
+                className="apple-inner-card grid grid-cols-1 gap-2.5 rounded-xl px-3.5 py-2.5 sm:grid-cols-2"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
@@ -2296,7 +2303,7 @@ export function OiOiAccountPanel({
             </div>
 
             {/* Hero Action Row: Metallic Gold Recharge/Redeem + Obsidian-Gold Launch CTA */}
-            <div className="space-y-2.5 pt-1">
+            <div data-tour="oioi-launch-actions" className="space-y-2.5 pt-1">
               <div className="grid grid-cols-12 items-center gap-3">
                 <button
                   type="button"
@@ -2438,6 +2445,8 @@ export function OiOiAccountPanel({
         open={quickGuideOpen}
         onOpenChange={setQuickGuideOpen}
         onOpenModelConfig={() => setModelConfigOpen(true)}
+        onOpenEnvCheck={() => setEnvCheckOpen(true)}
+        codexAppMode={codexAppMode}
       />
 
       <OiOiLowBalanceDialog

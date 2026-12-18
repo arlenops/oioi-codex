@@ -92,7 +92,7 @@ export function CodexModeIcon({
 }) {
   const sizeClass =
     size === "sm" ? "h-10 w-10 rounded-xl" : "h-12 w-12 rounded-[14px]";
-  const svgClass = size === "sm" ? "h-5 w-5" : "h-6 w-6";
+  const svgClass = size === "sm" ? "h-[26px] w-[26px]" : "h-8 w-8";
 
   if (kind === "mirror") {
     return (
@@ -108,7 +108,7 @@ export function CodexModeIcon({
   return (
     <div
       aria-hidden="true"
-      className={`flex ${sizeClass} shrink-0 items-center justify-center border border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400`}
+      className={`flex ${sizeClass} shrink-0 items-center justify-center bg-white text-[#0d0d0d] shadow-sm ring-1 ring-black/[0.08] dark:bg-white dark:text-[#0d0d0d] dark:ring-white/15`}
     >
       <svg
         className={svgClass}
