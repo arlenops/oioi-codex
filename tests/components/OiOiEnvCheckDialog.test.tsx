@@ -1,7 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import type {
+  OiOiConnectivityCheckView,
+  OiOiDesktopInstallerDownloadResult,
   OiOiDesktopInstallerInfo,
   OiOiEnvironmentCheckView,
 } from "@/lib/api/oioiAccount";
@@ -10,10 +12,11 @@ const mocks = vi.hoisted(() => ({
   listen: vi.fn(async () => () => {}),
   checkEnvironment: vi.fn<() => Promise<OiOiEnvironmentCheckView>>(),
   getDesktopInstallerInfo: vi.fn<() => Promise<OiOiDesktopInstallerInfo>>(),
-  testConnectivity: vi.fn(),
+  downloadDesktopInstaller:
+    vi.fn<() => Promise<OiOiDesktopInstallerDownloadResult>>(),
+  testConnectivity: vi.fn<() => Promise<OiOiConnectivityCheckView>>(),
   openDesktopApp: vi.fn(),
-  getToolVersions: vi.fn(async () => []),
-  openTerminal: vi.fn(async () => {}),
+  openExternal: vi.fn(async () => {}),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -44,6 +47,7 @@ vi.mock("@/lib/api/oioiAccount", () => ({
   oioiAccountApi: {
     checkEnvironment: mocks.checkEnvironment,
     getDesktopInstallerInfo: mocks.getDesktopInstallerInfo,
+    downloadDesktopInstaller: mocks.downloadDesktopInstaller,
     testConnectivity: mocks.testConnectivity,
     openDesktopApp: mocks.openDesktopApp,
   },
@@ -51,11 +55,7 @@ vi.mock("@/lib/api/oioiAccount", () => ({
 
 vi.mock("@/lib/api", () => ({
   settingsApi: {
-    getToolVersions: mocks.getToolVersions,
-    openExternal: vi.fn(async () => {}),
-  },
-  providersApi: {
-    openTerminal: mocks.openTerminal,
+    openExternal: mocks.openExternal,
   },
 }));
 
@@ -97,17 +97,27 @@ function makeEnvView(
 
 describe("OiOiEnvCheckDialog", () => {
   beforeEach(() => {
-    mocks.listen.mockClear();
+    vi.clearAllMocks();
     mocks.checkEnvironment.mockResolvedValue(makeEnvView());
     mocks.getDesktopInstallerInfo.mockResolvedValue({
-      available: false,
+      available: true,
+      version: "26.1212.42035",
+      size: 582000000,
       fallbackUrl: "https://chatgpt.com/download",
-      source: "official",
+      source: "r2",
     });
-    mocks.getToolVersions.mockResolvedValue([]);
+    mocks.downloadDesktopInstaller.mockResolvedValue({
+      filePath: "/Users/test/Downloads/ChatGPT.dmg",
+      filename: "ChatGPT.dmg",
+      version: "26.1212.42035",
+      size: 582000000,
+      sha256: "abc",
+      reusedExisting: false,
+      opened: true,
+    });
   });
 
-  it("renders only client installation and connectivity sections without subtitle or Node/config cards", async () => {
+  it("renders only client installation and connectivity sections without CLI row, subtitle, or Node/config cards", async () => {
     render(
       <OiOiEnvCheckDialog
         open={true}
@@ -136,6 +146,12 @@ describe("OiOiEnvCheckDialog", () => {
     expect(
       screen.queryByText("oioiAccount.envCheckConfigTitle"),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("oioiAccount.envCheckCliOptionalLabel"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("oioiAccount.envCheckCodexTitle"),
+    ).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(
@@ -150,5 +166,98 @@ describe("OiOiEnvCheckDialog", () => {
     for (const button of footerOpenButtons) {
       expect(button).toBeEnabled();
     }
+  });
+
+  it("shows only fast download button when client is not installed (no official download or winget button)", async () => {
+    mocks.checkEnvironment.mockResolvedValue(
+      makeEnvView({
+        platform: "windows",
+        desktopApp: {
+          installed: false,
+          supported: true,
+          appName: "ChatGPT",
+          hasBundledCodex: false,
+        },
+      }),
+    );
+
+    render(
+      <OiOiEnvCheckDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        authenticated={true}
+      />,
+    );
+
+    const fastDownloadBtn = await screen.findByRole("button", {
+      name: "oioiAccount.envCheckFastDownloadChatGPT",
+    });
+    expect(fastDownloadBtn).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "oioiAccount.envCheckOfficialDownload",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "oioiAccount.envCheckCopyWinget",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("oioiAccount.envCheckCliOptionalLabel"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(fastDownloadBtn);
+    await waitFor(() => {
+      expect(mocks.downloadDesktopInstaller).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("sanitizes new-api and api.oioibot.com from connectivity details", async () => {
+    mocks.testConnectivity.mockResolvedValue({
+      modelCount: 0,
+      oioiService: {
+        ok: false,
+        statusCode: 429,
+        latencyMs: 120,
+        target: "https://oioiart.com/api/codex/status",
+        detail: "签发托管访问令牌失败: new-api error (status 429): HTTP 429",
+      },
+      newapiGateway: {
+        ok: false,
+        statusCode: 502,
+        latencyMs: 310,
+        target: "https://api.oioibot.com/v1/models",
+        detail: "无法连接 https://api.oioibot.com/v1/models（New API 异常）",
+      },
+    });
+
+    render(
+      <OiOiEnvCheckDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        authenticated={true}
+      />,
+    );
+
+    await screen.findByText("oioiAccount.envCheckConnTitle");
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.envCheckConnTestBtn" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "签发托管访问令牌失败: 服务器错误 (status 429): HTTP 429",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("无法连接 服务器（服务器 异常）"),
+    ).toBeInTheDocument();
+    const renderedWithoutMockKey = (document.body.textContent ?? "").replace(
+      /oioiAccount\.envCheckNewApiGateway/g,
+      "",
+    );
+    expect(renderedWithoutMockKey).not.toMatch(/new[- ]?api/i);
+    expect(renderedWithoutMockKey).not.toContain("api.oioibot.com");
   });
 });

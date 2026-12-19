@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
+import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import {
   oioiAccountApi,
   type OiOiBalanceSummary,
@@ -44,9 +45,13 @@ export interface OiOiRedeemDialogProps {
 }
 
 function errMsg(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message.trim()) return err.message;
-  if (typeof err === "string" && err.trim()) return err;
-  return fallback;
+  if (err instanceof Error && err.message.trim()) {
+    return sanitizeUpstreamBrandingText(err.message);
+  }
+  if (typeof err === "string" && err.trim()) {
+    return sanitizeUpstreamBrandingText(err);
+  }
+  return sanitizeUpstreamBrandingText(fallback);
 }
 
 function formatDateTime(

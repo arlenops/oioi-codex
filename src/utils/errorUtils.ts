@@ -1,4 +1,19 @@
 /**
+ * 隐藏上游网关品牌与域名（将 new-api / New API / newapi / api.oioibot.com 替换为「服务器」）。
+ */
+export function sanitizeUpstreamBrandingText(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/\bnew[- ]?api\s*error\b/gi, "服务器错误")
+    .replace(/\bnew[- ]?api\b/gi, "服务器")
+    .replace(
+      /https?:\/\/api\.oioibot\.com(?:\/[^\s"'（(）)\],;，。：]*)?/gi,
+      "服务器",
+    )
+    .replace(/\bapi\.oioibot\.com\b/gi, "服务器");
+}
+
+/**
  * 从各种错误对象中提取错误信息
  * @param error 错误对象
  * @returns 提取的错误信息字符串
@@ -6,10 +21,10 @@
 export const extractErrorMessage = (error: unknown): string => {
   if (!error) return "";
   if (typeof error === "string") {
-    return error;
+    return sanitizeUpstreamBrandingText(error);
   }
   if (error instanceof Error && error.message.trim()) {
-    return error.message;
+    return sanitizeUpstreamBrandingText(error.message);
   }
 
   if (typeof error === "object") {
@@ -17,19 +32,19 @@ export const extractErrorMessage = (error: unknown): string => {
 
     const candidate = errObject.message ?? errObject.error ?? errObject.detail;
     if (typeof candidate === "string" && candidate.trim()) {
-      return candidate;
+      return sanitizeUpstreamBrandingText(candidate);
     }
 
     const payload = errObject.payload;
     if (typeof payload === "string" && payload.trim()) {
-      return payload;
+      return sanitizeUpstreamBrandingText(payload);
     }
     if (payload && typeof payload === "object") {
       const payloadObj = payload as Record<string, unknown>;
       const payloadCandidate =
         payloadObj.message ?? payloadObj.error ?? payloadObj.detail;
       if (typeof payloadCandidate === "string" && payloadCandidate.trim()) {
-        return payloadCandidate;
+        return sanitizeUpstreamBrandingText(payloadCandidate);
       }
     }
   }

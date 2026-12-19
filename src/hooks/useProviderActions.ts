@@ -34,6 +34,7 @@ import { getRoutingReason } from "@/utils/routingReason";
 import { logFrontendInfo } from "@/lib/frontendLogger";
 import { codexHistorySplitToastExtras } from "@/utils/codexHistorySplitHint";
 import { appHas } from "@/config/appSpecs";
+import { syncCodexImageCapabilityForProvider } from "@/components/oioi/imageCapabilitySync";
 
 export interface CodexSplitToastCallbacks {
   onOpenSessions?: () => void;
@@ -233,6 +234,18 @@ export function useProviderActions(
       try {
         const result = await switchProviderMutation.mutateAsync(provider.id);
         await syncClaudePlugin(provider);
+        if (activeApp === "codex") {
+          try {
+            await syncCodexImageCapabilityForProvider(provider);
+            void queryClient.invalidateQueries({ queryKey: ["skills"] });
+            void queryClient.invalidateQueries({ queryKey: ["mcp"] });
+          } catch (error) {
+            console.warn(
+              "[SWITCH] Failed to sync Codex image capability:",
+              error,
+            );
+          }
+        }
 
         // Surface switch warnings by code — a generic "backfill failed"
         // message for an auth-cleanup warning would point the user at the
@@ -330,7 +343,14 @@ export function useProviderActions(
         // 错误提示由 mutation 处理
       }
     },
-    [switchProviderMutation, syncClaudePlugin, activeApp, isProxyTakeover, t],
+    [
+      switchProviderMutation,
+      syncClaudePlugin,
+      activeApp,
+      isProxyTakeover,
+      queryClient,
+      t,
+    ],
   );
 
   // 删除供应商

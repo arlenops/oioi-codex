@@ -888,6 +888,7 @@ html[data-density="comfortable"] .auth-quota-refresh {
   .liquid-star-dot,
   .liquid-star-cross,
   .water-tank-refilling,
+  .water-tank-rising,
   .water-refill-bubble,
   .refill-float-badge,
   .quota-refill-glow,
@@ -1300,6 +1301,43 @@ html[data-density="comfortable"] .auth-quota-refresh {
     opacity: 0;
     transform: translateY(-16px) scale(0.96);
   }
+}
+
+@keyframes oioi-water-tank-rise {
+  0% {
+    transform: translateY(100%) rotate(-3.2deg);
+    opacity: 0.25;
+  }
+  18% {
+    opacity: 1;
+  }
+  48% {
+    transform: translateY(34%) rotate(2.6deg);
+  }
+  74% {
+    transform: translateY(9%) rotate(-1.8deg);
+  }
+  90% {
+    transform: translateY(2%) rotate(1deg);
+  }
+  100% {
+    transform: translateY(0%) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.water-tank-rising {
+  animation: oioi-water-tank-rise 1.65s cubic-bezier(0.22, 0.85, 0.36, 1)
+    forwards !important;
+  transform-origin: 50% 100%;
+}
+
+.water-tank-rising .water-wave-front {
+  animation-duration: 2.1s;
+}
+
+.water-tank-rising .water-wave-back {
+  animation-duration: 3.1s;
 }
 
 .water-tank-refilling {

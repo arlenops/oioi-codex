@@ -161,6 +161,7 @@ export function TopNavHeader({
     icon: ReactNode;
     badge?: string;
     dot?: boolean;
+    dotTone?: "emerald" | "red";
     onClick: () => void;
   };
 
@@ -238,6 +239,7 @@ export function TopNavHeader({
       selected: view === "update",
       icon: <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />,
       dot: hasUpdate,
+      dotTone: "red",
       onClick: () => onSelectPage("update"),
     },
   ];
@@ -411,12 +413,12 @@ export function TopNavHeader({
       </div>
 
       {/* Row 2: 顶部横向胶囊板块切换器 */}
-      <div className="no-scrollbar overflow-x-auto px-5 pb-3 pt-0.5 sm:px-7">
+      <div className="no-scrollbar flex overflow-x-auto px-5 pb-3 pt-0.5 sm:px-7">
         <nav
           aria-label={t("oioiShell.navLabel")}
           style={NO_DRAG}
           {...NO_DRAG_ATTR}
-          className="apple-pill-track inline-flex items-center gap-1 rounded-full p-1"
+          className="apple-pill-track mx-auto inline-flex shrink-0 items-center gap-1 rounded-full p-1"
         >
           {navItems.map((item) => (
             <button
@@ -425,7 +427,7 @@ export function TopNavHeader({
               onClick={item.onClick}
               aria-current={item.selected ? "page" : undefined}
               className={cn(
-                "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all sm:text-[13px]",
+                "relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all sm:text-[13px]",
                 item.selected
                   ? "bg-[#1d1d1f] text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
                   : "text-[#555] hover:text-[#111111] dark:text-[#a3a3a3] dark:hover:text-white",
@@ -445,12 +447,28 @@ export function TopNavHeader({
                   {item.badge}
                 </span>
               )}
-              {item.dot && (
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full bg-emerald-500"
-                />
-              )}
+              {item.dot &&
+                (item.dotTone === "red" ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-1 top-0.5 flex h-2 w-2 items-center justify-center"
+                  >
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400/75" />
+                    <span
+                      className={cn(
+                        "relative inline-flex h-2 w-2 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.65)]",
+                        item.selected
+                          ? "ring-2 ring-[#1d1d1f] dark:ring-white"
+                          : "ring-2 ring-white/95 dark:ring-[#1c1c1e]",
+                      )}
+                    />
+                  </span>
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                  />
+                ))}
             </button>
           ))}
         </nav>

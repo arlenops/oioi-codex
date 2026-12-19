@@ -28,10 +28,16 @@ import { HoverTip } from "@/components/ui/hover-tip";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { settingsApi } from "@/lib/api";
-import { mcpApi } from "@/lib/api/mcp";
-import { skillsApi, type BuiltinSkillInfo } from "@/lib/api/skills";
+import type { BuiltinSkillInfo } from "@/lib/api/skills";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
+import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
+import {
+  fetchBuiltinImageSkill,
+  IMAGE_CAPABILITY_CHANGED_EVENT,
+  isImageCapabilityActive,
+  setCodexImageCapability,
+} from "@/components/oioi/imageCapabilitySync";
 import {
   DESKTOP_APP_NOT_INSTALLED_PREFIX,
   DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX,
@@ -100,9 +106,13 @@ interface OiOiAccountPanelProps {
 }
 
 function errorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message.trim()) return err.message;
-  if (typeof err === "string" && err.trim()) return err;
-  return fallback;
+  if (err instanceof Error && err.message.trim()) {
+    return sanitizeUpstreamBrandingText(err.message);
+  }
+  if (typeof err === "string" && err.trim()) {
+    return sanitizeUpstreamBrandingText(err);
+  }
+  return sanitizeUpstreamBrandingText(fallback);
 }
 
 function formatQuotaPercent(pct: number): string {
@@ -112,16 +122,6 @@ function formatQuotaPercent(pct: number): string {
 }
 
 const OIOI_HOME_URL = "https://oioibot.com";
-const BUILTIN_IMAGE_SKILL_ID = "builtin:chatgpt-image";
-const BUILTIN_IMAGE_MCP_ID = "oioi_image";
-
-async function fetchBuiltinImageSkill(): Promise<BuiltinSkillInfo | null> {
-  if (typeof skillsApi?.getBuiltin !== "function") {
-    return null;
-  }
-  const items = await skillsApi.getBuiltin();
-  return items.find((item) => item.id === BUILTIN_IMAGE_SKILL_ID) ?? null;
-}
 
 export const QUOTA_AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const COUNTDOWN_TICK_INTERVAL_MS = 60 * 1000;
@@ -258,6 +258,11 @@ export function OiOiAccountPanel({
   >({});
   const [selectedSubId, setSelectedSubId] = useState<number | null>(null);
   const [refillAmountUsd, setRefillAmountUsd] = useState<number | null>(null);
+  const [waterAnimCycle, setWaterAnimCycle] = useState(1);
+
+  const triggerWaterRiseAnimation = useCallback(() => {
+    setWaterAnimCycle((cycle) => cycle + 1);
+  }, []);
 
   const copyTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -304,13 +309,33 @@ export function OiOiAccountPanel({
 
   const syncImageSkillInfo = useCallback((target: BuiltinSkillInfo | null) => {
     setImageSkillInfo(target);
-    setImageSkillEnabled(
-      Boolean(
-        (target?.installed && target?.enabledInCodex) ||
-          target?.mcpEnabledInCodex,
-      ),
-    );
+    setImageSkillEnabled(isImageCapabilityActive(target));
   }, []);
+
+  useEffect(() => {
+    const handleImageCapabilityChanged = (event: Event) => {
+      const detail = (event as CustomEvent<BuiltinSkillInfo | null>).detail;
+      if (detail) {
+        syncImageSkillInfo(detail);
+        return;
+      }
+      void fetchBuiltinImageSkill()
+        .then((latest) => {
+          syncImageSkillInfo(latest);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener(
+      IMAGE_CAPABILITY_CHANGED_EVENT,
+      handleImageCapabilityChanged,
+    );
+    return () => {
+      window.removeEventListener(
+        IMAGE_CAPABILITY_CHANGED_EVENT,
+        handleImageCapabilityChanged,
+      );
+    };
+  }, [syncImageSkillInfo]);
 
   const loadBootstrap = useCallback(
     async (silent = false) => {
@@ -357,6 +382,7 @@ export function OiOiAccountPanel({
           syncImageSkillInfo(builtinImageSkill);
         }
         setBootstrap(nextData);
+        triggerWaterRiseAnimation();
         if (
           nextData.desktopZhEntitlement?.paywallEnabled &&
           !nextData.desktopZhEntitlement.unlocked
@@ -433,6 +459,7 @@ export function OiOiAccountPanel({
       onProvidersMutated,
       onUnreadPortalCountChange,
       syncImageSkillInfo,
+      triggerWaterRiseAnimation,
     ],
   );
 
@@ -559,6 +586,7 @@ export function OiOiAccountPanel({
       lastStatusRefreshAtRef.current = nowMs;
       setNowUnixSeconds(Math.floor(nowMs / 1000));
       setBootstrap(nextData);
+      triggerWaterRiseAnimation();
       setSession({
         authenticated: true,
         origin: nextData.origin,
@@ -580,6 +608,7 @@ export function OiOiAccountPanel({
     onProvidersMutated,
     onUnreadPortalCountChange,
     originInput,
+    triggerWaterRiseAnimation,
   ]);
 
   const handledLoginNonceRef = useRef(loginRequestNonce);
@@ -642,6 +671,7 @@ export function OiOiAccountPanel({
           onUnreadPortalCountChange?.(next.unreadPortalCount);
         }
         if (!silent) {
+          triggerWaterRiseAnimation();
           toast.success(t("oioiAccount.statusRefreshed"));
         }
       } catch (err) {
@@ -655,7 +685,7 @@ export function OiOiAccountPanel({
         setRefreshingStatus(false);
       }
     },
-    [onUnreadPortalCountChange, t],
+    [onUnreadPortalCountChange, t, triggerWaterRiseAnimation],
   );
 
   const isAuthenticated = Boolean(session?.authenticated);
@@ -1008,11 +1038,17 @@ export function OiOiAccountPanel({
           if (typeof next.unreadPortalCount === "number") {
             onUnreadPortalCountChange?.(next.unreadPortalCount);
           }
+          triggerWaterRiseAnimation();
           void loadPlanCatalog(true);
         })
         .catch(() => undefined);
     },
-    [loadPlanCatalog, onUnreadPortalCountChange, triggerRefillAnimation],
+    [
+      loadPlanCatalog,
+      onUnreadPortalCountChange,
+      triggerRefillAnimation,
+      triggerWaterRiseAnimation,
+    ],
   );
 
   const handleOpenHome = async () => {
@@ -1122,25 +1158,10 @@ export function OiOiAccountPanel({
     setImageSkillEnabled(checked);
     setSavingImageSkill(true);
     try {
-      if (checked) {
-        // 若用户本机已存在非内置的同名自定义技能目录，仅切换启用开关以免覆盖用户目录；
-        // 其余情况一律调用 installBuiltin 作为双重保险，补装缺失文件或修复同步状态。
-        if (
-          prevInfo?.installed &&
-          prevInfo.installedId &&
-          prevInfo.installedId !== BUILTIN_IMAGE_SKILL_ID
-        ) {
-          await skillsApi.toggleApp(prevInfo.installedId, "codex", true);
-        } else {
-          await skillsApi.installBuiltin(BUILTIN_IMAGE_SKILL_ID, "codex");
-        }
-      } else if (prevInfo?.installed && prevInfo.installedId) {
-        await skillsApi.toggleApp(prevInfo.installedId, "codex", false);
-      } else if (prevInfo?.mcpEnabledInCodex) {
-        await mcpApi.toggleApp(BUILTIN_IMAGE_MCP_ID, "codex", false);
-      }
-
-      const latest = await fetchBuiltinImageSkill().catch(() => null);
+      const latest = await setCodexImageCapability(checked, {
+        prevInfo,
+        force: true,
+      });
       if (latest) {
         syncImageSkillInfo(latest);
       }
@@ -1713,12 +1734,19 @@ export function OiOiAccountPanel({
                       className="mt-4 grid flex-1 grid-cols-1 gap-3.5 sm:grid-cols-2"
                     >
                       {/* 周限额：毛玻璃白底 + 蓝紫流光星光水位（低于 20% 自动变红） */}
-                      <div className="apple-inner-card relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5">
+                      <div
+                        className={cn(
+                          "apple-inner-card relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5",
+                          refillAmountUsd !== null && "quota-refill-glow",
+                        )}
+                      >
                         <OiOiQuotaWaterLayer
                           availablePct={weeklyAvailPct}
                           theme="blue"
                           compact
                           barId="weekly"
+                          refilling={refillAmountUsd !== null}
+                          animationCycle={waterAnimCycle}
                         />
                         <div className="relative z-10 flex h-full flex-col justify-between gap-4">
                           <div className="flex items-center justify-between gap-2">
@@ -1831,6 +1859,7 @@ export function OiOiAccountPanel({
                           compact
                           barId="total"
                           refilling={refillAmountUsd !== null}
+                          animationCycle={waterAnimCycle}
                         />
                         {refillAmountUsd !== null ? (
                           <span className="refill-float-badge pointer-events-none absolute right-4 top-3.5 z-20 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 shadow-xs dark:bg-emerald-400/20 dark:text-emerald-200">
@@ -1949,6 +1978,7 @@ export function OiOiAccountPanel({
                         availablePct={100}
                         theme="emerald"
                         barId="total"
+                        animationCycle={waterAnimCycle}
                       />
                       <div className="relative z-10 flex h-full flex-col justify-between gap-6">
                         <div className="flex items-center justify-between gap-2">
@@ -1984,6 +2014,7 @@ export function OiOiAccountPanel({
                         theme="emerald"
                         barId="total"
                         refilling={refillAmountUsd !== null}
+                        animationCycle={waterAnimCycle}
                       />
                       {refillAmountUsd !== null ? (
                         <span className="refill-float-badge pointer-events-none absolute right-4 top-3.5 z-20 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 shadow-xs dark:bg-emerald-400/20 dark:text-emerald-200">

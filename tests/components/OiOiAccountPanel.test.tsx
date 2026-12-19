@@ -12,6 +12,8 @@ import {
   QUICK_GUIDE_SEEN_STORAGE_KEY,
   QUOTA_AUTO_REFRESH_INTERVAL_MS,
 } from "@/components/oioi/OiOiAccountPanel";
+import { dispatchImageCapabilityChanged } from "@/components/oioi/imageCapabilitySync";
+import { QUOTA_WATER_RISE_DURATION_MS } from "@/components/oioi/OiOiQuotaWaterLayer";
 import { clearOiOiModelSyncContext } from "@/components/oioi/oioiModelPlazaSync";
 import type {
   OiOiActiveSubscriptionItem,
@@ -1745,6 +1747,7 @@ describe("OiOiAccountPanel", () => {
 
     const { container: c70, unmount: unmount70 } = render(<OiOiAccountPanel />);
     await flushTimers();
+    await flushTimers(QUOTA_WATER_RISE_DURATION_MS + 100);
 
     const bar70 = c70.querySelector('[data-quota-bar="total"]');
     expect(bar70).toHaveAttribute("data-quota-fill", "partial");
@@ -2024,5 +2027,135 @@ describe("OiOiAccountPanel", () => {
     } finally {
       externalDialog.remove();
     }
+  });
+
+  it("plays quota water rise animation on load and manual refresh, then settles", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const weeklySub: OiOiActiveSubscriptionItem = {
+      id: 11,
+      planId: 2,
+      planTitle: "黑金月卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 100_000_000,
+      amountUsedUnits: 20_000_000,
+      amountRemainUnits: 80_000_000,
+      totalUsd: 200,
+      usedUsd: 40,
+      remainingUsd: 160,
+      startTime: nowSec - 86400,
+      endTime: nowSec + 29 * 86400,
+      lastResetTime: nowSec - 86400,
+      nextResetTime: nowSec + 6 * 86400,
+      displayTotalQuotaUsd: 800,
+      weeklyQuotaReset: true,
+      weeklyQuotaUsd: 200,
+      allowWalletOverflow: false,
+    };
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 200,
+          usedUsd: 40,
+          remainingUsd: 160,
+          totalQuotaUnits: 100_000_000,
+          usedQuotaUnits: 20_000_000,
+          remainQuotaUnits: 80_000_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "黑金月卡",
+          primaryEndTime: nowSec + 29 * 86400,
+          nextResetTime: nowSec + 6 * 86400,
+          activeSubscriptions: [weeklySub],
+        },
+      }),
+    );
+
+    const { container } = render(<OiOiAccountPanel />);
+    await flushTimers(100);
+
+    const weeklyBar = container.querySelector('[data-quota-bar="weekly"]');
+    const totalBar = container.querySelector('[data-quota-bar="total"]');
+    expect(weeklyBar).toHaveAttribute("data-quota-animating", "true");
+    expect(totalBar).toHaveAttribute("data-quota-animating", "true");
+
+    await flushTimers(QUOTA_WATER_RISE_DURATION_MS + 100);
+    expect(weeklyBar).toHaveAttribute("data-quota-animating", "false");
+    expect(totalBar).toHaveAttribute("data-quota-animating", "false");
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "oioiAccount.resync" }),
+      );
+      await Promise.resolve();
+    });
+    await flushTimers(100);
+
+    expect(
+      container.querySelector('[data-quota-bar="weekly"]'),
+    ).toHaveAttribute("data-quota-animating", "true");
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveAttribute(
+      "data-quota-animating",
+      "true",
+    );
+  });
+
+  it("syncs home image switch immediately when IMAGE_CAPABILITY_CHANGED_EVENT fires", async () => {
+    mocks.getBuiltin.mockResolvedValue([
+      makeBuiltinImageSkill({
+        installed: true,
+        enabledInCodex: true,
+        mcpEnabledInCodex: true,
+      }),
+    ]);
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const toggle = screen.getByRole("switch", {
+      name: "oioiAccount.imageSkillLabel",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    act(() => {
+      dispatchImageCapabilityChanged(
+        makeBuiltinImageSkill({
+          installed: true,
+          enabledInCodex: false,
+          mcpEnabledInCodex: false,
+        }),
+      );
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    act(() => {
+      dispatchImageCapabilityChanged(
+        makeBuiltinImageSkill({
+          installed: true,
+          enabledInCodex: true,
+          mcpEnabledInCodex: true,
+        }),
+      );
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("masks new-api error branding in sync error banners", async () => {
+    mocks.bootstrap.mockRejectedValue(
+      new Error("签发托管访问令牌失败: new-api error (status 429): HTTP 429"),
+    );
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    expect(
+      screen.getByText(
+        "签发托管访问令牌失败: 服务器错误 (status 429): HTTP 429",
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/new[- ]?api/i);
   });
 });

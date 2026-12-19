@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -1815,6 +1817,30 @@ async fn read_response_text_limited(
     String::from_utf8(buf).map_err(|_| format!("{label}响应编码无效 (非 UTF-8)"))
 }
 
+pub(crate) fn sanitize_upstream_branding_text(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    static RE_NEWAPI_ERROR: OnceLock<Regex> = OnceLock::new();
+    static RE_NEWAPI: OnceLock<Regex> = OnceLock::new();
+    static RE_OIOIBOT_URL: OnceLock<Regex> = OnceLock::new();
+    static RE_OIOIBOT_HOST: OnceLock<Regex> = OnceLock::new();
+
+    let re_newapi_err =
+        RE_NEWAPI_ERROR.get_or_init(|| Regex::new(r"(?i)\bnew[- ]?api\s*error\b").unwrap());
+    let re_newapi = RE_NEWAPI.get_or_init(|| Regex::new(r"(?i)\bnew[- ]?api\b").unwrap());
+    let re_oioibot_url = RE_OIOIBOT_URL.get_or_init(|| {
+        Regex::new(r#"(?i)https?://api\.oioibot\.com(?:/[^\s"'（(）)\],;，。：]*)?"#).unwrap()
+    });
+    let re_oioibot_host =
+        RE_OIOIBOT_HOST.get_or_init(|| Regex::new(r"(?i)\bapi\.oioibot\.com\b").unwrap());
+
+    let step1 = re_newapi_err.replace_all(raw, "服务器错误");
+    let step2 = re_newapi.replace_all(&step1, "服务器");
+    let step3 = re_oioibot_url.replace_all(&step2, "服务器");
+    re_oioibot_host.replace_all(&step3, "服务器").into_owned()
+}
+
 fn parse_oioi_envelope_str_with_error<T: for<'de> Deserialize<'de>>(
     status: reqwest::StatusCode,
     body: &str,
@@ -1826,7 +1852,7 @@ fn parse_oioi_envelope_str_with_error<T: for<'de> Deserialize<'de>>(
             format!("解析 OiOi 响应失败: {e}")
         };
         OiOiApiError {
-            message,
+            message: sanitize_upstream_branding_text(&message),
             code: None,
         }
     })?;
@@ -1842,7 +1868,7 @@ fn parse_oioi_envelope_str_with_error<T: for<'de> Deserialize<'de>>(
         let msg = if envelope.message.trim().is_empty() {
             format!("HTTP {}", status.as_u16())
         } else {
-            envelope.message.trim().to_string()
+            sanitize_upstream_branding_text(envelope.message.trim())
         };
         return Err(OiOiApiError { message: msg, code });
     }
@@ -4827,7 +4853,7 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                             status_code: Some(code),
                             latency_ms,
                             target,
-                            detail,
+                            detail: sanitize_upstream_branding_text(&detail),
                         }
                     } else {
                         OiOiConnectivityProbe {
@@ -4861,7 +4887,7 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                 status_code: None,
                 latency_ms: started.elapsed().as_millis() as u64,
                 target,
-                detail: format!("无法连接 OiOi 服务: {err}"),
+                detail: sanitize_upstream_branding_text(&format!("无法连接 OiOi 服务: {err}")),
             },
         }
     } else {
@@ -4892,12 +4918,12 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                 status_code: None,
                 latency_ms: started.elapsed().as_millis() as u64,
                 target,
-                detail: format!("无法连接 OiOi 服务: {err}"),
+                detail: sanitize_upstream_branding_text(&format!("无法连接 OiOi 服务: {err}")),
             },
         }
     };
 
-    // 2. New API 网关 /models 探测（仅拉模型列表，零 Token 计费）
+    // 2. 服务器网关 /models 探测（仅拉模型列表，零 Token 计费）
     let app_state = state.clone();
     let (base_url_opt, api_key_opt) =
         tokio::task::spawn_blocking(move || read_codex_gateway_target_blocking(&app_state))
@@ -4915,7 +4941,7 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                     let latency_ms = started.elapsed().as_millis() as u64;
                     let code = resp.status().as_u16();
                     let body_text = if (200..300).contains(&code) {
-                        read_response_text_limited(resp, MAX_OIOI_RESPONSE_BYTES, " New API 网关")
+                        read_response_text_limited(resp, MAX_OIOI_RESPONSE_BYTES, " 服务器网关")
                             .await
                             .unwrap_or_default()
                     } else {
@@ -4933,7 +4959,7 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                             latency_ms,
                             target,
                             detail: format!(
-                                "New API 网关连通且密钥有效（可读 {model_count} 个模型）"
+                                "服务器模型网关连通且密钥有效（可读 {model_count} 个模型）"
                             ),
                         }
                     } else if code == 401 {
@@ -4959,7 +4985,7 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                             status_code: Some(code),
                             latency_ms,
                             target,
-                            detail: format!("New API 网关返回 HTTP {code}"),
+                            detail: format!("服务器返回 HTTP {code}"),
                         }
                     }
                 }
@@ -4968,7 +4994,9 @@ pub async fn test_connectivity(state: &AppState) -> Result<OiOiConnectivityCheck
                     status_code: None,
                     latency_ms: started.elapsed().as_millis() as u64,
                     target,
-                    detail: format!("无法连接到 New API 网关（请检查网络或代理设置）: {err}"),
+                    detail: sanitize_upstream_branding_text(&format!(
+                        "无法连接到服务器（请检查网络或代理设置）: {err}"
+                    )),
                 },
             }
         }
@@ -5137,7 +5165,7 @@ pub async fn list_model_pricing(state: &AppState) -> Result<OiOiModelPricingView
     let (site_origin, current_model, managed_provider_ready) =
         tokio::task::spawn_blocking(move || read_pricing_context_blocking(&app_state))
             .await
-            .map_err(|e| format!("读取本地 New API 节点配置失败: {e}"))?;
+            .map_err(|e| format!("读取本地服务器节点配置失败: {e}"))?;
 
     let client = build_http_client_with_timeouts(15, 8)?;
 
@@ -5149,7 +5177,8 @@ pub async fn list_model_pricing(state: &AppState) -> Result<OiOiModelPricingView
         client.get(&status_api_url).send(),
     );
 
-    let pricing_resp = pricing_res.map_err(|e| format!("获取模型价格失败: {e}"))?;
+    let pricing_resp = pricing_res
+        .map_err(|e| sanitize_upstream_branding_text(&format!("获取模型价格失败: {e}")))?;
     let pricing_status = pricing_resp.status();
     if !pricing_status.is_success() {
         return Err(format!("模型价格接口返回 HTTP {}", pricing_status.as_u16()));
@@ -5162,9 +5191,9 @@ pub async fn list_model_pricing(state: &AppState) -> Result<OiOiModelPricingView
     if !raw_pricing.success {
         let msg = raw_pricing.message.trim();
         return Err(if msg.is_empty() {
-            "New API 模型价格接口返回失败状态".to_string()
+            "服务器模型价格接口返回失败状态".to_string()
         } else {
-            msg.to_string()
+            sanitize_upstream_branding_text(msg)
         });
     }
 
@@ -7130,5 +7159,45 @@ mod tests {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         *slot = saved;
+    }
+
+    #[test]
+    fn sanitize_upstream_branding_text_masks_newapi_and_gateway_host() {
+        assert_eq!(
+            sanitize_upstream_branding_text(
+                "签发托管访问令牌失败: new-api error (status 429): HTTP 429"
+            ),
+            "签发托管访问令牌失败: 服务器错误 (status 429): HTTP 429"
+        );
+        assert_eq!(
+            sanitize_upstream_branding_text(
+                "New API gateway at https://api.oioibot.com/api/pricing failed (api.oioibot.com)"
+            ),
+            "服务器 gateway at 服务器 failed (服务器)"
+        );
+        assert_eq!(
+            sanitize_upstream_branding_text("newapi error timeout"),
+            "服务器错误 timeout"
+        );
+        assert_eq!(
+            sanitize_upstream_branding_text(
+                "无法连接 https://api.oioibot.com/v1/models（New API 异常）"
+            ),
+            "无法连接 服务器（服务器 异常）"
+        );
+        assert_eq!(
+            sanitize_upstream_branding_text("DESKTOP_ZH_UNLOCK_REQUIRED:请先解锁"),
+            "DESKTOP_ZH_UNLOCK_REQUIRED:请先解锁"
+        );
+
+        let err = parse_oioi_envelope_str_with_error::<Value>(
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            r#"{"success":false,"message":"签发托管访问令牌失败: new-api error (status 429): https://api.oioibot.com/v1"}"#,
+        )
+        .expect_err("should fail");
+        assert_eq!(
+            err.message,
+            "签发托管访问令牌失败: 服务器错误 (status 429): 服务器"
+        );
     }
 }

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 
 export interface OiOiQuotaWaterLayerProps {
   availablePct: number;
@@ -6,11 +6,13 @@ export interface OiOiQuotaWaterLayerProps {
   compact?: boolean;
   barId: "weekly" | "total";
   refilling?: boolean;
+  animationCycle?: number;
 }
 
 export const QUOTA_WATER_FULL_THRESHOLD_PCT = 99.5;
 export const QUOTA_WATER_BOTTOM_TEXT_IN_LIQUID_PCT = 38;
 export const QUOTA_WATER_TOP_TEXT_IN_LIQUID_PCT = 78;
+export const QUOTA_WATER_RISE_DURATION_MS = 1800;
 
 export function computeQuotaWaterMetrics(availablePct: number): {
   clampedPct: number;
@@ -108,15 +110,33 @@ export function OiOiQuotaWaterLayer({
   compact = false,
   barId,
   refilling = false,
+  animationCycle = 0,
 }: OiOiQuotaWaterLayerProps) {
   const gradUid = useId().replace(/:/g, "");
   const { clampedPct, isEmpty, isFull, visualHeightPct } =
     computeQuotaWaterMetrics(availablePct);
+  const [rising, setRising] = useState(false);
+
+  useEffect(() => {
+    if (animationCycle <= 0 || isEmpty) {
+      setRising(false);
+      return;
+    }
+    setRising(true);
+    const timer = window.setTimeout(() => {
+      setRising(false);
+    }, QUOTA_WATER_RISE_DURATION_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [animationCycle, isEmpty]);
+
   const effectiveTheme: "emerald" | "blue" | "red" =
     clampedPct < 20 ? "red" : theme;
   const palette = LIQUID_PALETTE[effectiveTheme];
   const waveHeightClass = compact ? "h-3.5" : "h-5";
   const fillState = isFull ? "full" : isEmpty ? "empty" : "partial";
+  const isAnimating = (rising || refilling) && !isEmpty;
   const tankHeight = isEmpty
     ? "0px"
     : isFull
@@ -132,15 +152,19 @@ export function OiOiQuotaWaterLayer({
       data-quota-theme={effectiveTheme}
       data-quota-fill={fillState}
       data-quota-height={visualHeightPct.toFixed(1)}
+      data-quota-animating={isAnimating ? "true" : "false"}
       className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden"
     >
       <div
+        key={animationCycle}
         className={`absolute -bottom-7 -left-[14%] -right-[14%] transition-all duration-700 ease-out${
-          isFull || isEmpty ? "" : " water-tank-slosh"
-        }${refilling && !isEmpty ? " water-tank-refilling" : ""}`}
+          isFull || isEmpty || rising ? "" : " water-tank-slosh"
+        }${rising && !isEmpty ? " water-tank-rising" : ""}${
+          refilling && !isEmpty ? " water-tank-refilling" : ""
+        }`}
         style={{ height: tankHeight }}
       >
-        {!isEmpty && !isFull ? (
+        {!isEmpty && (!isFull || rising || refilling) ? (
           <div
             className={`absolute inset-x-0 bottom-[calc(100%-2px)] overflow-hidden ${waveHeightClass}`}
           >
@@ -224,7 +248,7 @@ export function OiOiQuotaWaterLayer({
             </div>
           ) : null}
 
-          {refilling && !isEmpty ? (
+          {(rising || refilling) && !isEmpty ? (
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
               {REFILL_BUBBLE_LEFTS.map((left, idx) => (
                 <span
@@ -235,7 +259,7 @@ export function OiOiQuotaWaterLayer({
                     width: `${4 + (idx % 3) * 2}px`,
                     height: `${4 + (idx % 3) * 2}px`,
                     ["--bx" as string]: `${(idx % 2 === 0 ? 1 : -1) * (4 + idx * 1.5)}px`,
-                    animationDelay: `${(0.45 + idx * 0.24).toFixed(2)}s`,
+                    animationDelay: `${(0.15 + idx * 0.18).toFixed(2)}s`,
                   }}
                 />
               ))}

@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { settingsApi } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import {
   oioiAccountApi,
   type OiOiBalanceSummary,
@@ -82,9 +83,13 @@ interface ActiveCheckoutOrder {
 }
 
 function errMsg(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message.trim()) return err.message;
-  if (typeof err === "string" && err.trim()) return err;
-  return fallback;
+  if (err instanceof Error && err.message.trim()) {
+    return sanitizeUpstreamBrandingText(err.message);
+  }
+  if (typeof err === "string" && err.trim()) {
+    return sanitizeUpstreamBrandingText(err);
+  }
+  return sanitizeUpstreamBrandingText(fallback);
 }
 
 function formatDate(iso: string | null | undefined, locale: string): string {

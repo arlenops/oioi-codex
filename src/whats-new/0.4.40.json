@@ -1,0 +1,25 @@
+{
+  "version": "0.4.40",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "环境体检精简：移除 CLI 项与官网链接，未安装仅留高速下载",
+      "en": "Simplified environment check: removed CLI items and kept one-click fast installer download"
+    },
+    {
+      "type": "improve",
+      "zh": "统一隐藏上游网关名称与域名，错误提示与模型页展示更简洁",
+      "en": "Masked upstream gateway names/domains across error messages and the Models catalog"
+    },
+    {
+      "type": "new",
+      "zh": "切官网模式自动关闭绘图能力、切镜像模式自动开启，避免冲突",
+      "en": "Auto-disable image skill in Official mode and auto-enable in Mirror mode"
+    },
+    {
+      "type": "improve",
+      "zh": "顶部导航居中显示、更新提示改红色脉冲角标，额度刷新新增注水动画",
+      "en": "Centered top nav with red pulsing update badge and rising water animation on quota refresh"
+    }
+  ]
+}

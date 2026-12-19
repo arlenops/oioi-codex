@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.40] - 2026-12-19
+
+### Added
+
+- Automatically synchronized the built-in image generation capability (`chatgpt-image` / `oioi_image`) on Codex provider switches via [imageCapabilitySync.ts](src/components/oioi/imageCapabilitySync.ts), [useProviderActions.ts](src/hooks/useProviderActions.ts), and [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx): switching to **Codex Official** disables it to avoid conflicts, switching to **Codex Mirror** enables it, and the home toggle updates in real time.
+- Added a rising wave and bubble animation (`oioi-water-tank-rise` / `.water-tank-rising`) in [OiOiQuotaWaterLayer.tsx](src/components/oioi/OiOiQuotaWaterLayer.tsx), [index.css](src/index.css), and [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) triggered on initial load, manual refresh, sign-in, and subscription updates.
+
+### Changed
+
+- Streamlined [OiOiEnvCheckDialog.tsx](src/components/oioi/OiOiEnvCheckDialog.tsx) by removing all CLI rows/cards/terminal launch controls, official site download links, and `winget` commands, keeping only the fast installer download button (**Download ChatGPT Client**) when ChatGPT is not installed.
+- Masked upstream gateway names and hostnames (`New API` / `new-api` / `newapi` / `api.oioibot.com`) as **服务器** across Rust and frontend error/status surfaces ([oioi_account.rs](src-tauri/src/oioi_account.rs), [errorUtils.ts](src/utils/errorUtils.ts), [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx), [OiOiRedeemDialog.tsx](src/components/oioi/OiOiRedeemDialog.tsx), [OiOiDesktopZhUnlockDialog.tsx](src/components/oioi/OiOiDesktopZhUnlockDialog.tsx), [zh.json](src/i18n/locales/zh.json), [en.json](src/i18n/locales/en.json)), and removed the `api.oioibot.com` subtitle host and external pricing links from [ModelsPage.tsx](src/components/models/ModelsPage.tsx).
+- Centered the horizontal navigation bar in [TopNavHeader.tsx](src/components/shell/TopNavHeader.tsx) and upgraded the **Update** indicator dot to a pulsing red corner badge.
+
 ## [0.4.39] - 2026-12-19
 
 ### Added

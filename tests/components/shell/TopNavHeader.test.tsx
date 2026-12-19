@@ -194,6 +194,7 @@ describe("TopNavHeader", () => {
     renderHeader();
 
     const updateBtn = screen.getByRole("button", { name: "nav.update" });
-    expect(updateBtn.querySelector(".bg-emerald-500")).toBeInTheDocument();
+    expect(updateBtn.querySelector(".bg-red-500")).toBeInTheDocument();
+    expect(updateBtn.querySelector(".bg-emerald-500")).toBeNull();
   });
 });
