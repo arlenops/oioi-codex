@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -510,13 +511,35 @@ describe("OiOiTopUpDialog", () => {
 
     await screen.findByText("黑金月卡");
 
+    const footer = screen.getByTestId("topup-dialog-footer");
+    expect(
+      within(footer).getByText("oioiAccount.subPaymentNotice"),
+    ).toBeTruthy();
+    expect(
+      within(footer).getByRole("button", {
+        name: "oioiAccount.subOpenInvoiceTicket",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(footer).getByRole("button", {
+        name: /oioiAccount\.subInviteButton/,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("oioiAccount.subFooterInstant")).toBeNull();
+    expect(screen.queryByText("oioiAccount.subFooterMethods")).toBeNull();
+    expect(screen.queryByText("oioiAccount.subFooterCycleTip")).toBeNull();
+
     fireEvent.click(
-      screen.getByRole("button", { name: "oioiAccount.subOpenInvoiceTicket" }),
+      within(footer).getByRole("button", {
+        name: "oioiAccount.subOpenInvoiceTicket",
+      }),
     );
     expect(onOpenInvoiceTicket).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /oioiAccount\.subInviteButton/ }),
+      within(footer).getByRole("button", {
+        name: /oioiAccount\.subInviteButton/,
+      }),
     );
     expect(onOpenInvite).toHaveBeenCalledTimes(1);
 

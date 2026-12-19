@@ -12,7 +12,6 @@ import {
   Gift,
   History,
   Layers,
-  Lock,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -627,7 +626,7 @@ export function OiOiTopUpDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="apple-modal flex max-h-[92vh] w-[calc(100%-24px)] max-w-[1088px] flex-col gap-0 overflow-hidden rounded-[28px] border-0 p-0 shadow-2xl [&>button]:hidden">
         {/* Modal Header */}
-        <div className="shrink-0 space-y-3.5 border-b border-black/[0.06] px-5 pb-4 pt-5 dark:border-white/[0.08] sm:px-7 sm:pt-6">
+        <div className="shrink-0 border-b border-black/[0.06] px-5 py-3.5 dark:border-white/[0.08] sm:px-7 sm:py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-gradient-to-br from-amber-300/25 via-amber-400/20 to-yellow-500/20 text-amber-600 shadow-sm dark:text-amber-300">
@@ -711,30 +710,10 @@ export function OiOiTopUpDialog({
               </button>
             </div>
           </div>
-
-          {/* Invoice Notice Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/70 bg-amber-50/75 px-3.5 py-2.5 text-xs dark:border-amber-500/20 dark:bg-amber-500/[0.08]">
-            <div className="flex min-w-0 items-center gap-2 text-[#6b5328] dark:text-amber-200/90">
-              <AlertCircle className="h-4 w-4 shrink-0 text-amber-500" />
-              <span className="leading-relaxed">
-                {t("oioiAccount.subPaymentNotice")}
-              </span>
-            </div>
-            {onOpenInvoiceTicket ? (
-              <button
-                type="button"
-                onClick={onOpenInvoiceTicket}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-amber-300/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition-all hover:bg-white dark:border-amber-400/25 dark:bg-white/10 dark:text-amber-200 dark:hover:bg-white/15"
-              >
-                <span>{t("oioiAccount.subOpenInvoiceTicket")}</span>
-                <ArrowRight className="h-3 w-3" />
-              </button>
-            ) : null}
-          </div>
         </div>
 
         {/* Scrollable Body — flex-auto + min-h-0 防止 WebKit 下弹窗高度被压扁 */}
-        <div className="flex-auto min-h-0 overflow-y-auto p-5 sm:p-6">
+        <div className="flex-auto min-h-0 overflow-y-auto px-5 pb-4 pt-3 sm:px-6 sm:pb-5 sm:pt-3.5">
           {tab === "plans" ? (
             activeOrder ? (
               <div className="mx-auto max-w-[740px] space-y-4">
@@ -920,7 +899,7 @@ export function OiOiTopUpDialog({
                 </Button>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {plansData && !plansData.paymentAvailable ? (
                   <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300">
                     {plansData.paymentUnavailableReason ||
@@ -1430,19 +1409,28 @@ export function OiOiTopUpDialog({
         </div>
 
         {/* Footer Bar */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-black/[0.06] bg-white/35 px-5 py-3.5 dark:border-white/[0.08] dark:bg-white/[0.02] sm:px-7">
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span>{t("oioiAccount.subFooterInstant")}</span>
-            </span>
-            <span className="hidden opacity-30 sm:inline">|</span>
-            <span className="inline-flex items-center gap-1.5">
-              <Lock className="h-3.5 w-3.5 opacity-75" />
-              <span>{t("oioiAccount.subFooterMethods")}</span>
-            </span>
-            <span className="hidden opacity-30 sm:inline">|</span>
-            <span>{t("oioiAccount.subFooterCycleTip")}</span>
+        <div
+          data-testid="topup-dialog-footer"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-black/[0.06] bg-white/35 px-5 py-3 dark:border-white/[0.08] dark:bg-white/[0.02] sm:px-7"
+        >
+          {/* Invoice Notice Bar */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200/70 bg-amber-50/75 px-3.5 py-2 text-xs dark:border-amber-500/20 dark:bg-amber-500/[0.08]">
+            <div className="flex min-w-0 items-center gap-2 text-[#6b5328] dark:text-amber-200/90">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-500" />
+              <span className="leading-snug">
+                {t("oioiAccount.subPaymentNotice")}
+              </span>
+            </div>
+            {onOpenInvoiceTicket ? (
+              <button
+                type="button"
+                onClick={onOpenInvoiceTicket}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-amber-300/60 bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition-all hover:bg-white dark:border-amber-400/25 dark:bg-white/10 dark:text-amber-200 dark:hover:bg-white/15"
+              >
+                <span>{t("oioiAccount.subOpenInvoiceTicket")}</span>
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            ) : null}
           </div>
 
           <button

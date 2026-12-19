@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.42] - 2026-12-19
+
+### Changed
+
+- Moved the invoice notice bar and ticket shortcut from the top header to the left side of the footer in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx), replacing the previous payment footer tips so it aligns in one row alongside the **Invite Friends** button; tightened header, body top, and plan-list vertical spacing so plan cards sit higher in the viewport, and updated layout assertions in [OiOiTopUpDialog.test.tsx](tests/components/OiOiTopUpDialog.test.tsx).
+
 ## [0.4.41] - 2026-12-19
 
 ### Changed

@@ -1,0 +1,10 @@
+{
+  "version": "0.4.42",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "优化订阅套餐弹窗布局：发票提示移至底部，收紧顶部留白，首屏展示更紧凑",
+      "en": "Refined subscription modal layout: moved invoice notice to the footer and tightened top spacing"
+    }
+  ]
+}
