@@ -6,7 +6,10 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
+import {
+  OiOiAccountPanel,
+  QUICK_GUIDE_SEEN_STORAGE_KEY,
+} from "@/components/oioi/OiOiAccountPanel";
 import type {
   OiOiBootstrapView,
   OiOiSessionView,
@@ -189,6 +192,7 @@ async function flushRender() {
 describe("OiOiAccountPanel (Agent Edition)", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    window.localStorage.setItem(QUICK_GUIDE_SEEN_STORAGE_KEY, "1");
     mocks.getSession.mockResolvedValue({
       authenticated: true,
       origin: "https://oioiart.com",
@@ -222,6 +226,7 @@ describe("OiOiAccountPanel (Agent Edition)", () => {
   afterEach(() => {
     cleanup();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     vi.clearAllMocks();
   });
 

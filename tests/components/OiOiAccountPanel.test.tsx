@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COUNTDOWN_TICK_INTERVAL_MS,
   OiOiAccountPanel,
+  QUICK_GUIDE_SEEN_STORAGE_KEY,
   QUOTA_AUTO_REFRESH_INTERVAL_MS,
 } from "@/components/oioi/OiOiAccountPanel";
 import { clearOiOiModelSyncContext } from "@/components/oioi/oioiModelPlazaSync";
@@ -361,11 +362,13 @@ describe("OiOiAccountPanel", () => {
     vi.useFakeTimers();
     clearOiOiModelSyncContext();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     visibilityState = "visible";
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
       get: () => visibilityState,
     });
+    window.localStorage.setItem(QUICK_GUIDE_SEEN_STORAGE_KEY, "1");
 
     mocks.getSession.mockResolvedValue({
       authenticated: true,
@@ -452,6 +455,7 @@ describe("OiOiAccountPanel", () => {
     cleanup();
     clearOiOiModelSyncContext();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     visibilityState = "visible";
     vi.useRealTimers();
     vi.clearAllMocks();
@@ -1964,5 +1968,61 @@ describe("OiOiAccountPanel", () => {
         preserveActiveProvider: false,
       }),
     );
+  });
+
+  it("auto-opens quick guide once on first use and persists seen state", async () => {
+    window.localStorage.removeItem(QUICK_GUIDE_SEEN_STORAGE_KEY);
+
+    const { unmount } = render(<OiOiAccountPanel />);
+    await flushTimers();
+    expect(
+      screen.queryByTestId("oioi-quick-guide-dialog"),
+    ).not.toBeInTheDocument();
+
+    await flushTimers(600);
+    expect(screen.getByTestId("oioi-quick-guide-dialog")).toBeInTheDocument();
+    expect(window.localStorage.getItem(QUICK_GUIDE_SEEN_STORAGE_KEY)).toBe("1");
+
+    unmount();
+
+    // Subsequent mounts do not auto-open again, while manual button still works
+    render(<OiOiAccountPanel />);
+    await flushTimers(700);
+    expect(
+      screen.queryByTestId("oioi-quick-guide-dialog"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.quickGuideButton" }),
+    );
+    expect(screen.getByTestId("oioi-quick-guide-dialog")).toBeInTheDocument();
+  });
+
+  it("defers first-use quick guide while an external dialog is open", async () => {
+    window.localStorage.removeItem(QUICK_GUIDE_SEEN_STORAGE_KEY);
+    const externalDialog = document.createElement("div");
+    externalDialog.setAttribute("role", "dialog");
+    externalDialog.setAttribute("data-state", "open");
+    document.body.appendChild(externalDialog);
+
+    try {
+      render(<OiOiAccountPanel />);
+      await flushTimers(600);
+      expect(
+        screen.queryByTestId("oioi-quick-guide-dialog"),
+      ).not.toBeInTheDocument();
+      expect(
+        window.localStorage.getItem(QUICK_GUIDE_SEEN_STORAGE_KEY),
+      ).toBeNull();
+
+      externalDialog.remove();
+      await flushTimers(700);
+      expect(screen.getByTestId("oioi-quick-guide-dialog")).toBeInTheDocument();
+      expect(window.localStorage.getItem(QUICK_GUIDE_SEEN_STORAGE_KEY)).toBe(
+        "1",
+      );
+    } finally {
+      externalDialog.remove();
+    }
   });
 });

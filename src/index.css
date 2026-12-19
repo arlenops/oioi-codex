@@ -1791,3 +1791,89 @@ html[data-density="comfortable"] .auth-quota-refresh {
     height 300ms cubic-bezier(0.22, 1, 0.36, 1);
   animation: oioi-tour-ring-pulse 2.2s ease-in-out infinite;
 }
+
+/* Upgraded Subscription Modal Tier Cards */
+.sub-card-standard {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 10px 28px -18px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.sub-card-standard:hover {
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow:
+    0 18px 36px -18px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .sub-card-standard {
+  background: rgba(30, 30, 36, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 12px 30px -18px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.dark .sub-card-standard:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.sub-card-diamond {
+  background: linear-gradient(
+    165deg,
+    rgba(239, 246, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.84) 55%,
+    rgba(245, 243, 255, 0.88) 100%
+  );
+  border: 1px solid rgba(59, 130, 246, 0.24);
+  box-shadow:
+    0 14px 32px -18px rgba(37, 99, 235, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.sub-card-diamond:hover {
+  border-color: rgba(59, 130, 246, 0.42);
+  box-shadow:
+    0 20px 40px -18px rgba(37, 99, 235, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .sub-card-diamond {
+  background: linear-gradient(
+    165deg,
+    rgba(30, 58, 138, 0.24) 0%,
+    rgba(26, 28, 38, 0.86) 55%,
+    rgba(49, 46, 129, 0.22) 100%
+  );
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  box-shadow:
+    0 16px 36px -18px rgba(37, 99, 235, 0.35),
+    inset 0 1px 0 rgba(191, 219, 254, 0.14);
+}
+
+.sub-card-blackgold {
+  position: relative;
+  background:
+    radial-gradient(
+      circle at 86% 12%,
+      rgba(245, 194, 73, 0.22) 0%,
+      rgba(245, 194, 73, 0.04) 42%,
+      transparent 72%
+    ),
+    linear-gradient(165deg, #232227 0%, #141418 54%, #09090c 100%);
+  border: 1px solid rgba(234, 179, 8, 0.44);
+  box-shadow:
+    0 24px 48px -20px rgba(9, 9, 11, 0.72),
+    0 10px 26px -14px rgba(212, 150, 26, 0.34),
+    inset 0 1px 0 rgba(253, 230, 138, 0.36);
+}
+
+.sub-card-blackgold:hover {
+  border-color: rgba(250, 204, 21, 0.68);
+  box-shadow:
+    0 28px 56px -20px rgba(9, 9, 11, 0.82),
+    0 14px 32px -12px rgba(234, 179, 8, 0.42),
+    inset 0 1px 0 rgba(254, 243, 199, 0.48);
+}

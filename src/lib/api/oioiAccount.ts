@@ -153,12 +153,23 @@ export interface OiOiSaveModelConfigView {
   catalogChanged: boolean;
 }
 
+export interface OiOiCodexPlanCategory {
+  id: number;
+  code: string;
+  name: string;
+  badge: string;
+  sortOrder: number;
+}
+
 export interface OiOiCodexPlan {
   id: number;
   code: string;
   name: string;
   description: string;
   planType: string;
+  categoryId?: number;
+  categoryCode?: string;
+  categoryName?: string;
   quotaCents: number;
   quotaUsd: number;
   amountFen: number;
@@ -186,6 +197,7 @@ export interface OiOiCodexPlan {
 }
 
 export interface OiOiCodexPlansView {
+  categories?: OiOiCodexPlanCategory[];
   items: OiOiCodexPlan[];
   currency: string;
   paymentAvailable: boolean;

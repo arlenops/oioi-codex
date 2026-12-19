@@ -125,6 +125,30 @@ async function fetchBuiltinImageSkill(): Promise<BuiltinSkillInfo | null> {
 
 export const QUOTA_AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const COUNTDOWN_TICK_INTERVAL_MS = 60 * 1000;
+export const QUICK_GUIDE_SEEN_STORAGE_KEY = "oioi-codex:quickGuideSeen:v1";
+const QUICK_GUIDE_AUTO_OPEN_DELAY_MS = 550;
+const QUICK_GUIDE_RETRY_DELAY_MS = 600;
+
+function hasSeenQuickGuide(): boolean {
+  try {
+    return window.localStorage.getItem(QUICK_GUIDE_SEEN_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markQuickGuideSeen(): void {
+  try {
+    window.localStorage.setItem(QUICK_GUIDE_SEEN_STORAGE_KEY, "1");
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+}
+
+function hasExternalOpenDialog(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.querySelector('[role="dialog"][data-state="open"]') !== null;
+}
 
 function buildPlansMap(items?: OiOiCodexPlan[]): Record<number, OiOiCodexPlan> {
   const map: Record<number, OiOiCodexPlan> = {};
@@ -828,6 +852,69 @@ export function OiOiAccountPanel({
     hasBootstrap,
     isAuthenticated,
     session?.user?.id,
+  ]);
+
+  const handleQuickGuideOpenChange = useCallback((nextOpen: boolean) => {
+    setQuickGuideOpen(nextOpen);
+    markQuickGuideSeen();
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !hasBootstrap || initializing) {
+      return;
+    }
+    if (hasSeenQuickGuide()) {
+      return;
+    }
+    if (
+      quickGuideOpen ||
+      lowBalanceOpen ||
+      topUpOpen ||
+      envCheckOpen ||
+      modelConfigOpen ||
+      desktopZhUnlockOpen ||
+      Boolean(restartConfirmApp)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const schedule = (delayMs: number) => {
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        if (cancelled || hasSeenQuickGuide()) {
+          return;
+        }
+        if (hasExternalOpenDialog()) {
+          schedule(QUICK_GUIDE_RETRY_DELAY_MS);
+          return;
+        }
+        markQuickGuideSeen();
+        setQuickGuideOpen(true);
+      }, delayMs);
+    };
+
+    schedule(QUICK_GUIDE_AUTO_OPEN_DELAY_MS);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [
+    desktopZhUnlockOpen,
+    envCheckOpen,
+    hasBootstrap,
+    initializing,
+    isAuthenticated,
+    lowBalanceOpen,
+    modelConfigOpen,
+    quickGuideOpen,
+    restartConfirmApp,
+    topUpOpen,
   ]);
 
   const handleLowBalanceViewNow = useCallback(() => {
@@ -2149,7 +2236,7 @@ export function OiOiAccountPanel({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setQuickGuideOpen(true)}
+                  onClick={() => handleQuickGuideOpenChange(true)}
                   className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[#6e6e73] transition-colors hover:bg-black/[0.04] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:bg-white/[0.08] dark:hover:text-white"
                   title={t("oioiAccount.quickGuideButton")}
                 >
@@ -2430,6 +2517,18 @@ export function OiOiAccountPanel({
                 }
               : undefined
           }
+          onOpenInvite={() => {
+            void settingsApi
+              .openExternal(OIOI_HOME_URL)
+              .then(() => {
+                toast.success(t("oioiAccount.subInviteOpenedToast"));
+              })
+              .catch((err) => {
+                toast.error(
+                  errorMessage(err, t("oioiAccount.subInviteOpenFailed")),
+                );
+              });
+          }}
         />
       )}
 
@@ -2443,7 +2542,7 @@ export function OiOiAccountPanel({
 
       <OiOiQuickGuideDialog
         open={quickGuideOpen}
-        onOpenChange={setQuickGuideOpen}
+        onOpenChange={handleQuickGuideOpenChange}
         onOpenModelConfig={() => setModelConfigOpen(true)}
         onOpenEnvCheck={() => setEnvCheckOpen(true)}
         codexAppMode={codexAppMode}

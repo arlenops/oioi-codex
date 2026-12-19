@@ -1,0 +1,20 @@
+{
+  "version": "0.4.39",
+  "items": [
+    {
+      "type": "new",
+      "zh": "订阅弹窗全新升级，支持自定义分类胶囊（月付/季付/年费）与阶梯卡片",
+      "en": "Upgraded subscription modal with custom category tabs and tiered plan cards"
+    },
+    {
+      "type": "improve",
+      "zh": "套餐卡片新增已持有标记、单价折算、周限额规格与邀请好友返5%入口",
+      "en": "Added active plan badges, unit pricing, weekly spec rows, and 5% referral link"
+    },
+    {
+      "type": "improve",
+      "zh": "新手引导改为首次登录自动触发，并在弹窗打开时智能顺延",
+      "en": "Auto-trigger spotlight quick guide on first login and defer while modals open"
+    }
+  ]
+}

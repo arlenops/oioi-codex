@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.39] - 2026-12-19
+
+### Added
+
+- Upgraded the subscription modal in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx), [index.css](src/index.css), [oioi_account.rs](src-tauri/src/oioi_account.rs), and [oioiAccount.ts](src/lib/api/oioiAccount.ts) to consume backend custom plan categories (`categories` / `categoryId` / `categoryCode` / `categoryName`) with a centered capsule switcher (plus automatic **Other** fallback and empty-categories compatibility), tiered cards (`standard` / `diamond` / `blackgold`), active plan badges, per-dollar unit pricing, aligned total/weekly quota spec rows, multi-plan coexistence notice, and a black-and-gold **Invite Friends 5% Back** action wired to OiOi Home, backed by unit tests in [OiOiTopUpDialog.test.tsx](tests/components/OiOiTopUpDialog.test.tsx).
+
+### Changed
+
+- Updated the spotlight quick guide in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) (with tests in [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx) and [OiOiAccountPanel.agent.test.tsx](tests/components/OiOiAccountPanel.agent.test.tsx)) to auto-trigger once on first login (`oioi-codex:quickGuideSeen:v1`) and defer cleanly while external dialogs are open.
+
 ## [0.4.38] - 2026-12-18
 
 ### Added

@@ -627,6 +627,20 @@ pub struct OiOiSaveModelConfigView {
     pub catalog_changed: bool,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiCodexPlanCategory {
+    pub id: u64,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub badge: String,
+    #[serde(default)]
+    pub sort_order: i64,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OiOiCodexPlan {
@@ -637,6 +651,12 @@ pub struct OiOiCodexPlan {
     pub description: String,
     #[serde(default)]
     pub plan_type: String,
+    #[serde(default)]
+    pub category_id: u64,
+    #[serde(default)]
+    pub category_code: String,
+    #[serde(default)]
+    pub category_name: String,
     #[serde(default)]
     pub quota_cents: i64,
     #[serde(default)]
@@ -688,6 +708,8 @@ pub struct OiOiCodexPlan {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OiOiCodexPlansView {
+    #[serde(default)]
+    pub categories: Vec<OiOiCodexPlanCategory>,
     #[serde(default)]
     pub items: Vec<OiOiCodexPlan>,
     #[serde(default)]
@@ -5848,6 +5870,53 @@ mod tests {
         assert_eq!(fallback_plan.display_total_quota_cents, 0);
         assert!(!fallback_plan.weekly_quota_reset);
         assert_eq!(fallback_plan.weekly_quota_cents, 0);
+        assert_eq!(fallback_plan.category_id, 0);
+        assert!(fallback_plan.category_code.is_empty());
+        assert!(fallback_plan.category_name.is_empty());
+        assert!(plans.categories.is_empty());
+
+        let categorized_plans_json = r#"{
+            "categories": [
+                {
+                    "id": 1,
+                    "code": "monthly",
+                    "name": "月付",
+                    "badge": "",
+                    "sortOrder": 10
+                },
+                {
+                    "id": 2,
+                    "code": "yearly",
+                    "name": "年费",
+                    "badge": "省2个月",
+                    "sortOrder": 30
+                }
+            ],
+            "items": [{
+                "id": 10,
+                "code": "blackgold-monthly",
+                "name": "黑金月卡",
+                "planType": "subscription",
+                "categoryId": 1,
+                "categoryCode": "monthly",
+                "categoryName": "月付",
+                "amountFen": 36800,
+                "amount": "368.00"
+            }],
+            "currency": "CNY",
+            "paymentAvailable": true,
+            "paymentUnavailableReason": ""
+        }"#;
+        let categorized: OiOiCodexPlansView =
+            serde_json::from_str(categorized_plans_json).expect("categorized plans view");
+        assert_eq!(categorized.categories.len(), 2);
+        assert_eq!(categorized.categories[0].code, "monthly");
+        assert_eq!(categorized.categories[1].name, "年费");
+        assert_eq!(categorized.categories[1].badge, "省2个月");
+        assert_eq!(categorized.categories[1].sort_order, 30);
+        assert_eq!(categorized.items[0].category_id, 1);
+        assert_eq!(categorized.items[0].category_code, "monthly");
+        assert_eq!(categorized.items[0].category_name, "月付");
 
         let unavailable_status_json = r#"{
             "account": {
