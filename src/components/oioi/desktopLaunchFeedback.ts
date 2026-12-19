@@ -10,7 +10,7 @@ type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
 export function handleDesktopLaunchOutcome(
   result: OiOiDesktopLaunchResult,
   t: TranslateFn,
-  onNeedsRestart: (appName: string) => void,
+  onNeedsRestart: (appName: string, detail?: string | null) => void,
 ): void {
   const app = result.appName?.trim() || "ChatGPT";
   switch (result.outcome) {
@@ -24,7 +24,7 @@ export function handleDesktopLaunchOutcome(
       toast.info(t("oioiAccount.launchAppZhPending", { app }));
       return;
     case "alreadyRunningNeedsRestart":
-      onNeedsRestart(app);
+      onNeedsRestart(app, result.detail);
       return;
     case "launchedNormal":
     default:

@@ -84,6 +84,9 @@ export function OiOiEnvCheckDialog({
   const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
     null,
   );
+  const [restartConfirmDetail, setRestartConfirmDetail] = useState<
+    string | null
+  >(null);
   const [installerInfo, setInstallerInfo] =
     useState<OiOiDesktopInstallerInfo | null>(null);
   const [downloadingInstaller, setDownloadingInstaller] = useState(false);
@@ -165,12 +168,15 @@ export function OiOiEnvCheckDialog({
       const res = await oioiAccountApi.openDesktopApp({ forceRestart });
       if (res.outcome !== "alreadyRunningNeedsRestart") {
         setRestartConfirmApp(null);
+        setRestartConfirmDetail(null);
       }
-      handleDesktopLaunchOutcome(res, t, (appName) => {
+      handleDesktopLaunchOutcome(res, t, (appName, detail) => {
         setRestartConfirmApp(appName);
+        setRestartConfirmDetail(detail ?? null);
       });
     } catch (err) {
       setRestartConfirmApp(null);
+      setRestartConfirmDetail(null);
       toast.error(errMsg(err, t("oioiAccount.launchAppFailed")));
     } finally {
       setLaunchingDesktopApp(false);
@@ -600,9 +606,12 @@ export function OiOiEnvCheckDialog({
         title={t("oioiAccount.launchAppRestartTitle", {
           app: restartConfirmApp ?? "ChatGPT",
         })}
-        message={t("oioiAccount.launchAppRestartMessage", {
-          app: restartConfirmApp ?? "ChatGPT",
-        })}
+        message={
+          restartConfirmDetail?.trim() ||
+          t("oioiAccount.launchAppRestartMessage", {
+            app: restartConfirmApp ?? "ChatGPT",
+          })
+        }
         confirmText={t("oioiAccount.launchAppRestartConfirm")}
         onConfirm={() => {
           void handleOpenDesktopApp(true);
@@ -610,6 +619,7 @@ export function OiOiEnvCheckDialog({
         onCancel={() => {
           if (!launchingDesktopApp) {
             setRestartConfirmApp(null);
+            setRestartConfirmDetail(null);
           }
         }}
       />

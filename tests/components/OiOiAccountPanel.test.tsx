@@ -1228,6 +1228,61 @@ describe("OiOiAccountPanel", () => {
     );
   });
 
+  it("shows detail message when alreadyRunningNeedsRestart includes detail and refreshes providers after restart", async () => {
+    const detail =
+      "检测到 Codex 模型或模式配置已更新，需要先关闭并重新启动客户端才能加载最新模型列表。";
+    const onProvidersMutated = vi.fn();
+    mocks.openDesktopApp
+      .mockResolvedValueOnce({
+        appName: "ChatGPT",
+        outcome: "alreadyRunningNeedsRestart",
+        zhEnabled: false,
+        localeConfirmed: false,
+        cjkControlCount: 0,
+        detail,
+      })
+      .mockResolvedValueOnce({
+        appName: "ChatGPT",
+        outcome: "launchedNormal",
+        zhEnabled: false,
+        localeConfirmed: false,
+        cjkControlCount: 0,
+      });
+
+    render(<OiOiAccountPanel onProvidersMutated={onProvidersMutated} />);
+    await flushTimers();
+    onProvidersMutated.mockClear();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "oioiAccount.launchNow" }),
+      );
+      await Promise.resolve();
+    });
+
+    const dialog = screen.getByTestId("confirm-dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(detail);
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "oioiAccount.launchAppRestartConfirm",
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(mocks.openDesktopApp).toHaveBeenNthCalledWith(1, {
+      forceRestart: false,
+    });
+    expect(mocks.openDesktopApp).toHaveBeenNthCalledWith(2, {
+      forceRestart: true,
+    });
+    expect(onProvidersMutated).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("confirm-dialog")).not.toBeInTheDocument();
+  });
+
   it("replaces zh launch toggle with unlock pill when locked and enables switch after unlock", async () => {
     mocks.bootstrap.mockResolvedValue(
       makeBootstrap({

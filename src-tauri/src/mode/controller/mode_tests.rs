@@ -1151,17 +1151,24 @@ async fn codex_routes_between_official_and_third_party_contracts() {
     assert!(!official_contract.contains("sk-relay"));
     assert_eq!(auth(), native_auth);
 
-    // 本机有 ChatGPT 登录：第三方路由也写成内置 openai（和官方路由同一个会话组），
-    // 之前的 custom 表仍是休眠形态，第三方的 Key 不进客户端文件。
+    // 即使本机有 ChatGPT 登录，第三方路由也固定写成 custom 表并关闭 requires_openai_auth，
+    // 防止 Codex 桌面端回退到内置 openai 登录页；第三方的 Key 不进客户端文件。
     ProviderService::switch(&state, AppType::Codex, "relay").expect("route back");
     let third_party = fs::read_to_string(&config_path).unwrap();
     let doc: toml::Table = toml::from_str(&third_party).unwrap();
-    assert!(doc.get("model_provider").is_none(), "{third_party}");
-    assert_eq!(doc["openai_base_url"].as_str(), Some(base_url));
     assert_eq!(
-        doc["model_providers"]["custom"]["experimental_bearer_token"].as_str(),
+        doc["model_provider"].as_str(),
+        Some("custom"),
+        "{third_party}"
+    );
+    assert!(doc.get("openai_base_url").is_none(), "{third_party}");
+    let custom = &doc["model_providers"]["custom"];
+    assert_eq!(custom["base_url"].as_str(), Some(base_url));
+    assert_eq!(
+        custom["experimental_bearer_token"].as_str(),
         Some(PROXY_TOKEN_PLACEHOLDER)
     );
+    assert_eq!(custom["requires_openai_auth"].as_bool(), Some(false));
     assert!(!third_party.contains("sk-relay"), "{third_party}");
     assert_eq!(auth(), native_auth);
     exit(&state, &AppType::Codex).await.expect("exit");
@@ -1772,18 +1779,25 @@ fn codex_login_file() -> Option<Value> {
         .map(|bytes| serde_json::from_slice(&bytes).unwrap())
 }
 
-/// 直连指针在第三方卡上：退出 OiOi-Codex 的分离不暂存登录，重启接上后登录还在。Codex
-/// 桌面版续会话要 ChatGPT 登录，分离吞掉它就得每次重启都重新登录（#8431）。
+/// preserve = true 时 detach/attach 保留 auth.json，但第三方路由表仍保持 custom + requires_openai_auth = false；
+/// preserve = false 时进入第三方路由会安全暂存并清理 auth.json，切回官方卡后恢复。
 #[tokio::test]
 #[serial]
 async fn codex_detaching_and_attaching_keep_the_login_next_to_a_third_party_route() {
     let _home = Home::new();
-    set_preservation(false);
+    set_preservation(true);
     seed_codex("", Some(&chatgpt_login("acct")));
-    let state = state_with(AppType::Codex, &codex_a_b(), "a").await;
+    let [a, b] = codex_a_b();
+    let official = codex_official();
+    let state = state_with(AppType::Codex, &[a, b, official.clone()], "a").await;
 
     enter(&state, &AppType::Codex, false).await.expect("enter");
     assert_eq!(codex_login_file(), Some(chatgpt_login("acct")));
+    assert_eq!(codex_doc()["model_provider"].as_str(), Some("custom"));
+    assert_eq!(
+        codex_doc()["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
+        Some(false)
+    );
 
     detach_all(&state).await;
     assert!(!mode(&AppType::Codex).attached);
@@ -1795,19 +1809,39 @@ async fn codex_detaching_and_attaching_keep_the_login_next_to_a_third_party_rout
     assert_eq!(
         codex_doc()["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
         Some(true),
-        "Codex sees the login it keeps"
+        "Codex sees the login it keeps on direct detach"
     );
 
     startup(&state).await;
     assert!(mode(&AppType::Codex).attached);
     assert_eq!(codex_login_file(), Some(chatgpt_login("acct")));
+    assert_eq!(
+        codex_doc()["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
+        Some(false)
+    );
 
-    // 真正退出路由仍按保留登录开关走。
+    // 默认 preserve = false 时进入第三方路由会安全暂存并清理 auth.json，切回官方卡后完整恢复。
     exit(&state, &AppType::Codex).await.expect("exit");
+    set_preservation(false);
+    enter(&state, &AppType::Codex, false)
+        .await
+        .expect("enter with preserve=false");
     assert_eq!(codex_login_file(), None);
+    assert_eq!(codex_doc()["model_provider"].as_str(), Some("custom"));
+    assert_eq!(
+        codex_doc()["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
+        Some(false)
+    );
+
+    set_route(&state, &AppType::Codex, &official.id)
+        .await
+        .expect("route official");
+    assert_eq!(codex_login_file(), Some(chatgpt_login("acct")));
+    exit(&state, &AppType::Codex).await.expect("exit");
 }
 
-/// 登录已经被暂存走了（旧版的分离、或进路由前直连切到了第三方）：进入、接上代理时还回去。
+/// 登录已经被暂存走了（如进路由前直连切到了第三方）：进入第三方路由时不会复活暂存的官方登录，
+/// 避免跳官网登录页；切回官方卡时暂存登录照常恢复。
 #[tokio::test]
 #[serial]
 async fn codex_entering_the_proxy_gives_back_a_stashed_login() {
@@ -1825,17 +1859,28 @@ async fn codex_entering_the_proxy_gives_back_a_stashed_login() {
         "stashed next to a third-party route"
     );
 
-    enter(&state, &AppType::Codex, false).await.expect("enter");
-    assert_eq!(codex_login_file(), Some(chatgpt_login("acct")));
-    // 还回来的登录算数：第三方路由也写成内置 openai，会话和官方同组。
+    enter_with_route(&state, &AppType::Codex, false, Some("a"))
+        .await
+        .expect("enter");
+    assert_eq!(
+        codex_login_file(),
+        None,
+        "third-party proxy entry must not resurrect stashed official login"
+    );
     let doc = codex_doc();
-    assert!(doc.get("model_provider").is_none(), "{}", codex_text());
-    assert!(doc["openai_base_url"]
-        .as_str()
-        .is_some_and(|url| url.starts_with("http://127.0.0.1:")));
+    assert_eq!(
+        doc["model_provider"].as_str(),
+        Some("custom"),
+        "{}",
+        codex_text()
+    );
+    assert!(doc.get("openai_base_url").is_none(), "{}", codex_text());
+    assert_eq!(
+        doc["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
+        Some(false)
+    );
 
-    // 只还一次：在 Codex 里登出后换路由，不会又被登上；没有登录就退回 custom 表。
-    fs::remove_file(codex_auth_path()).unwrap();
+    // 换到另一家第三方路由同样保持 custom + requires_openai_auth = false。
     set_route(&state, &AppType::Codex, "b")
         .await
         .expect("route b");
@@ -1847,6 +1892,12 @@ async fn codex_entering_the_proxy_gives_back_a_stashed_login() {
         doc["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
         Some(false)
     );
+
+    // 切到官方卡时，暂存里的官方登录仍完整恢复。
+    set_route(&state, &AppType::Codex, &official.id)
+        .await
+        .expect("route official");
+    assert_eq!(codex_login_file(), Some(chatgpt_login("acct")));
     exit(&state, &AppType::Codex).await.expect("exit");
 }
 
@@ -1886,7 +1937,7 @@ async fn codex_third_party_route_keeps_the_custom_table_when_openai_cannot_carry
         );
         assert!(doc.get("openai_base_url").is_none(), "{}", codex_text());
         let table = &doc["model_providers"]["custom"];
-        assert_eq!(table["requires_openai_auth"].as_bool(), Some(true));
+        assert_eq!(table["requires_openai_auth"].as_bool(), Some(false));
         if route == "slow" {
             assert_eq!(table["stream_idle_timeout_ms"].as_integer(), Some(900000));
         }
@@ -1961,8 +2012,135 @@ async fn codex_paused_official_login_writes_a_login_free_custom_table() {
     set_paused(false);
     resync_codex_proxy(&state).await.expect("resume");
     let doc = codex_doc();
+    assert_eq!(
+        doc["model_provider"].as_str(),
+        Some("custom"),
+        "{}",
+        codex_text()
+    );
+    assert!(doc.get("openai_base_url").is_none(), "{}", codex_text());
+    assert_eq!(
+        doc["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
+        Some(false)
+    );
+
+    set_route(&state, &AppType::Codex, official_id)
+        .await
+        .expect("route back to official");
+    let doc = codex_doc();
     assert!(doc.get("model_provider").is_none(), "{}", codex_text());
     assert!(doc.get("openai_base_url").is_some(), "{}", codex_text());
+    exit(&state, &AppType::Codex).await.expect("exit");
+}
+
+#[tokio::test]
+#[serial]
+async fn codex_oioi_managed_route_never_falls_back_to_official_login() {
+    let official_id = crate::database::CODEX_OFFICIAL_PROVIDER_ID;
+    let managed_id = crate::oioi_account::OIOI_MANAGED_PROVIDER_ID;
+
+    // 场景 1：直连处于 codex-official 且存在 auto / keyring 配置及 ChatGPT auth.json，
+    // 切入 oioi-managed 路由后必须严格写成 custom 表、requires_openai_auth = false、
+    // 无 openai_base_url；默认 preserve = false 会暂存并清空 auth.json，切回官方可恢复。
+    for store_mode in ["auto", "keyring"] {
+        let _home = Home::new();
+        set_preservation(false);
+        let seed_cfg = format!("cli_auth_credentials_store = \"{store_mode}\"\n");
+        seed_codex(&seed_cfg, Some(&chatgpt_login("acct")));
+        let official = codex_official();
+        let managed = codex_row(managed_id, "https://api.oioibot.com/v1", "");
+        let state = state_with(AppType::Codex, &[official, managed], official_id).await;
+
+        enter_with_route(&state, &AppType::Codex, false, Some(managed_id))
+            .await
+            .expect("enter oioi-managed route");
+        let doc = codex_doc();
+        assert_eq!(
+            doc["model_provider"].as_str(),
+            Some("custom"),
+            "store_mode={store_mode}: {}",
+            codex_text()
+        );
+        assert!(
+            doc.get("openai_base_url").is_none(),
+            "store_mode={store_mode}: {}",
+            codex_text()
+        );
+        let table = &doc["model_providers"]["custom"];
+        assert_eq!(
+            table["requires_openai_auth"].as_bool(),
+            Some(false),
+            "store_mode={store_mode}: {}",
+            codex_text()
+        );
+        assert_eq!(
+            table["experimental_bearer_token"].as_str(),
+            Some(PROXY_TOKEN_PLACEHOLDER),
+            "store_mode={store_mode}: {}",
+            codex_text()
+        );
+        assert_eq!(
+            codex_login_file(),
+            None,
+            "store_mode={store_mode}: auth.json must be stashed and removed"
+        );
+
+        exit(&state, &AppType::Codex).await.expect("exit");
+        assert_eq!(
+            codex_login_file(),
+            Some(chatgpt_login("acct")),
+            "store_mode={store_mode}: official login must restore on exit"
+        );
+    }
+
+    // 场景 2：模拟 v0.4.40 遗留的被污染 config.toml（只有 openai_base_url、无 model_provider），
+    // 启动接上或重新进入 oioi-managed 后必须清理 openai_base_url 并恢复 custom 表。
+    let _home = Home::new();
+    set_preservation(false);
+    seed_codex(
+        "openai_base_url = \"http://127.0.0.1:15721/v1\"\nmodel = \"gpt-6-sol\"\n",
+        Some(&chatgpt_login("acct")),
+    );
+    let official = codex_official();
+    let managed = codex_row(managed_id, "https://api.oioibot.com/v1", "");
+    let state = state_with(AppType::Codex, &[official, managed], managed_id).await;
+
+    enter_with_route(&state, &AppType::Codex, false, Some(managed_id))
+        .await
+        .expect("enter heals polluted config");
+    let doc = codex_doc();
+    assert_eq!(
+        doc["model_provider"].as_str(),
+        Some("custom"),
+        "{}",
+        codex_text()
+    );
+    assert!(doc.get("openai_base_url").is_none(), "{}", codex_text());
+    assert_eq!(
+        doc["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(codex_login_file(), None);
+
+    // 再次模拟被外部写回污染后由 startup 自愈。
+    fs::write(
+        codex_config_path(),
+        "openai_base_url = \"http://127.0.0.1:15721/v1\"\nmodel = \"gpt-6-sol\"\n",
+    )
+    .unwrap();
+    startup(&state).await;
+    let healed = codex_doc();
+    assert_eq!(
+        healed["model_provider"].as_str(),
+        Some("custom"),
+        "{}",
+        codex_text()
+    );
+    assert!(healed.get("openai_base_url").is_none(), "{}", codex_text());
+    assert_eq!(
+        healed["model_providers"]["custom"]["requires_openai_auth"].as_bool(),
+        Some(false)
+    );
     exit(&state, &AppType::Codex).await.expect("exit");
 }
 

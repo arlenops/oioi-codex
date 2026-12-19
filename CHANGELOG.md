@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.41] - 2026-12-19
+
+### Changed
+
+- Removed the provider picker modal when clicking **接入更多模型** in [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) so route mode activates directly with `oioi-managed` by default; filtered legacy duplicate and official entries from `ModeDialog`, and synced image-capability toggling with Codex restart hints in [useModeActions.ts](src/hooks/useModeActions.ts).
+
+### Fixed
+
+- Removed the `RouteWrite::OfficialProxy` rewrite for third-party proxy routes in [codex_direct.rs](src-tauri/src/services/provider/codex_direct.rs), pinning them to `[model_providers.custom]` (`requires_openai_auth = false`, `AuthGoal::ThirdParty`) so route mode no longer falls back to the official OpenAI login screen.
+- Fixed stale model lists and missing default models on Windows desktop launches/restarts across [codex_desktop_zh.rs](src-tauri/src/codex_desktop_zh.rs), [oioi_account.rs](src-tauri/src/oioi_account.rs), [desktopLaunchFeedback.ts](src/components/oioi/desktopLaunchFeedback.ts), [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), and [OiOiEnvCheckDialog.tsx](src/components/oioi/OiOiEnvCheckDialog.tsx): bound managed sessions to a `codex_revision` fingerprint to prevent reusing stale sessions, passed `/T` to Windows `taskkill` to cleanly terminate `codex.exe app-server` child process trees, unified restart detection and `acknowledge` on non-zh launches, removed stale `model_catalog_json` entries, and promoted the selected default model to `modelCatalog.models[0]` in `set_model`.
+
 ## [0.4.40] - 2026-12-19
 
 ### Added

@@ -1152,6 +1152,7 @@ describe("SwitchModePanel — Codex model plaza sync on mode switch", () => {
       },
     });
 
+    const takeoverCalls: unknown[] = [];
     server.use(
       http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
         HttpResponse.json({
@@ -1172,7 +1173,11 @@ describe("SwitchModePanel — Codex model plaza sync on mode switch", () => {
       http.post(
         `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
         async ({ request }) => {
-          const body = (await request.json()) as { enabled: boolean };
+          const body = (await request.json()) as {
+            enabled: boolean;
+            route?: string | null;
+          };
+          takeoverCalls.push(body);
           currentMode = body.enabled ? "route" : "direct";
           attached = body.enabled;
           return HttpResponse.json(null);
@@ -1283,17 +1288,24 @@ describe("SwitchModePanel — Codex model plaza sync on mode switch", () => {
       oioiVisual: true,
     });
 
-    // 切入路由模式：自动添加所有第三方模型
+    // 切入路由模式：不弹确认框，直接默认 oioi-managed 并自动添加所有第三方模型
     fireEvent.click(
       await screen.findByRole("button", { name: /mode\.names\.route/ }),
     );
     fireEvent.click(
       screen.getByRole("button", { name: "mode.activate.route" }),
     );
-    expect(await screen.findByText("mode.dialog.routeTitle")).toBeVisible();
-    fireEvent.click(screen.getByText("mode.dialog.confirmRoute"));
+    expect(screen.queryByText("mode.dialog.routeTitle")).toBeNull();
 
     await waitFor(() => {
+      expect(takeoverCalls).toEqual([
+        {
+          appType: "codex",
+          enabled: true,
+          stack: false,
+          route: "oioi-managed",
+        },
+      ]);
       expect(savedConfigs).toHaveLength(1);
     });
     expect(savedConfigs[0].preserveActiveProvider).toBe(true);
@@ -1321,5 +1333,81 @@ describe("SwitchModePanel — Codex model plaza sync on mode switch", () => {
       "gpt-6-sol",
       "gpt-6.3-astra",
     ]);
+  });
+
+  it("enters route mode directly with oioi-managed without opening ModeDialog even when direct and previous route were official", async () => {
+    const takeoverCalls: unknown[] = [];
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+        HttpResponse.json({
+          mode: "direct",
+          attached: false,
+          routeProviderId: "codex-official",
+          directProviderId: "codex-official",
+        }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
+        HttpResponse.json({ running: true }),
+      ),
+      http.post(
+        `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
+        async ({ request }) => {
+          takeoverCalls.push(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+    );
+
+    const official: Provider = {
+      id: "codex-official",
+      name: "OpenAI Official",
+      category: "official",
+      settingsConfig: { auth: {}, config: "" },
+    };
+    const legacyDefault: Provider = {
+      id: "default",
+      name: "default",
+      category: "official",
+      settingsConfig: { auth: {}, config: "" },
+    };
+    const managed: Provider = {
+      id: "oioi-managed",
+      name: "OiOi Codex",
+      settingsConfig: {
+        auth: { OPENAI_API_KEY: "sk-test" },
+        config:
+          'model_provider = "custom"\nmodel = "gpt-6-sol"\n\n[model_providers.custom]\nbase_url = "https://api.oioibot.com/v1"\n',
+      },
+    };
+
+    renderPanel(
+      "codex",
+      {
+        "codex-official": official,
+        default: legacyDefault,
+        "oioi-managed": managed,
+      },
+      vi.fn(),
+      { oioiVisual: true },
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /mode\.names\.route/ }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "mode.activate.route" }),
+    );
+
+    expect(screen.queryByText("mode.dialog.routeTitle")).toBeNull();
+    await waitFor(() => {
+      expect(takeoverCalls).toEqual([
+        {
+          appType: "codex",
+          enabled: true,
+          stack: false,
+          route: "oioi-managed",
+        },
+      ]);
+    });
   });
 });

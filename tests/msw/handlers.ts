@@ -52,6 +52,9 @@ export const handlers = [
     success(null),
   ),
   http.post(`${TAURI_ENDPOINT}/get_builtin_skills`, () => success([])),
+  http.post(`${TAURI_ENDPOINT}/install_builtin_skill`, () => success(true)),
+  http.post(`${TAURI_ENDPOINT}/toggle_skill_app`, () => success(true)),
+  http.post(`${TAURI_ENDPOINT}/toggle_mcp_app`, () => success(true)),
   http.post(`${TAURI_ENDPOINT}/list_profiles`, () => success([])),
   http.post(`${TAURI_ENDPOINT}/get_providers`, async ({ request }) => {
     const { app } = await withJson<{ app: AppId }>(request);

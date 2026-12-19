@@ -248,6 +248,9 @@ export function OiOiAccountPanel({
   const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
     null,
   );
+  const [restartConfirmDetail, setRestartConfirmDetail] = useState<
+    string | null
+  >(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState(false);
   const [nowUnixSeconds, setNowUnixSeconds] = useState(() =>
@@ -1066,12 +1069,22 @@ export function OiOiAccountPanel({
       const res = await oioiAccountApi.openDesktopApp({ forceRestart });
       if (res.outcome !== "alreadyRunningNeedsRestart") {
         setRestartConfirmApp(null);
+        setRestartConfirmDetail(null);
       }
-      handleDesktopLaunchOutcome(res, t, (appName) => {
+      if (
+        res.outcome === "launchedZhVerified" ||
+        res.outcome === "launchedZhPending" ||
+        res.outcome === "launchedNormal"
+      ) {
+        onProvidersMutated?.();
+      }
+      handleDesktopLaunchOutcome(res, t, (appName, detail) => {
         setRestartConfirmApp(appName);
+        setRestartConfirmDetail(detail ?? null);
       });
     } catch (err) {
       setRestartConfirmApp(null);
+      setRestartConfirmDetail(null);
       const raw = errorMessage(err, t("oioiAccount.launchAppFailed"));
       if (raw.startsWith(DESKTOP_APP_NOT_INSTALLED_PREFIX)) {
         const clean =
@@ -2617,9 +2630,12 @@ export function OiOiAccountPanel({
         title={t("oioiAccount.launchAppRestartTitle", {
           app: restartConfirmApp ?? "ChatGPT",
         })}
-        message={t("oioiAccount.launchAppRestartMessage", {
-          app: restartConfirmApp ?? "ChatGPT",
-        })}
+        message={
+          restartConfirmDetail?.trim() ||
+          t("oioiAccount.launchAppRestartMessage", {
+            app: restartConfirmApp ?? "ChatGPT",
+          })
+        }
         confirmText={t("oioiAccount.launchAppRestartConfirm")}
         onConfirm={() => {
           void handleOpenDesktopApp(true);
@@ -2627,6 +2643,7 @@ export function OiOiAccountPanel({
         onCancel={() => {
           if (!launchingApp) {
             setRestartConfirmApp(null);
+            setRestartConfirmDetail(null);
           }
         }}
       />

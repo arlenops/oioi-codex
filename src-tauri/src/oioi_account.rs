@@ -1573,6 +1573,7 @@ pub fn update_codex_toml_fields(
         .or(current_model)
         .unwrap_or_else(|| fallback_model.trim().to_string());
 
+    doc.remove("model_catalog_json");
     doc["model_provider"] = toml_value("custom");
     doc["model"] = toml_value(chosen_model.clone());
     if doc.get("model_reasoning_effort").is_none() {
@@ -2522,37 +2523,83 @@ fn validate_codex_model_name(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+fn set_model_core(state: &AppState, target: &str) -> Result<(String, bool), String> {
+    let existing = state
+        .db
+        .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "尚未同步 OiOi Codex 托管配置，请先点击刷新或重新同步".to_string())?;
+    let api_key = existing
+        .settings_config
+        .pointer("/auth/OPENAI_API_KEY")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let (base_url, site_url) = extract_provider_endpoints(&existing);
+
+    let (mut provider, chosen_model) = build_oioi_codex_provider(
+        Some(&existing),
+        &base_url,
+        &site_url,
+        &api_key,
+        Some(target),
+        target,
+    )?;
+
+    let existing_models = existing
+        .settings_config
+        .pointer("/modelCatalog/models")
+        .and_then(Value::as_array)
+        .cloned();
+    let is_proxy = crate::mode::current::mode_state(&AppType::Codex).is_proxy();
+    let catalog_input = match existing_models {
+        Some(models) if !models.is_empty() => Some(models),
+        _ if is_proxy => Some(vec![json!({
+            "model": chosen_model,
+            "displayName": chosen_model,
+        })]),
+        _ => None,
+    };
+    if let Some(items) = catalog_input {
+        apply_model_catalog_to_settings(&mut provider.settings_config, &chosen_model, Some(items))?;
+    }
+
+    ProviderService::update(
+        state,
+        AppType::Codex,
+        Some(OIOI_MANAGED_PROVIDER_ID),
+        provider,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let current = ProviderService::current(state, AppType::Codex).map_err(|e| e.to_string())?;
+    let switched_to_managed = if current != OIOI_MANAGED_PROVIDER_ID {
+        ProviderService::switch(state, AppType::Codex, OIOI_MANAGED_PROVIDER_ID)
+            .map_err(|e| e.to_string())?;
+        true
+    } else {
+        false
+    };
+    Ok((chosen_model, switched_to_managed))
+}
+
 pub async fn set_model(app: &AppHandle, state: &AppState, model: String) -> Result<String, String> {
     let target = validate_codex_model_name(&model)?;
     let app_handle = app.clone();
     let app_state = state.clone();
     tokio::task::spawn_blocking(move || {
-        let existing = app_state
-            .db
-            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "尚未同步 OiOi Codex 托管配置，请先点击刷新或重新同步".to_string())?;
-        let api_key = existing
-            .settings_config
-            .pointer("/auth/OPENAI_API_KEY")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let (base_url, site_url) = extract_provider_endpoints(&existing);
-
-        sync_provider_blocking(
-            &app_state,
-            &app_handle,
-            SyncProviderParams {
-                base_url: &base_url,
-                site_url: &site_url,
-                api_key: &api_key,
-                forced_model: Some(&target),
-                fallback_model: &target,
-                activation: SyncProviderActivation::ForceActivate,
-            },
-        )
-        .map(|outcome| outcome.chosen_model)
+        let (chosen_model, switched_to_managed) = set_model_core(&app_state, &target)?;
+        if switched_to_managed {
+            crate::tray::refresh_tray_menu(&app_handle);
+            let _ = app_handle.emit(
+                "provider-switched",
+                json!({
+                    "appType": "codex",
+                    "providerId": OIOI_MANAGED_PROVIDER_ID,
+                }),
+            );
+        }
+        Ok(chosen_model)
     })
     .await
     .map_err(|e| format!("更新模型配置任务失败: {e}"))?
@@ -3890,8 +3937,9 @@ pub(crate) fn probe_desktop_app_blocking() -> OiOiDesktopAppStatus {
     }
 }
 
-fn open_desktop_app_blocking() -> Result<String, String> {
-    let status = probe_desktop_app_blocking();
+const STALE_MODEL_CONFIG_RESTART_MESSAGE_NORMAL: &str = "检测到 Codex 模型或模式配置已更新，需要先关闭并重新启动客户端才能加载最新模型列表。\n\n请确认已保存客户端中未提交的内容后再继续。";
+
+fn launch_desktop_app_normal_blocking(status: &OiOiDesktopAppStatus) -> Result<String, String> {
     if !status.supported {
         return Err("当前操作系统暂不支持启动 ChatGPT 桌面软件".to_string());
     }
@@ -3905,7 +3953,10 @@ fn open_desktop_app_blocking() -> Result<String, String> {
             "{DESKTOP_APP_NOT_INSTALLED_PREFIX}未检测到已安装的 ChatGPT 客户端，请先前往「环境体检」安装"
         ));
     };
-    let label = status.app_name.unwrap_or_else(|| "ChatGPT".to_string());
+    let label = status
+        .app_name
+        .clone()
+        .unwrap_or_else(|| "ChatGPT".to_string());
 
     #[cfg(target_os = "macos")]
     {
@@ -3980,19 +4031,6 @@ pub async fn open_desktop_app(
     if crate::settings::codex_desktop_zh_launch() && !zh_authorized {
         let _ = crate::settings::set_codex_desktop_zh_launch(false);
     }
-    if !zh_authorized || !crate::settings::codex_desktop_zh_launch() {
-        let app_name = tokio::task::spawn_blocking(open_desktop_app_blocking)
-            .await
-            .map_err(|e| format!("启动客户端任务失败: {e}"))??;
-        return Ok(crate::codex_desktop_zh::OiOiDesktopLaunchResult {
-            app_name,
-            outcome: crate::codex_desktop_zh::OiOiDesktopLaunchOutcome::LaunchedNormal,
-            zh_enabled: false,
-            locale_confirmed: false,
-            cjk_control_count: 0,
-            detail: None,
-        });
-    }
 
     let status = tokio::task::spawn_blocking(probe_desktop_app_blocking)
         .await
@@ -4012,7 +4050,71 @@ pub async fn open_desktop_app(
         ));
     }
 
-    crate::codex_desktop_zh::launch_desktop_app_zh(status, force_restart).await
+    if zh_authorized && crate::settings::codex_desktop_zh_launch() {
+        return crate::codex_desktop_zh::launch_desktop_app_zh(status, force_restart).await;
+    }
+
+    let status_scan = status.clone();
+    let (running_pids, catalog_stale) = tokio::task::spawn_blocking(move || {
+        let pids = crate::codex_desktop_zh::list_running_desktop_pids(&status_scan);
+        let stale = crate::services::provider::codex_client_catalog::stale_clients(
+            &crate::live::engine::DeviceStore::for_device(),
+            true,
+        )
+        .is_some_and(|s| s.others);
+        (pids, stale)
+    })
+    .await
+    .map_err(|e| format!("检查客户端进程失败: {e}"))?;
+
+    let app_name = status
+        .app_name
+        .clone()
+        .unwrap_or_else(|| "ChatGPT".to_string());
+
+    if !running_pids.is_empty() && !force_restart && catalog_stale {
+        return Ok(crate::codex_desktop_zh::OiOiDesktopLaunchResult {
+            app_name,
+            outcome: crate::codex_desktop_zh::OiOiDesktopLaunchOutcome::AlreadyRunningNeedsRestart,
+            zh_enabled: false,
+            locale_confirmed: false,
+            cjk_control_count: 0,
+            detail: Some(STALE_MODEL_CONFIG_RESTART_MESSAGE_NORMAL.to_string()),
+        });
+    }
+
+    let needs_acknowledge = running_pids.is_empty() || force_restart;
+    if !running_pids.is_empty() && force_restart {
+        crate::codex_desktop_zh::clear_managed_session().await;
+        let status_stop = status.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::codex_desktop_zh::terminate_running_desktop_app_blocking(&status_stop)
+        })
+        .await
+        .map_err(|e| format!("关闭客户端进程失败: {e}"))??;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+
+    let launched_name = tokio::task::spawn_blocking(move || {
+        let label = launch_desktop_app_normal_blocking(&status)?;
+        if needs_acknowledge {
+            crate::services::provider::codex_client_catalog::acknowledge(
+                &crate::live::engine::DeviceStore::for_device(),
+            );
+        }
+        Ok::<String, String>(label)
+    })
+    .await
+    .map_err(|e| format!("启动客户端任务失败: {e}"))??;
+
+    Ok(crate::codex_desktop_zh::OiOiDesktopLaunchResult {
+        app_name: launched_name,
+        outcome: crate::codex_desktop_zh::OiOiDesktopLaunchOutcome::LaunchedNormal,
+        zh_enabled: false,
+        locale_confirmed: false,
+        cjk_control_count: 0,
+        detail: None,
+    })
 }
 
 struct DownloadSlotGuard;
@@ -7199,5 +7301,103 @@ mod tests {
             err.message,
             "签发托管访问令牌失败: 服务器错误 (status 429): 服务器"
         );
+    }
+
+    #[test]
+    fn update_codex_toml_fields_removes_stale_model_catalog_json() {
+        let existing = r#"
+model = "gpt-6.3-astra"
+model_catalog_json = "/external/old-catalog.json"
+model_provider = "custom"
+"#;
+        let (updated, chosen) = update_codex_toml_fields(
+            Some(existing),
+            OIOI_MANAGED_PROVIDER_NAME,
+            "https://api.oioibot.com/v1",
+            None,
+            "gpt-6-sol",
+        )
+        .expect("update toml");
+        assert_eq!(chosen, "gpt-6.3-astra");
+        assert!(!updated.contains("model_catalog_json"));
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn set_model_core_moves_target_to_front_or_inserts_into_catalog() {
+        let _home = SyncTestHome::new();
+        let db = std::sync::Arc::new(crate::database::Database::memory().expect("memory db"));
+        let state = AppState::new(db);
+
+        sync_provider_core(
+            &state,
+            SyncProviderParams {
+                base_url: "https://api.oioibot.com/v1",
+                site_url: "https://api.oioibot.com",
+                api_key: "sk-model-test",
+                forced_model: Some("gpt-6.3-astra"),
+                fallback_model: "gpt-6.3-astra",
+                activation: SyncProviderActivation::ForceActivate,
+            },
+        )
+        .expect("initial sync");
+
+        let mut models: Vec<Value> = vec![
+            json!({ "model": "gpt-6.3-astra", "displayName": "gpt-6.3-astra" }),
+            json!({ "model": "gpt-6-sol", "displayName": "gpt-6-sol" }),
+        ];
+        for idx in 2..24 {
+            let name = if idx == 11 {
+                "gemini-helium".to_string()
+            } else {
+                format!("model-{idx}")
+            };
+            models.push(json!({ "model": name, "displayName": name }));
+        }
+
+        let mut existing = state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            .expect("get provider")
+            .expect("managed provider");
+        existing.settings_config["modelCatalog"] = json!({ "models": models });
+        ProviderService::update(
+            &state,
+            AppType::Codex,
+            Some(OIOI_MANAGED_PROVIDER_ID),
+            existing,
+        )
+        .expect("seed 24-model catalog");
+
+        let (chosen, _) = set_model_core(&state, "gemini-helium").expect("set gemini-helium");
+        assert_eq!(chosen, "gemini-helium");
+        let after = state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            .expect("get after")
+            .expect("managed after");
+        let after_models = after.settings_config["modelCatalog"]["models"]
+            .as_array()
+            .expect("models array");
+        assert_eq!(after_models.len(), 24);
+        assert_eq!(after_models[0]["model"], "gemini-helium");
+        assert!(after.settings_config["config"]
+            .as_str()
+            .unwrap()
+            .contains("model = \"gemini-helium\""));
+
+        let (inserted, _) = set_model_core(&state, "brand-new-model").expect("set new model");
+        assert_eq!(inserted, "brand-new-model");
+        let after_new = state
+            .db
+            .get_provider_by_id(OIOI_MANAGED_PROVIDER_ID, &AppType::Codex)
+            .expect("get after new")
+            .expect("managed after new");
+        let after_new_models = after_new.settings_config["modelCatalog"]["models"]
+            .as_array()
+            .expect("models array");
+        assert_eq!(after_new_models.len(), 25);
+        assert_eq!(after_new_models[0]["model"], "brand-new-model");
+        assert_eq!(after_new_models[1]["model"], "gemini-helium");
     }
 }

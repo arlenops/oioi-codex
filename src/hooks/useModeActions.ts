@@ -8,8 +8,10 @@ import { proxyApi } from "@/lib/api/proxy";
 import { proxyKeys } from "@/lib/query/proxy";
 import type { AppMode } from "@/types/proxy";
 import { OIOI_MANAGED_PROVIDER_ID } from "@/components/providers/codexModeDisplay";
+import { syncCodexImageCapabilityForProvider } from "@/components/oioi/imageCapabilitySync";
 import { syncManagedCodexModelsFromPlaza } from "@/components/oioi/oioiModelPlazaSync";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
+import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
 
 /** 这几个客户端只在启动时读配置：改写了客户端文件要提示重启（Claude Code 会自己重读）。 */
 const RESTART_TO_APPLY = new Set<AppId>([
@@ -53,7 +55,6 @@ export function useModeActions(app: AppId) {
           mode === "stack",
           route,
         );
-        let syncedModelsChanged = false;
         if (app === "codex") {
           let isManagedRoute = route === OIOI_MANAGED_PROVIDER_ID;
           if (!isManagedRoute && route === null) {
@@ -64,26 +65,27 @@ export function useModeActions(app: AppId) {
               modeView?.routeProviderId === OIOI_MANAGED_PROVIDER_ID;
           }
           if (isManagedRoute) {
-            const syncRes = await syncManagedCodexModelsFromPlaza({
+            await syncManagedCodexModelsFromPlaza({
               mode,
               preserveActiveProvider: true,
               force: true,
             }).catch(() => null);
-            syncedModelsChanged = Boolean(syncRes?.synced && syncRes.changed);
+            await syncCodexImageCapabilityForProvider({
+              id: OIOI_MANAGED_PROVIDER_ID,
+            }).catch(() => null);
+            void queryClient.invalidateQueries({ queryKey: ["skills"] });
+            void queryClient.invalidateQueries({ queryKey: ["mcp"] });
           }
         }
         await refresh();
         toast.success(
           mode === "route"
-            ? // Desktop 的模型列表也换成了路由那家的，要重启才看得到
+            ? // Desktop 与 Codex 都只在启动时读配置，进入路由模式后统一提示重启
               t("mode.toast.enteredRoute", {
                 app: appName,
                 provider: routeName ?? "",
               }) +
-                (app === "claude-desktop" ||
-                (app === "codex" && syncedModelsChanged)
-                  ? restartHint
-                  : "")
+                (app === "claude-desktop" || app === "codex" ? restartHint : "")
             : t(
                 app === "codex"
                   ? "mode.toast.enteredStack"
@@ -98,7 +100,7 @@ export function useModeActions(app: AppId) {
         setPending(false);
       }
     },
-    [app, appName, refresh, restartHint, t],
+    [app, appName, queryClient, refresh, restartHint, t],
   );
 
   /**
@@ -127,6 +129,17 @@ export function useModeActions(app: AppId) {
             preserveActiveProvider: true,
             force: true,
           }).catch(() => null);
+          const targetDirectId = useProviderId ?? directProviderId;
+          if (
+            targetDirectId === CODEX_OFFICIAL_PROVIDER_ID ||
+            targetDirectId === OIOI_MANAGED_PROVIDER_ID
+          ) {
+            await syncCodexImageCapabilityForProvider({
+              id: targetDirectId,
+            }).catch(() => null);
+            void queryClient.invalidateQueries({ queryKey: ["skills"] });
+            void queryClient.invalidateQueries({ queryKey: ["mcp"] });
+          }
         }
         await refresh();
         toast.success(
@@ -145,7 +158,7 @@ export function useModeActions(app: AppId) {
         setPending(false);
       }
     },
-    [app, appName, refresh, restartHint, t],
+    [app, appName, queryClient, refresh, restartHint, t],
   );
 
   return { enter, exitToDirect, pending, restartHint };

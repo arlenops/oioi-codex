@@ -29,7 +29,10 @@ import {
 } from "@/lib/query/failover";
 import { useModeActions } from "@/hooks/useModeActions";
 import { getRoutingReason } from "@/utils/routingReason";
-import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
+import {
+  CODEX_OFFICIAL_PROVIDER_ID,
+  isOfficialAccount,
+} from "@/utils/providerCapabilities";
 import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { Button } from "@/components/ui/button";
@@ -54,7 +57,11 @@ import { RouteSettingsSheet } from "./RouteSettingsSheet";
 import { StackSettingsSheet } from "./StackSettingsSheet";
 import { useCodexPauseOfficialLogin } from "./CodexPauseOfficialLogin";
 import { useDesktopConfigMessages } from "./useDesktopConfigMessages";
-import { resolveCodexModeDisplay } from "../codexModeDisplay";
+import {
+  filterAndOrderFixedCodexModes,
+  OIOI_MANAGED_PROVIDER_ID,
+  resolveCodexModeDisplay,
+} from "../codexModeDisplay";
 import { type AppIdWith, appHas } from "@/config/appSpecs";
 
 type ListCallbacks = Pick<
@@ -153,15 +160,52 @@ export function SwitchModePanel({
   const directId = modeView?.directProviderId ?? null;
   const routeId = modeView?.routeProviderId ?? null;
 
+  const providerList = useMemo(() => Object.values(providers), [providers]);
+  const eligibleIds = useMemo(
+    () =>
+      providerList
+        .filter((provider) => !blockedFromRouting(app, provider))
+        .map((provider) => provider.id),
+    [app, providerList],
+  );
+  const oioiDefaultRouteId = useMemo(() => {
+    const managed = providers[OIOI_MANAGED_PROVIDER_ID];
+    if (managed && !blockedFromRouting(app, managed)) {
+      return OIOI_MANAGED_PROVIDER_ID;
+    }
+    const firstNonOfficial = eligibleIds.find((id) => {
+      const candidate = providers[id];
+      return Boolean(candidate && !isOfficialAccount(app, candidate));
+    });
+    return firstNonOfficial ?? eligibleIds[0] ?? null;
+  }, [app, eligibleIds, providers]);
+  const resolveOiOiRoutePick = (candidate: string | null): string | null => {
+    if (oioiVisual && app === "codex") {
+      const existing = candidate ? providers[candidate] : undefined;
+      if (!existing || isOfficialAccount(app, existing)) {
+        return oioiDefaultRouteId ?? candidate;
+      }
+    }
+    return candidate;
+  };
+  const dialogProviders = useMemo(
+    () =>
+      oioiVisual && app === "codex"
+        ? filterAndOrderFixedCodexModes(providerList)
+        : providerList,
+    [app, oioiVisual, providerList],
+  );
+
   const downgradedStackKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isHiddenStackActive) return;
-    const key = `${app}:${routeId ?? ""}`;
+    const downgradeRoute = resolveOiOiRoutePick(routeId);
+    const key = `${app}:${downgradeRoute ?? ""}`;
     if (downgradedStackKeyRef.current === key) return;
     downgradedStackKeyRef.current = key;
 
     void proxyApi
-      .setProxyTakeoverForApp(app, true, false, routeId)
+      .setProxyTakeoverForApp(app, true, false, downgradeRoute)
       .then(async () => {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: proxyKeys.status }),
@@ -177,7 +221,15 @@ export function SwitchModePanel({
           error,
         );
       });
-  }, [app, isHiddenStackActive, queryClient, routeId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    app,
+    isHiddenStackActive,
+    oioiDefaultRouteId,
+    oioiVisual,
+    queryClient,
+    routeId,
+  ]);
 
   // 离开页面再回来、或生效的模式变了，一律落在生效的那格（「查看中」不持久化）
   const [view, setView] = useState<AppMode>(active);
@@ -231,7 +283,6 @@ export function SwitchModePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsRouteRequest?.nonce, providers]);
 
-  const providerList = useMemo(() => Object.values(providers), [providers]);
   const nameOf = (id: string | null) => {
     const target = id ? providers[id] : undefined;
     if (!target) return t("mode.noProvider");
@@ -414,12 +465,28 @@ export function SwitchModePanel({
       });
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
     }
-    await modeActions.enter(target, pick, providers[pick]?.name);
+    const routeName =
+      oioiVisual && app === "codex" ? nameOf(pick) : providers[pick]?.name;
+    await modeActions.enter(target, pick, routeName);
   };
 
-  const eligibleIds = providerList
-    .filter((provider) => !blockedFromRouting(app, provider))
-    .map((provider) => provider.id);
+  const enterOiOiRouteDirectly = async () => {
+    if (modeActions.pending) return;
+    const pick = oioiDefaultRouteId;
+    if (!pick) {
+      toast.error(t("mode.toast.failed", { detail: t("mode.noProvider") }));
+      return;
+    }
+    try {
+      await enterMode("route", pick);
+    } catch (error) {
+      toast.error(
+        t("mode.toast.failed", {
+          detail: extractErrorMessage(error) || t("common.unknown"),
+        }),
+      );
+    }
+  };
 
   const startService = async () => {
     try {
@@ -496,9 +563,10 @@ export function SwitchModePanel({
           <Button
             variant="neutral"
             size="compact"
-            onClick={() =>
+            onClick={() => {
+              const retryRoute = resolveOiOiRoutePick(routeId);
               void modeActions
-                .enter(failureMode, routeId, nameOf(routeId))
+                .enter(failureMode, retryRoute, nameOf(retryRoute))
                 .then(() => onDismissStartupFailure?.())
                 .catch((error) =>
                   toast.error(
@@ -506,8 +574,8 @@ export function SwitchModePanel({
                       detail: extractErrorMessage(error) || t("common.unknown"),
                     }),
                   ),
-                )
-            }
+                );
+            }}
           >
             {t("common.retry")}
           </Button>
@@ -603,13 +671,15 @@ export function SwitchModePanel({
             variant={view}
             size="regular"
             disabled={modeActions.pending}
-            onClick={() =>
-              setDialog(
-                view === "direct"
-                  ? { kind: "exit" }
-                  : { kind: "enter", target: view },
-              )
-            }
+            onClick={() => {
+              if (view === "direct") {
+                setDialog({ kind: "exit" });
+              } else if (oioiVisual && app === "codex" && view === "route") {
+                void enterOiOiRouteDirectly();
+              } else {
+                setDialog({ kind: "enter", target: view });
+              }
+            }}
           >
             {cta}
           </Button>
@@ -774,10 +844,14 @@ export function SwitchModePanel({
         app={app}
         state={dialog}
         active={active}
-        providers={providerList}
+        providers={dialogProviders}
         directId={directId}
         eligibleIds={eligibleIds}
-        defaultPick={routeId ?? directId}
+        defaultPick={
+          oioiVisual && app === "codex"
+            ? (oioiDefaultRouteId ?? routeId ?? directId)
+            : (routeId ?? directId)
+        }
         stackMembers={(stack?.members ?? []).map((member) => ({
           id: member.providerId,
           name: nameOf(member.providerId),

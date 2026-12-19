@@ -1,0 +1,20 @@
+{
+  "version": "0.4.41",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "「接入更多模型」点击一键直达，不再弹出供应商选择框，默认走 OiOi",
+      "en": "One-click route mode activation without the provider picker modal, defaulting to OiOi"
+    },
+    {
+      "type": "fix",
+      "zh": "修复路由模式偶发跳回官方登录页的问题，保持托管凭据隔离与稳定路由",
+      "en": "Fixed route mode occasionally falling back to official OpenAI login by keeping proxy auth isolated"
+    },
+    {
+      "type": "fix",
+      "zh": "修复 Windows 端模型列表未刷新与默认模型缺失，重启彻底清理子进程",
+      "en": "Fixed stale model lists and missing default models on Windows via clean process-tree restart"
+    }
+  ]
+}

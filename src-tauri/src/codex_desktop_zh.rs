@@ -23,6 +23,7 @@ const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
 const MAX_CDP_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 const CDP_DISCOVERY_TIMEOUT: Duration = Duration::from_secs(15);
 const CDP_PAGE_READY_TIMEOUT: Duration = Duration::from_secs(10);
+const STALE_MODEL_CONFIG_RESTART_MESSAGE_ZH: &str = "检测到 Codex 模型或模式配置已更新，需要先关闭并重新启动客户端才能加载最新模型列表与免代理汉化。\n\n请确认已保存客户端中未提交的内容后再继续。";
 
 const I18N_PRELUDE_JS: &str = r#"(function () {
   var configId = '72216192';
@@ -315,7 +316,68 @@ struct UiVerifyPayload {
 struct ManagedSession {
     port: u16,
     app_key: String,
+    codex_revision: String,
     cancel_tx: watch::Sender<bool>,
+}
+
+fn codex_config_launch_fingerprint(catalog_revision: &str, config_text: &str) -> String {
+    let mut payload = String::new();
+    payload.push_str(&format!("{}:{catalog_revision}\n", catalog_revision.len()));
+    match config_text.parse::<toml_edit::DocumentMut>() {
+        Ok(doc) => {
+            payload.push_str("parsed\n");
+            for key in [
+                "model",
+                "model_provider",
+                "openai_base_url",
+                "model_catalog_json",
+            ] {
+                let value = doc.get(key).and_then(|item| item.as_str()).unwrap_or("");
+                payload.push_str(&format!("{key}={}:{value}\n", value.len()));
+            }
+        }
+        Err(_) => {
+            payload.push_str("raw\n");
+            payload.push_str(&format!("{}:{config_text}", config_text.len()));
+        }
+    }
+    crate::live::engine::sha256_hex(payload.as_bytes())
+}
+
+pub(crate) fn current_codex_desktop_config_revision() -> String {
+    let catalog_revision = crate::services::provider::codex_client_catalog::revision();
+    let config_text = crate::codex_config::read_codex_config_text().unwrap_or_default();
+    codex_config_launch_fingerprint(&catalog_revision, &config_text)
+}
+
+fn should_reuse_managed_session(
+    force_restart: bool,
+    session_app_key: &str,
+    current_app_key: &str,
+    session_revision: &str,
+    current_revision: &str,
+) -> bool {
+    !force_restart && session_app_key == current_app_key && session_revision == current_revision
+}
+
+pub(crate) async fn clear_managed_session() {
+    let prev = {
+        let mut store = managed_session_store().lock().await;
+        store.take()
+    };
+    if let Some(session) = prev {
+        let _ = session.cancel_tx.send(true);
+    }
+}
+
+pub(crate) fn list_running_desktop_pids(status: &OiOiDesktopAppStatus) -> Vec<u32> {
+    list_running_main_pids(status)
+}
+
+pub(crate) fn terminate_running_desktop_app_blocking(
+    status: &OiOiDesktopAppStatus,
+) -> Result<(), String> {
+    terminate_running_desktop_app(status)
 }
 
 static LAUNCH_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -1022,11 +1084,11 @@ fn terminate_running_desktop_app(status: &OiOiDesktopAppStatus) -> Result<(), St
     }
     for pid in &initial {
         let _ = std::process::Command::new("taskkill.exe")
-            .args(["/PID", &pid.to_string()])
+            .args(["/T", "/PID", &pid.to_string()])
             .creation_flags(CREATE_NO_WINDOW)
             .status();
     }
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_millis(2500);
     while Instant::now() < deadline {
         if list_running_main_pids(status).is_empty() {
             return Ok(());
@@ -1043,7 +1105,7 @@ fn terminate_running_desktop_app(status: &OiOiDesktopAppStatus) -> Result<(), St
     }
     for pid in &remaining {
         let _ = std::process::Command::new("taskkill.exe")
-            .args(["/F", "/PID", &pid.to_string()])
+            .args(["/F", "/T", "/PID", &pid.to_string()])
             .creation_flags(CREATE_NO_WINDOW)
             .status();
     }
@@ -1634,27 +1696,37 @@ async fn try_reuse_managed_session(
     status: &OiOiDesktopAppStatus,
     app_name: &str,
     app_key: &str,
-) -> Option<OiOiDesktopLaunchResult> {
-    let existing_port = {
+    current_revision: &str,
+) -> (Option<OiOiDesktopLaunchResult>, bool) {
+    let existing = {
         let guard = managed_session_store().lock().await;
         guard
             .as_ref()
             .filter(|s| s.app_key == app_key)
-            .map(|s| s.port)
-    }?;
+            .map(|s| (s.port, s.codex_revision.clone()))
+    };
+    let Some((existing_port, session_revision)) = existing else {
+        return (None, false);
+    };
 
-    let client = build_loopback_http_client(Duration::from_millis(600)).ok()?;
+    let Ok(client) = build_loopback_http_client(Duration::from_millis(600)) else {
+        return (None, false);
+    };
     let Some(ws_url) = fetch_cdp_version(&client, existing_port).await else {
         let mut guard = managed_session_store().lock().await;
         if let Some(stale) = guard.as_ref().filter(|s| s.port == existing_port) {
             let _ = stale.cancel_tx.send(true);
             *guard = None;
         }
-        return None;
+        return (None, false);
     };
 
+    if !should_reuse_managed_session(false, app_key, app_key, &session_revision, current_revision) {
+        return (None, true);
+    }
+
     let Ok(ws) = LoopbackWs::connect(&ws_url, existing_port).await else {
-        return None;
+        return (None, false);
     };
     let mut cdp = CdpClient::new(ws);
     let mut injected = HashSet::new();
@@ -1675,14 +1747,29 @@ async fn try_reuse_managed_session(
     let status_clone = status.clone();
     let _ = tokio::task::spawn_blocking(move || focus_existing_app_blocking(&status_clone)).await;
 
-    Some(OiOiDesktopLaunchResult {
-        app_name: app_name.to_string(),
-        outcome: OiOiDesktopLaunchOutcome::ReusedZhSession,
-        zh_enabled: true,
-        locale_confirmed,
-        cjk_control_count,
-        detail: None,
+    (
+        Some(OiOiDesktopLaunchResult {
+            app_name: app_name.to_string(),
+            outcome: OiOiDesktopLaunchOutcome::ReusedZhSession,
+            zh_enabled: true,
+            locale_confirmed,
+            cjk_control_count,
+            detail: None,
+        }),
+        false,
+    )
+}
+
+async fn is_catalog_stale_blocking() -> bool {
+    tokio::task::spawn_blocking(|| {
+        crate::services::provider::codex_client_catalog::stale_clients(
+            &crate::live::engine::DeviceStore::for_device(),
+            true,
+        )
+        .is_some_and(|s| s.others)
     })
+    .await
+    .unwrap_or(false)
 }
 
 pub async fn launch_desktop_app_zh(
@@ -1700,9 +1787,21 @@ pub async fn launch_desktop_app_zh(
         .or_else(|| status.path.clone())
         .unwrap_or_else(|| app_name.clone());
 
-    if let Some(reused) = try_reuse_managed_session(&status, &app_name, &app_key).await {
-        return Ok(reused);
-    }
+    let current_revision = tokio::task::spawn_blocking(current_codex_desktop_config_revision)
+        .await
+        .unwrap_or_default();
+
+    let stale_managed_revision = if force_restart {
+        clear_managed_session().await;
+        false
+    } else {
+        let (reused, stale_revision) =
+            try_reuse_managed_session(&status, &app_name, &app_key, &current_revision).await;
+        if let Some(result) = reused {
+            return Ok(result);
+        }
+        stale_revision
+    };
 
     let status_scan = status.clone();
     let running_pids = tokio::task::spawn_blocking(move || list_running_main_pids(&status_scan))
@@ -1711,13 +1810,18 @@ pub async fn launch_desktop_app_zh(
 
     if !running_pids.is_empty() {
         if !force_restart {
+            let detail = if stale_managed_revision || is_catalog_stale_blocking().await {
+                Some(STALE_MODEL_CONFIG_RESTART_MESSAGE_ZH.to_string())
+            } else {
+                None
+            };
             return Ok(OiOiDesktopLaunchResult {
                 app_name,
                 outcome: OiOiDesktopLaunchOutcome::AlreadyRunningNeedsRestart,
                 zh_enabled: false,
                 locale_confirmed: false,
                 cjk_control_count: 0,
-                detail: None,
+                detail,
             });
         }
         let status_stop = status.clone();
@@ -1729,9 +1833,15 @@ pub async fn launch_desktop_app_zh(
 
     let port = reserve_loopback_port()?;
     let status_launch = status.clone();
-    tokio::task::spawn_blocking(move || spawn_desktop_with_args(&status_launch, port))
-        .await
-        .map_err(|e| format!("启动客户端任务失败: {e}"))??;
+    tokio::task::spawn_blocking(move || {
+        spawn_desktop_with_args(&status_launch, port)?;
+        crate::services::provider::codex_client_catalog::acknowledge(
+            &crate::live::engine::DeviceStore::for_device(),
+        );
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| format!("启动客户端任务失败: {e}"))??;
 
     let ws_url = wait_for_cdp_ws_url(port, CDP_DISCOVERY_TIMEOUT).await?;
     let ws = LoopbackWs::connect(&ws_url, port).await?;
@@ -1762,6 +1872,7 @@ pub async fn launch_desktop_app_zh(
         *store = Some(ManagedSession {
             port,
             app_key,
+            codex_revision: current_revision,
             cancel_tx,
         });
     }
@@ -2063,5 +2174,58 @@ mod tests {
             .expect("must reject invalid accept");
         assert!(err.contains("Sec-WebSocket-Accept"), "{err}");
         server.await.expect("server join");
+    }
+
+    #[test]
+    fn managed_session_reuse_rejects_force_restart_and_config_revision_change() {
+        assert!(should_reuse_managed_session(
+            false, "ChatGPT", "ChatGPT", "rev-1", "rev-1"
+        ));
+        assert!(!should_reuse_managed_session(
+            true, "ChatGPT", "ChatGPT", "rev-1", "rev-1"
+        ));
+        assert!(!should_reuse_managed_session(
+            false, "ChatGPT", "ChatGPT", "rev-1", "rev-2"
+        ));
+        assert!(!should_reuse_managed_session(
+            false, "ChatGPT", "Codex", "rev-1", "rev-1"
+        ));
+    }
+
+    #[test]
+    fn codex_config_launch_fingerprint_changes_on_model_or_catalog_revision_change() {
+        let base_cfg = r#"
+model = "gpt-6.3-astra"
+model_provider = "custom"
+model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
+"#;
+        let same_with_comment = r#"
+# unrelated comment
+model = "gpt-6.3-astra"
+model_provider = "custom"
+model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
+
+"#;
+        let changed_model = r#"
+model = "gemini-helium"
+model_provider = "custom"
+model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
+"#;
+        let changed_provider = r#"
+model = "gpt-6.3-astra"
+model_provider = "openai"
+model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
+"#;
+
+        let f_base = codex_config_launch_fingerprint("cat-1", base_cfg);
+        let f_comment = codex_config_launch_fingerprint("cat-1", same_with_comment);
+        let f_cat = codex_config_launch_fingerprint("cat-2", base_cfg);
+        let f_model = codex_config_launch_fingerprint("cat-1", changed_model);
+        let f_provider = codex_config_launch_fingerprint("cat-1", changed_provider);
+
+        assert_eq!(f_base, f_comment);
+        assert_ne!(f_base, f_cat);
+        assert_ne!(f_base, f_model);
+        assert_ne!(f_base, f_provider);
     }
 }
