@@ -149,6 +149,8 @@ export interface SwitchModeInput {
   /** 需要路由的原因（悬停「需要路由」时的说明） */
   routingReason: (provider: Provider) => string;
   serviceRunning: boolean;
+  /** OiOi-Codex 视图下点官方版直接退出本地路由并切回官方直连。 */
+  officialExitsRoute?: boolean;
   actions: {
     switchDirect: (provider: Provider) => void;
     needsRouteDialog: (provider: Provider) => void;
@@ -206,6 +208,7 @@ function buildSwitchSectionsByView(input: SwitchModeInput): ProviderSection[] {
     failoverOn,
     queue,
     stackMembers,
+    officialExitsRoute = false,
     actions,
   } = input;
   // 早期绑定托管账号的 Codex 官方卡没有 category，按身份认
@@ -342,6 +345,21 @@ function buildSwitchSectionsByView(input: SwitchModeInput): ProviderSection[] {
                 },
               };
             }
+            if (officialExitsRoute && official(p)) {
+              return {
+                provider: p,
+                presentation: {
+                  chips,
+                  buttons: [
+                    {
+                      key: "exitAndUse",
+                      label: t("providerCard.action.switch"),
+                      onClick: () => actions.exitAndUse(p),
+                    },
+                  ],
+                },
+              };
+            }
             return {
               provider: p,
               presentation: {
@@ -413,6 +431,21 @@ function buildSwitchSectionsByView(input: SwitchModeInput): ProviderSection[] {
         .map((p) => {
           if (blockedFromRouting(app, p))
             return blocked(p, t("providerCard.action.addToQueue"), noRoute);
+          if (officialExitsRoute && official(p)) {
+            return {
+              provider: p,
+              presentation: {
+                chips: officialOnly(p),
+                buttons: [
+                  {
+                    key: "exitAndUse",
+                    label: t("providerCard.action.backToDirectAndUse"),
+                    onClick: () => actions.exitAndUse(p),
+                  },
+                ],
+              } satisfies CardPresentation,
+            };
+          }
           // Codex 官方账号卡能路由，但后端不让它进队列（靠客户端自己的登录，不能和别家轮换）
           if (!supportsFailover(app, p))
             return blocked(
@@ -469,6 +502,35 @@ function buildSwitchSectionsByView(input: SwitchModeInput): ProviderSection[] {
                 buttons: [],
               } satisfies CardPresentation,
             };
+          if (officialExitsRoute && official(p)) {
+            if (p.id === directId) {
+              return {
+                provider: p,
+                presentation: {
+                  tone: "direct",
+                  status: {
+                    label: t("providerCard.status.inUse"),
+                    dot: "direct",
+                  },
+                  chips: officialOnly(p),
+                  buttons: [],
+                } satisfies CardPresentation,
+              };
+            }
+            return {
+              provider: p,
+              presentation: {
+                chips: officialOnly(p),
+                buttons: [
+                  {
+                    key: "switch",
+                    label: t("providerCard.action.switch"),
+                    onClick: () => actions.switchDirect(p),
+                  },
+                ],
+              } satisfies CardPresentation,
+            };
+          }
           return {
             provider: p,
             presentation: {

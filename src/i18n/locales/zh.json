@@ -356,6 +356,7 @@
     "officialProviderExists": "该官方供应商已存在，无需重复添加",
     "switchSuccess": "切换成功！",
     "codexRestartRequired": "切换成功，请重启客户端以生效",
+    "codexOfficialSwitchSuccess": "已切换至 Codex官方版，请重启客户端以生效；旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续",
     "geminiRestartRequired": "切换成功，请重启 Gemini CLI 以生效",
     "grokBuildRestartRequired": "切换成功，请重启 Grok Build 以生效",
     "claudeDesktopRestartRequired": "切换成功，重启 Claude Desktop 后生效",

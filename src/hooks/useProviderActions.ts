@@ -29,7 +29,10 @@ import { usageKeys } from "@/lib/query/usage";
 import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { openclawKeys } from "@/hooks/useOpenClaw";
-import { supportsOfficialProxyTakeover } from "@/utils/providerCapabilities";
+import {
+  CODEX_OFFICIAL_PROVIDER_ID,
+  supportsOfficialProxyTakeover,
+} from "@/utils/providerCapabilities";
 import { getRoutingReason } from "@/utils/routingReason";
 import { logFrontendInfo } from "@/lib/frontendLogger";
 import { codexHistorySplitToastExtras } from "@/utils/codexHistorySplitHint";
@@ -303,8 +306,18 @@ export function useProviderActions(
           let messageKey = "notifications.switchSuccess";
           let defaultMessage = "切换成功！";
           if (activeApp === "codex") {
-            messageKey = "notifications.codexRestartRequired";
-            defaultMessage = "切换成功，请重启客户端以生效";
+            if (
+              !result?.route &&
+              (provider.id === CODEX_OFFICIAL_PROVIDER_ID ||
+                provider.category === "official")
+            ) {
+              messageKey = "notifications.codexOfficialSwitchSuccess";
+              defaultMessage =
+                "已切换至 Codex官方版，请重启客户端以生效；旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续";
+            } else {
+              messageKey = "notifications.codexRestartRequired";
+              defaultMessage = "切换成功，请重启客户端以生效";
+            }
           } else if (activeApp === "gemini") {
             messageKey = "notifications.geminiRestartRequired";
             defaultMessage = "切换成功，请重启 Gemini CLI 以生效";

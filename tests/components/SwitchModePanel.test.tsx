@@ -1432,3 +1432,288 @@ describe("SwitchModePanel — Codex model plaza sync on mode switch", () => {
     });
   });
 });
+
+describe("SwitchModePanel — OiOi official mode exit and self-heal", () => {
+  const makeOfficial = (): Provider => ({
+    id: "codex-official",
+    name: "OpenAI Official",
+    category: "official",
+    settingsConfig: { auth: {}, config: "" },
+  });
+
+  const makeManaged = (): Provider => ({
+    id: "oioi-managed",
+    name: "OiOi Codex",
+    settingsConfig: {
+      auth: { OPENAI_API_KEY: "sk-test" },
+      config:
+        'model_provider = "custom"\nmodel = "gpt-6-sol"\n\n[model_providers.custom]\nbase_url = "https://api.oioibot.com/v1"\n',
+      modelCatalog: { models: [{ model: "gpt-6-sol" }] },
+    },
+  });
+
+  const makeBuiltinImageSkill = (active: boolean) => [
+    {
+      id: "builtin:chatgpt-image",
+      installed: true,
+      installedId: "installed-chatgpt-image",
+      enabledInCodex: active,
+      mcpEnabledInCodex: active,
+    },
+  ];
+
+  it("exits local route and switches directly to codex-official without opening ModeDialog or calling onSwitch", async () => {
+    const takeoverCalls: unknown[] = [];
+    const switchCalls: unknown[] = [];
+    const toggleSkillCalls: unknown[] = [];
+    let imageActive = true;
+
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+        HttpResponse.json({
+          mode: "route",
+          attached: true,
+          routeProviderId: "oioi-managed",
+          directProviderId: "oioi-managed",
+        }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
+        HttpResponse.json({ running: true }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_auto_failover_enabled`, () =>
+        HttpResponse.json(false),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_failover_queue`, () =>
+        HttpResponse.json([]),
+      ),
+      http.post(
+        `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
+        async ({ request }) => {
+          takeoverCalls.push(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+      http.post(`${TAURI_ENDPOINT}/switch_provider`, async ({ request }) => {
+        switchCalls.push(await request.json());
+        return HttpResponse.json({ warnings: [] });
+      }),
+      http.post(`${TAURI_ENDPOINT}/get_builtin_skills`, () =>
+        HttpResponse.json(makeBuiltinImageSkill(imageActive)),
+      ),
+      http.post(`${TAURI_ENDPOINT}/toggle_skill_app`, async ({ request }) => {
+        const body = (await request.json()) as {
+          id: string;
+          app: string;
+          enabled: boolean;
+        };
+        toggleSkillCalls.push(body);
+        imageActive = body.enabled;
+        return HttpResponse.json(true);
+      }),
+    );
+
+    const onSwitch = vi.fn();
+    renderPanel(
+      "codex",
+      {
+        "oioi-managed": makeManaged(),
+        "codex-official": makeOfficial(),
+      },
+      onSwitch,
+      { oioiVisual: true },
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("exitAndUse-codex-official")).toHaveTextContent(
+        "providerCard.action.switch",
+      );
+    });
+    fireEvent.click(screen.getByTestId("exitAndUse-codex-official"));
+
+    expect(screen.queryByText("mode.dialog.exitTitle")).toBeNull();
+    expect(onSwitch).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(takeoverCalls).toEqual([
+        {
+          appType: "codex",
+          enabled: false,
+          stack: false,
+          route: null,
+        },
+      ]);
+      expect(switchCalls).toEqual([
+        {
+          id: "codex-official",
+          app: "codex",
+        },
+      ]);
+      expect(toggleSkillCalls).toEqual([
+        {
+          id: "installed-chatgpt-image",
+          app: "codex",
+          enabled: false,
+        },
+      ]);
+    });
+  });
+
+  it("keeps codex-official enabled when failover is on and exits route to official", async () => {
+    const takeoverCalls: unknown[] = [];
+    const switchCalls: unknown[] = [];
+
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+        HttpResponse.json({
+          mode: "route",
+          attached: true,
+          routeProviderId: "oioi-managed",
+          directProviderId: "oioi-managed",
+        }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
+        HttpResponse.json({ running: true }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_auto_failover_enabled`, () =>
+        HttpResponse.json(true),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_failover_queue`, () =>
+        HttpResponse.json([
+          { providerId: "oioi-managed", providerName: "OiOi Codex" },
+        ]),
+      ),
+      http.post(
+        `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
+        async ({ request }) => {
+          takeoverCalls.push(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+      http.post(`${TAURI_ENDPOINT}/switch_provider`, async ({ request }) => {
+        switchCalls.push(await request.json());
+        return HttpResponse.json({ warnings: [] });
+      }),
+      http.post(`${TAURI_ENDPOINT}/get_builtin_skills`, () =>
+        HttpResponse.json(makeBuiltinImageSkill(false)),
+      ),
+    );
+
+    const onSwitch = vi.fn();
+    renderPanel(
+      "codex",
+      {
+        "oioi-managed": makeManaged(),
+        "codex-official": makeOfficial(),
+      },
+      onSwitch,
+      { oioiVisual: true },
+    );
+
+    await screen.findByText("providerCard.section.notInQueue");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /mode\.names\.route/ }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
+    const officialBtn = screen.getByTestId("exitAndUse-codex-official");
+    expect(officialBtn).toBeEnabled();
+    fireEvent.click(officialBtn);
+
+    expect(onSwitch).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(takeoverCalls).toEqual([
+        {
+          appType: "codex",
+          enabled: false,
+          stack: false,
+          route: null,
+        },
+      ]);
+      expect(switchCalls).toEqual([
+        {
+          id: "codex-official",
+          app: "codex",
+        },
+      ]);
+    });
+  });
+
+  it("auto-heals legacy codex-official stuck inside route mode on mount", async () => {
+    const takeoverCalls: unknown[] = [];
+    const switchCalls: unknown[] = [];
+    const toggleSkillCalls: unknown[] = [];
+    let imageActive = true;
+
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+        HttpResponse.json({
+          mode: "route",
+          attached: true,
+          routeProviderId: "codex-official",
+          directProviderId: "oioi-managed",
+        }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
+        HttpResponse.json({ running: true }),
+      ),
+      http.post(
+        `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
+        async ({ request }) => {
+          takeoverCalls.push(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+      http.post(`${TAURI_ENDPOINT}/switch_provider`, async ({ request }) => {
+        switchCalls.push(await request.json());
+        return HttpResponse.json({ warnings: [] });
+      }),
+      http.post(`${TAURI_ENDPOINT}/get_builtin_skills`, () =>
+        HttpResponse.json(makeBuiltinImageSkill(imageActive)),
+      ),
+      http.post(`${TAURI_ENDPOINT}/toggle_skill_app`, async ({ request }) => {
+        const body = (await request.json()) as {
+          id: string;
+          app: string;
+          enabled: boolean;
+        };
+        toggleSkillCalls.push(body);
+        imageActive = body.enabled;
+        return HttpResponse.json(true);
+      }),
+    );
+
+    renderPanel(
+      "codex",
+      {
+        "oioi-managed": makeManaged(),
+        "codex-official": makeOfficial(),
+      },
+      vi.fn(),
+      { oioiVisual: true },
+    );
+
+    await waitFor(() => {
+      expect(takeoverCalls).toEqual([
+        {
+          appType: "codex",
+          enabled: false,
+          stack: false,
+          route: null,
+        },
+      ]);
+      expect(switchCalls).toEqual([
+        {
+          id: "codex-official",
+          app: "codex",
+        },
+      ]);
+      expect(toggleSkillCalls).toEqual([
+        {
+          id: "installed-chatgpt-image",
+          app: "codex",
+          enabled: false,
+        },
+      ]);
+    });
+  });
+});

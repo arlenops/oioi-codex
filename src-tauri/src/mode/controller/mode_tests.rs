@@ -2144,6 +2144,39 @@ async fn codex_oioi_managed_route_never_falls_back_to_official_login() {
     exit(&state, &AppType::Codex).await.expect("exit");
 }
 
+#[tokio::test]
+#[serial]
+async fn codex_startup_heal_exits_official_stuck_in_route_mode() {
+    let official_id = crate::database::CODEX_OFFICIAL_PROVIDER_ID;
+    let managed_id = crate::oioi_account::OIOI_MANAGED_PROVIDER_ID;
+
+    let _home = Home::new();
+    set_preservation(false);
+    seed_codex("", Some(&chatgpt_login("acct")));
+    let official = codex_official();
+    let managed = codex_row(managed_id, "https://api.oioibot.com/v1", "");
+    let state = state_with(AppType::Codex, &[official, managed], managed_id).await;
+
+    enter_with_route(&state, &AppType::Codex, false, Some(official_id))
+        .await
+        .expect("enter legacy official route");
+    let before = app_mode_view(&state, &AppType::Codex).expect("mode view before heal");
+    assert_eq!(before.mode, "route");
+    assert_eq!(before.route_provider_id.as_deref(), Some(official_id));
+    assert_eq!(before.direct_provider_id.as_deref(), Some(managed_id));
+
+    crate::heal_codex_startup_mode(&state).await;
+
+    let after = app_mode_view(&state, &AppType::Codex).expect("mode view after heal");
+    assert_eq!(after.mode, "direct");
+    assert!(!after.attached);
+    assert_eq!(after.direct_provider_id.as_deref(), Some(official_id));
+
+    let doc = codex_doc();
+    assert!(doc.get("openai_base_url").is_none(), "{}", codex_text());
+    assert!(doc.get("model_provider").is_none(), "{}", codex_text());
+}
+
 fn codex_login_on_disk() -> Value {
     crate::config::read_json_file(&codex_auth_path()).unwrap()
 }

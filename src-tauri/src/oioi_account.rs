@@ -4055,14 +4055,15 @@ pub async fn open_desktop_app(
     }
 
     let status_scan = status.clone();
-    let (running_pids, catalog_stale) = tokio::task::spawn_blocking(move || {
+    let (running_pids, catalog_stale, config_stale) = tokio::task::spawn_blocking(move || {
         let pids = crate::codex_desktop_zh::list_running_desktop_pids(&status_scan);
         let stale = crate::services::provider::codex_client_catalog::stale_clients(
             &crate::live::engine::DeviceStore::for_device(),
             true,
         )
         .is_some_and(|s| s.others);
-        (pids, stale)
+        let config_stale = crate::codex_desktop_zh::is_codex_desktop_config_revision_stale();
+        (pids, stale, config_stale)
     })
     .await
     .map_err(|e| format!("检查客户端进程失败: {e}"))?;
@@ -4072,7 +4073,7 @@ pub async fn open_desktop_app(
         .clone()
         .unwrap_or_else(|| "ChatGPT".to_string());
 
-    if !running_pids.is_empty() && !force_restart && catalog_stale {
+    if !running_pids.is_empty() && !force_restart && (catalog_stale || config_stale) {
         return Ok(crate::codex_desktop_zh::OiOiDesktopLaunchResult {
             app_name,
             outcome: crate::codex_desktop_zh::OiOiDesktopLaunchOutcome::AlreadyRunningNeedsRestart,
@@ -4101,6 +4102,7 @@ pub async fn open_desktop_app(
             crate::services::provider::codex_client_catalog::acknowledge(
                 &crate::live::engine::DeviceStore::for_device(),
             );
+            crate::codex_desktop_zh::acknowledge_codex_desktop_config_revision();
         }
         Ok::<String, String>(label)
     })

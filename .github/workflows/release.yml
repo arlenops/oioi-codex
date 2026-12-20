@@ -166,6 +166,16 @@ jobs:
           private-key: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           password: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
+      - name: Prepare Windows VC++ runtime DLLs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_RELEASE_ARCH: ${{ matrix.arch || 'x86_64' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vcArch = if ($env:WINDOWS_RELEASE_ARCH -eq 'arm64') { 'arm64' } else { 'x64' }
+          pwsh -File scripts/prepare-windows-vcruntime.ps1 -Arch $vcArch -Edition official
+
       - name: Build Tauri App (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -173,11 +183,13 @@ jobs:
           WINDOWS_RELEASE_ARCH: ${{ matrix.arch || 'x86_64' }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $vcArch = if ($env:WINDOWS_RELEASE_ARCH -eq 'arm64') { 'arm64' } else { 'x64' }
+          $vcConfig = "src-tauri/target/vcruntime-dist/$vcArch/tauri.vcruntime.conf.json"
           # 只发布 MSI（和便携版 exe），不打用不上的 NSIS 安装包
           if ($env:WINDOWS_RELEASE_ARCH -eq 'arm64') {
-            pnpm tauri build --target aarch64-pc-windows-msvc --bundles msi
+            pnpm tauri build --config $vcConfig --target aarch64-pc-windows-msvc --bundles msi
           } else {
-            pnpm tauri build --bundles msi
+            pnpm tauri build --config $vcConfig --bundles msi
           }
 
       - name: Build Tauri App (Linux)
@@ -221,6 +233,28 @@ jobs:
             }
             Write-Host "MSI REBOOT property: $reboot"
 
+            # 校验微软 VC++ 运行时 DLL 已打入 MSI，避免纯净版 Windows 缺少 VCRUNTIME140_1.dll
+            $fileView = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @('SELECT `FileName` FROM `File`'))
+            $fileView.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $fileView, $null) | Out-Null
+            $msiFiles = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+            while ($true) {
+              $fileRecord = $fileView.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $fileView, $null)
+              if ($null -eq $fileRecord) { break }
+              $rawName = $fileRecord.GetType().InvokeMember('StringData', 'GetProperty', $null, $fileRecord, 1)
+              if (-not [string]::IsNullOrEmpty($rawName)) {
+                $longName = ($rawName -split '\|')[-1]
+                [void]$msiFiles.Add($longName)
+              }
+            }
+            $fileView.GetType().InvokeMember('Close', 'InvokeMethod', $null, $fileView, $null) | Out-Null
+            $requiredDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
+            foreach ($dll in $requiredDlls) {
+              if (-not $msiFiles.Contains($dll)) {
+                throw "MSI is missing required VC++ runtime DLL: $dll"
+              }
+            }
+            Write-Host "MSI VC++ runtime DLLs verified: $($requiredDlls -join ', ')"
+
             $dest = "OiOi-Codex-$VERSION-Windows$assetSuffix.msi"
             Copy-Item $msi.FullName (Join-Path release-assets $dest)
             Write-Host "Installer copied: $dest"
@@ -249,6 +283,20 @@ jobs:
             $portableDir = 'release-assets/OiOi-Codex-Portable'
             New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
             Copy-Item $exePath $portableDir
+            $vcArch = if ($isArm64) { 'arm64' } else { 'x64' }
+            $vcDistDir = "src-tauri/target/vcruntime-dist/$vcArch"
+            $requiredDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
+            foreach ($dll in $requiredDlls) {
+              $dllSrc = Join-Path $vcDistDir $dll
+              if (-not (Test-Path -LiteralPath $dllSrc -PathType Leaf)) {
+                throw "Portable VC++ runtime DLL not found: $dllSrc"
+              }
+              Copy-Item -LiteralPath $dllSrc -Destination $portableDir -Force
+              if (-not (Test-Path -LiteralPath (Join-Path $portableDir $dll) -PathType Leaf)) {
+                throw "Failed to copy VC++ runtime DLL to portable dir: $dll"
+              }
+            }
+            Write-Host "Portable VC++ runtime DLLs bundled: $($requiredDlls -join ', ')"
             $portableIniPath = Join-Path $portableDir 'portable.ini'
             $portableContent = if ($isArm64) {
               @(

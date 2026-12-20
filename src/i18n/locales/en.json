@@ -356,6 +356,7 @@
     "officialProviderExists": "This official provider already exists — no need to add it again",
     "switchSuccess": "Switch successful!",
     "codexRestartRequired": "Switched successfully. Restart the client to apply changes.",
+    "codexOfficialSwitchSuccess": "Switched to Codex Official. Restart the client to apply; for mirror sessions, start a new chat or use 'Migrate to Official' below.",
     "geminiRestartRequired": "Switched successfully. Restart Gemini CLI to apply changes.",
     "grokBuildRestartRequired": "Switched successfully. Restart Grok Build to apply changes.",
     "claudeDesktopRestartRequired": "Switched successfully. Restart Claude Desktop to apply changes.",

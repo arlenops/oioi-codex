@@ -335,6 +335,18 @@ fn codex_config_launch_fingerprint(catalog_revision: &str, config_text: &str) ->
                 let value = doc.get(key).and_then(|item| item.as_str()).unwrap_or("");
                 payload.push_str(&format!("{key}={}:{value}\n", value.len()));
             }
+            let custom_base_url = doc
+                .get("model_providers")
+                .and_then(|item| item.as_table_like())
+                .and_then(|table| table.get("custom"))
+                .and_then(|item| item.as_table_like())
+                .and_then(|table| table.get("base_url"))
+                .and_then(|item| item.as_str())
+                .unwrap_or("");
+            payload.push_str(&format!(
+                "custom_base_url={}:{custom_base_url}\n",
+                custom_base_url.len()
+            ));
         }
         Err(_) => {
             payload.push_str("raw\n");
@@ -348,6 +360,55 @@ pub(crate) fn current_codex_desktop_config_revision() -> String {
     let catalog_revision = crate::services::provider::codex_client_catalog::revision();
     let config_text = crate::codex_config::read_codex_config_text().unwrap_or_default();
     codex_config_launch_fingerprint(&catalog_revision, &config_text)
+}
+
+const DESKTOP_LAUNCH_REV_FILENAME: &str = "codex-desktop-launch-rev.txt";
+
+pub(crate) fn acknowledge_codex_desktop_config_revision_in(
+    store: &crate::live::engine::DeviceStore,
+) {
+    let rev = current_codex_desktop_config_revision();
+    if let Err(err) = crate::config::write_text_file(&store.file(DESKTOP_LAUNCH_REV_FILENAME), &rev)
+    {
+        log::warn!("[ZH] 写入桌面端启动配置修订号失败: {err}");
+    }
+}
+
+pub(crate) fn acknowledge_codex_desktop_config_revision() {
+    acknowledge_codex_desktop_config_revision_in(&crate::live::engine::DeviceStore::for_device());
+}
+
+pub(crate) fn seed_codex_desktop_config_revision_if_missing_in(
+    store: &crate::live::engine::DeviceStore,
+) {
+    let path = store.file(DESKTOP_LAUNCH_REV_FILENAME);
+    if !path.exists() {
+        acknowledge_codex_desktop_config_revision_in(store);
+    }
+}
+
+pub(crate) fn is_codex_desktop_config_revision_stale_in(
+    store: &crate::live::engine::DeviceStore,
+) -> bool {
+    let path = store.file(DESKTOP_LAUNCH_REV_FILENAME);
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return false;
+    };
+    let saved = raw.trim();
+    if saved.is_empty() {
+        return false;
+    }
+    saved != current_codex_desktop_config_revision()
+}
+
+pub(crate) fn is_codex_desktop_config_revision_stale() -> bool {
+    is_codex_desktop_config_revision_stale_in(&crate::live::engine::DeviceStore::for_device())
+}
+
+async fn is_desktop_config_revision_stale_blocking() -> bool {
+    tokio::task::spawn_blocking(is_codex_desktop_config_revision_stale)
+        .await
+        .unwrap_or(false)
 }
 
 fn should_reuse_managed_session(
@@ -1810,7 +1871,10 @@ pub async fn launch_desktop_app_zh(
 
     if !running_pids.is_empty() {
         if !force_restart {
-            let detail = if stale_managed_revision || is_catalog_stale_blocking().await {
+            let detail = if stale_managed_revision
+                || is_catalog_stale_blocking().await
+                || is_desktop_config_revision_stale_blocking().await
+            {
                 Some(STALE_MODEL_CONFIG_RESTART_MESSAGE_ZH.to_string())
             } else {
                 None
@@ -1838,6 +1902,7 @@ pub async fn launch_desktop_app_zh(
         crate::services::provider::codex_client_catalog::acknowledge(
             &crate::live::engine::DeviceStore::for_device(),
         );
+        acknowledge_codex_desktop_config_revision();
         Ok::<(), String>(())
     })
     .await
@@ -2217,15 +2282,102 @@ model_provider = "openai"
 model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
 "#;
 
+        let mirror_direct = r#"
+model = "gpt-6.3-astra"
+model_provider = "custom"
+model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
+
+[model_providers.custom]
+base_url = "https://api.oioibot.com/v1"
+"#;
+        let mirror_routed = r#"
+model = "gpt-6.3-astra"
+model_provider = "custom"
+model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
+
+[model_providers.custom]
+base_url = "http://127.0.0.1:15721/v1"
+"#;
+        let official_direct = r#"
+model = "gpt-6.3-astra"
+model_catalog_json = "/tmp/oioi-codex-model-catalog.json"
+"#;
+
         let f_base = codex_config_launch_fingerprint("cat-1", base_cfg);
         let f_comment = codex_config_launch_fingerprint("cat-1", same_with_comment);
         let f_cat = codex_config_launch_fingerprint("cat-2", base_cfg);
         let f_model = codex_config_launch_fingerprint("cat-1", changed_model);
         let f_provider = codex_config_launch_fingerprint("cat-1", changed_provider);
+        let f_mirror_direct = codex_config_launch_fingerprint("cat-1", mirror_direct);
+        let f_mirror_routed = codex_config_launch_fingerprint("cat-1", mirror_routed);
+        let f_official_direct = codex_config_launch_fingerprint("cat-1", official_direct);
 
         assert_eq!(f_base, f_comment);
         assert_ne!(f_base, f_cat);
         assert_ne!(f_base, f_model);
         assert_ne!(f_base, f_provider);
+        assert_ne!(f_mirror_direct, f_mirror_routed);
+        assert_ne!(f_mirror_direct, f_official_direct);
+        assert_ne!(f_mirror_routed, f_official_direct);
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn desktop_config_revision_seed_detects_change_and_clears_after_ack() {
+        struct HomeGuard {
+            dir: tempfile::TempDir,
+            saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+        }
+        impl HomeGuard {
+            fn new() -> Self {
+                let dir = tempfile::TempDir::new().expect("temp home");
+                let saved = ["HOME", "USERPROFILE", "CC_SWITCH_TEST_HOME"]
+                    .into_iter()
+                    .map(|key| {
+                        let old = std::env::var_os(key);
+                        std::env::set_var(key, dir.path());
+                        (key, old)
+                    })
+                    .collect();
+                crate::settings::reload_settings().expect("reload settings");
+                Self { dir, saved }
+            }
+        }
+        impl Drop for HomeGuard {
+            fn drop(&mut self) {
+                for (key, old) in self.saved.drain(..) {
+                    match old {
+                        Some(value) => std::env::set_var(key, value),
+                        None => std::env::remove_var(key),
+                    }
+                }
+                let _ = crate::settings::reload_settings();
+            }
+        }
+
+        let guard = HomeGuard::new();
+        let codex_dir = guard.dir.path().join(".codex");
+        std::fs::create_dir_all(&codex_dir).expect("mkdir .codex");
+        let cfg_path = codex_dir.join("config.toml");
+        std::fs::write(
+            &cfg_path,
+            "model = \"gpt-6.3-astra\"\nmodel_provider = \"custom\"\n[model_providers.custom]\nbase_url = \"https://api.oioibot.com/v1\"\n",
+        )
+        .expect("write initial config");
+
+        let store = crate::live::engine::DeviceStore::at(guard.dir.path().join(".oioi-codex"));
+        assert!(!is_codex_desktop_config_revision_stale_in(&store));
+
+        seed_codex_desktop_config_revision_if_missing_in(&store);
+        assert!(!is_codex_desktop_config_revision_stale_in(&store));
+
+        // 切到官方模式后，修订号应被判为过期；再次 seed 不能覆盖既有基线。
+        std::fs::write(&cfg_path, "model = \"gpt-6.3-astra\"\n").expect("write official config");
+        seed_codex_desktop_config_revision_if_missing_in(&store);
+        assert!(is_codex_desktop_config_revision_stale_in(&store));
+
+        // 重启确认后应恢复为最新状态。
+        acknowledge_codex_desktop_config_revision_in(&store);
+        assert!(!is_codex_desktop_config_revision_stale_in(&store));
     }
 }

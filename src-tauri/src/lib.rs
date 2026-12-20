@@ -1467,26 +1467,7 @@ pub fn run() {
                 // 定下各应用的直连 / 代理模式（处理旧版遗留的接管状态），再把代理模式的
                 // 应用接上。要排在通用配置片段的自动提取之后：它读的是直连的 live。
                 crate::mode::controller::startup(&state).await;
-                if let Ok(view) = crate::mode::controller::app_mode_view(
-                    &state,
-                    &crate::app_config::AppType::Codex,
-                ) {
-                    if view.mode == "stack" {
-                        log::info!(
-                            "[MODE] OiOi-Codex 已隐藏聚合模式，启动时自动将 Codex 降级为路由模式"
-                        );
-                        if let Err(err) = crate::mode::controller::enter_with_route(
-                            &state,
-                            &crate::app_config::AppType::Codex,
-                            false,
-                            view.route_provider_id.as_deref(),
-                        )
-                        .await
-                        {
-                            log::warn!("[MODE] 自动将 Codex 从聚合降级为路由失败: {err}");
-                        }
-                    }
-                }
+                heal_codex_startup_mode(&state).await;
                 // #8268 测试版给 agy 装过包装脚本、改过 shell 启动文件，撤掉带标记的部分。
                 if let Err(e) =
                     crate::services::provider::agy_direct::migrate_legacy_launcher(&state.db)
@@ -2246,6 +2227,62 @@ pub(crate) fn remove_tray_icon_before_exit(app_handle: &tauri::AppHandle) {
             log::warn!("退出时移除托盘图标失败: {e}");
         } else {
             log::info!("已显式从系统托盘移除图标");
+        }
+    }
+}
+
+pub(crate) async fn heal_codex_startup_mode(state: &store::AppState) {
+    let Ok(view) =
+        crate::mode::controller::app_mode_view(state, &crate::app_config::AppType::Codex)
+    else {
+        return;
+    };
+    if view.mode != "direct"
+        && view.route_provider_id.as_deref() == Some(crate::database::CODEX_OFFICIAL_PROVIDER_ID)
+    {
+        log::info!(
+            "[MODE] 检测到 Codex 官方版残留于本地路由模式，启动时自动退出路由并切换为官方直连"
+        );
+        match crate::mode::controller::exit(state, &crate::app_config::AppType::Codex).await {
+            Ok(()) => {
+                if view.direct_provider_id.as_deref()
+                    != Some(crate::database::CODEX_OFFICIAL_PROVIDER_ID)
+                {
+                    let state_clone = state.clone();
+                    match tokio::task::spawn_blocking(move || {
+                        crate::services::provider::ProviderService::switch(
+                            &state_clone,
+                            crate::app_config::AppType::Codex,
+                            crate::database::CODEX_OFFICIAL_PROVIDER_ID,
+                        )
+                    })
+                    .await
+                    {
+                        Ok(Ok(_)) => {}
+                        Ok(Err(err)) => {
+                            log::warn!("[MODE] 自动切换 Codex 官方直连失败: {err}");
+                        }
+                        Err(err) => {
+                            log::warn!("[MODE] 自动切换 Codex 官方直连任务异常: {err}");
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                log::warn!("[MODE] 自动退出 Codex 官方版残留路由模式失败: {err}");
+            }
+        }
+    } else if view.mode == "stack" {
+        log::info!("[MODE] OiOi-Codex 已隐藏聚合模式，启动时自动将 Codex 降级为路由模式");
+        if let Err(err) = crate::mode::controller::enter_with_route(
+            state,
+            &crate::app_config::AppType::Codex,
+            false,
+            view.route_provider_id.as_deref(),
+        )
+        .await
+        {
+            log::warn!("[MODE] 自动将 Codex 从聚合降级为路由失败: {err}");
         }
     }
 }

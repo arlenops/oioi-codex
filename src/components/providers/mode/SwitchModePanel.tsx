@@ -62,6 +62,7 @@ import {
   OIOI_MANAGED_PROVIDER_ID,
   resolveCodexModeDisplay,
 } from "../codexModeDisplay";
+import { syncCodexImageCapabilityForProvider } from "@/components/oioi/imageCapabilitySync";
 import { type AppIdWith, appHas } from "@/config/appSpecs";
 
 type ListCallbacks = Pick<
@@ -196,9 +197,20 @@ export function SwitchModePanel({
     [app, oioiVisual, providerList],
   );
 
+  const isOfficialRouteActive = Boolean(
+    oioiVisual &&
+      app === "codex" &&
+      (modeView?.mode === "route" || modeView?.mode === "stack") &&
+      routeId &&
+      (routeId === CODEX_OFFICIAL_PROVIDER_ID ||
+        Boolean(
+          providers[routeId] && isOfficialAccount(app, providers[routeId]),
+        )),
+  );
+
   const downgradedStackKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isHiddenStackActive) return;
+    if (!isHiddenStackActive || isOfficialRouteActive) return;
     const downgradeRoute = resolveOiOiRoutePick(routeId);
     const key = `${app}:${downgradeRoute ?? ""}`;
     if (downgradedStackKeyRef.current === key) return;
@@ -225,11 +237,46 @@ export function SwitchModePanel({
   }, [
     app,
     isHiddenStackActive,
+    isOfficialRouteActive,
     oioiDefaultRouteId,
     oioiVisual,
     queryClient,
     routeId,
   ]);
+
+  const healedOfficialRouteKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOfficialRouteActive || !routeId) return;
+    const key = `${app}:${routeId}`;
+    if (healedOfficialRouteKeyRef.current === key) return;
+    healedOfficialRouteKeyRef.current = key;
+
+    void (async () => {
+      try {
+        await proxyApi.setProxyTakeoverForApp(app, false);
+        if (directId !== routeId) {
+          await providersApi.switch(routeId, app);
+        }
+        await syncCodexImageCapabilityForProvider({ id: routeId }).catch(
+          () => null,
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: proxyKeys.status }),
+          queryClient.invalidateQueries({ queryKey: proxyKeys.takeoverStatus }),
+          queryClient.invalidateQueries({ queryKey: ["providers", app] }),
+          queryClient.invalidateQueries({ queryKey: ["skills"] }),
+          queryClient.invalidateQueries({ queryKey: ["mcp"] }),
+        ]);
+        providersApi.updateTrayMenu().catch(() => undefined);
+      } catch (error) {
+        healedOfficialRouteKeyRef.current = null;
+        console.error(
+          "[SwitchModePanel] Failed to heal official provider stuck in route mode:",
+          error,
+        );
+      }
+    })();
+  }, [app, directId, isOfficialRouteActive, queryClient, routeId]);
 
   // 离开页面再回来、或生效的模式变了，一律落在生效的那格（「查看中」不持久化）
   const [view, setView] = useState<AppMode>(active);
@@ -305,8 +352,30 @@ export function SwitchModePanel({
     [queue],
   );
 
-  const exitAndUse = (provider: Provider) =>
+  const exitRouteToOfficialDirectly = async (provider: Provider) => {
+    if (modeActions.pending) return;
+    try {
+      await modeActions.exitToDirect({
+        directProviderId: directId,
+        useProviderId: provider.id,
+        providerName: nameOf(provider.id),
+      });
+    } catch (error) {
+      toast.error(
+        t("mode.toast.failed", {
+          detail: extractErrorMessage(error) || t("common.unknown"),
+        }),
+      );
+    }
+  };
+
+  const exitAndUse = (provider: Provider) => {
+    if (oioiVisual && app === "codex" && isOfficialAccount(app, provider)) {
+      void exitRouteToOfficialDirectly(provider);
+      return;
+    }
     setDialog({ kind: "exit", useProviderId: provider.id });
+  };
 
   const queueMove = async (provider: Provider, delta: -1 | 1) => {
     const updates = queueMoveSortUpdates(
@@ -356,6 +425,7 @@ export function SwitchModePanel({
     queue: queueIds,
     stackMembers,
     serviceRunning,
+    officialExitsRoute: Boolean(oioiVisual && app === "codex"),
     routingReason: (provider: Provider) =>
       getRoutingReason(app, provider, t) ?? "",
     actions: {
@@ -367,7 +437,13 @@ export function SwitchModePanel({
           reason: getRoutingReason(app, provider, t) ?? "",
         }),
       exitAndUse,
-      routeTo: (provider: Provider) => void onSwitch(provider),
+      routeTo: (provider: Provider) => {
+        if (oioiVisual && app === "codex" && isOfficialAccount(app, provider)) {
+          void exitRouteToOfficialDirectly(provider);
+          return;
+        }
+        void onSwitch(provider);
+      },
       queueAdd: (provider: Provider) =>
         addToQueue.mutate({ appType: app, providerId: provider.id }),
       queueRemove: (provider: Provider) =>

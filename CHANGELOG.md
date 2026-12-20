@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.45] - 2026-12-21
+
+### Fixed
+
+- **Codex Official mode switching & startup self-heal**: Updated [presentation.ts](src/components/providers/presentation.ts) and [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) so clicking **Codex官方版** from local routing (including with failover enabled or while previewing the route view from direct mode) exits local routing directly, switches to `codex-official`, and disables the built-in image Skill/MCP. Added automatic self-healing in both [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) and [lib.rs](src-tauri/src/lib.rs) (`heal_codex_startup_mode`) for legacy installations stuck with `codex-official` in route/stack mode, plus clearer restart and mirror-session migration toasts in [useModeActions.ts](src/hooks/useModeActions.ts), [useProviderActions.ts](src/hooks/useProviderActions.ts), [zh.json](src/i18n/locales/zh.json), and [en.json](src/i18n/locales/en.json).
+- **Unified desktop launch config revision checks**: Extended `codex_config_launch_fingerprint` in [codex_desktop_zh.rs](src-tauri/src/codex_desktop_zh.rs) to include `[model_providers.custom].base_url`, persisted the acknowledged launch revision in `codex-desktop-launch-rev.txt`, seeded it on first write in [codex_direct.rs](src-tauri/src/services/provider/codex_direct.rs), and checked it in both `launch_desktop_app_zh` and the normal launch path in [oioi_account.rs](src-tauri/src/oioi_account.rs) so switching between mirror and official modes reliably prompts a client restart.
+- **Windows VC++ runtime DLL bundling**: Added [prepare-windows-vcruntime.ps1](scripts/prepare-windows-vcruntime.ps1) and regression coverage in [windowsVcruntimePackaging.test.ts](tests/config/windowsVcruntimePackaging.test.ts), wired into [release.yml](.github/workflows/release.yml) and [release-agent.yml](.github/workflows/release-agent.yml) to bundle and verify `vcruntime140.dll`, `vcruntime140_1.dll`, and `msvcp140.dll` in Windows x64/arm64 MSI and portable packages to prevent missing-DLL startup errors.
+
 ## [0.4.44] - 2026-12-20
 
 ### Changed

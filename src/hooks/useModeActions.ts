@@ -142,13 +142,22 @@ export function useModeActions(app: AppId) {
           }
         }
         await refresh();
+        const targetDirectId = useProviderId ?? directProviderId;
         toast.success(
-          [
-            t("mode.toast.exited", { app: appName, provider: providerName }),
-            restartHint,
-          ]
-            .filter(Boolean)
-            .join(""),
+          app === "codex" && targetDirectId === CODEX_OFFICIAL_PROVIDER_ID
+            ? t("notifications.codexOfficialSwitchSuccess", {
+                defaultValue:
+                  "已切换至 Codex官方版，请重启客户端以生效；旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续",
+              })
+            : [
+                t("mode.toast.exited", {
+                  app: appName,
+                  provider: providerName,
+                }),
+                restartHint,
+              ]
+                .filter(Boolean)
+                .join(""),
           { closeButton: true },
         );
       } catch (error) {

@@ -1359,6 +1359,7 @@ pub(crate) fn run_with_edits(
         });
     }
 
+    crate::codex_desktop_zh::seed_codex_desktop_config_revision_if_missing_in(store);
     let report = write.run(op, &changes, pending);
     // 按磁盘上的实际内容记新启动的 Codex 会读到的目录：失败时可能已经发布了一部分。
     super::codex_client_catalog::observe(store);
