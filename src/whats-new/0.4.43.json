@@ -1,0 +1,25 @@
+{
+  "version": "0.4.43",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "模型广场卡片升级：「设为默认」移至右上角，默认模型右下角提供「立即使用」",
+      "en": "Upgraded Models cards: moved Set Default to top-right and added Use Now on the active model"
+    },
+    {
+      "type": "new",
+      "zh": "模型广场筛选区新增「前往充值」快捷入口，一键返回首页订阅或兑换套餐",
+      "en": "Added a quick Go to Top Up / Redeem button in the Models filter bar to jump back to Home"
+    },
+    {
+      "type": "improve",
+      "zh": "绘图能力随算力模式自动启停，容错开关移至「Codex镜像版」卡片底部防误触",
+      "en": "Auto-synced image generation with compute modes and tucked the fallback toggle inside Mirror card"
+    },
+    {
+      "type": "new",
+      "zh": "启动台新增「Codex入门指南」配音视频，并将汉化更名为「客户端汉化包」",
+      "en": "Added the Codex Guide 33s video walkthrough and renamed the switch to Client Chinese Pack"
+    }
+  ]
+}

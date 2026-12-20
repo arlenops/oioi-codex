@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelsPage } from "@/components/models/ModelsPage";
@@ -11,8 +11,10 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   status: vi.fn(),
   setModel: vi.fn(),
+  openDesktopApp: vi.fn(),
   openExternal: vi.fn(),
   toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
   toastError: vi.fn(),
 }));
 
@@ -29,11 +31,13 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("@/lib/api/oioiAccount", () => ({
+  DESKTOP_APP_NOT_INSTALLED_PREFIX: "DESKTOP_APP_NOT_INSTALLED:",
   oioiAccountApi: {
     listModelPricing: mocks.listModelPricing,
     getSession: mocks.getSession,
     status: mocks.status,
     setModel: mocks.setModel,
+    openDesktopApp: mocks.openDesktopApp,
   },
 }));
 
@@ -46,6 +50,7 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/toast", () => ({
   toast: {
     success: mocks.toastSuccess,
+    info: mocks.toastInfo,
     error: mocks.toastError,
   },
 }));
@@ -155,11 +160,11 @@ const SAMPLE_PRICING: OiOiModelPricingView = {
   ],
 };
 
-function renderPage(onModelChanged = vi.fn()) {
+function renderPage(onModelChanged = vi.fn(), onGoHome = vi.fn()) {
   const client = createTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <ModelsPage onModelChanged={onModelChanged} />
+      <ModelsPage onModelChanged={onModelChanged} onGoHome={onGoHome} />
     </QueryClientProvider>,
   );
 }
@@ -170,8 +175,10 @@ describe("ModelsPage", () => {
     mocks.getSession.mockReset();
     mocks.status.mockReset();
     mocks.setModel.mockReset();
+    mocks.openDesktopApp.mockReset();
     mocks.openExternal.mockReset();
     mocks.toastSuccess.mockReset();
+    mocks.toastInfo.mockReset();
     mocks.toastError.mockReset();
 
     mocks.listModelPricing.mockResolvedValue(SAMPLE_PRICING);
@@ -202,6 +209,10 @@ describe("ModelsPage", () => {
       groups: [],
     });
     mocks.setModel.mockImplementation((name: string) => Promise.resolve(name));
+    mocks.openDesktopApp.mockResolvedValue({
+      outcome: "launchedNormal",
+      appName: "ChatGPT",
+    });
     mocks.openExternal.mockResolvedValue(true);
   });
 
@@ -371,5 +382,116 @@ describe("ModelsPage", () => {
         name: "modelsPage.vendorItem(name=Gemini,count=1)",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("places Set Default in card header, shows Use Now only on the active model with launch/restart flow, and navigates home on recharge", async () => {
+    const user = userEvent.setup();
+    const onModelChanged = vi.fn();
+    const onGoHome = vi.fn();
+    renderPage(onModelChanged, onGoHome);
+
+    const activeHeading = await screen.findByText("gpt-6-sol");
+    const activeCard = activeHeading.closest("article");
+    const astraCard = screen.getByText("gpt-6-astra").closest("article");
+    const imageCard = screen.getByText("gpt-image-2").closest("article");
+
+    expect(activeCard).not.toBeNull();
+    expect(astraCard).not.toBeNull();
+    expect(imageCard).not.toBeNull();
+
+    // Default model card: default badge in header, Use Now + Details in footer, no In Use button
+    expect(
+      within(activeCard!).getByText("modelsPage.defaultBadge"),
+    ).toBeInTheDocument();
+    expect(
+      within(activeCard!).getByRole("button", {
+        name: "modelsPage.detailsButton",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(activeCard!).getByRole("button", {
+        name: "modelsPage.useNowButton",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(activeCard!).queryByText("modelsPage.inUseButton"),
+    ).not.toBeInTheDocument();
+
+    // Non-default selectable card: Set Default in top-right header, only Details in footer
+    const astraSetDefault = within(astraCard!).getByRole("button", {
+      name: "modelsPage.setDefaultButton",
+    });
+    const astraFooter = within(astraCard!).getByRole("button", {
+      name: "modelsPage.detailsButton",
+    }).parentElement;
+    expect(astraFooter).not.toBeNull();
+    expect(
+      within(astraFooter!).queryByRole("button", {
+        name: "modelsPage.setDefaultButton",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(astraFooter!).queryByRole("button", {
+        name: "modelsPage.useNowButton",
+      }),
+    ).not.toBeInTheDocument();
+
+    // Non-selectable image model card: neither Set Default nor Use Now
+    expect(
+      within(imageCard!).queryByRole("button", {
+        name: "modelsPage.setDefaultButton",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(imageCard!).queryByRole("button", {
+        name: "modelsPage.useNowButton",
+      }),
+    ).not.toBeInTheDocument();
+
+    // Go to Recharge button navigates back home
+    await user.click(
+      screen.getByRole("button", { name: "modelsPage.goToRechargeButton" }),
+    );
+    expect(onGoHome).toHaveBeenCalledTimes(1);
+
+    // Click Use Now on active model -> alreadyRunningNeedsRestart -> confirm restart
+    mocks.openDesktopApp
+      .mockResolvedValueOnce({
+        outcome: "alreadyRunningNeedsRestart",
+        appName: "ChatGPT",
+        detail: "检测到运行中的旧实例",
+      })
+      .mockResolvedValueOnce({
+        outcome: "launchedNormal",
+        appName: "ChatGPT",
+      });
+    await user.click(
+      within(activeCard!).getByRole("button", {
+        name: "modelsPage.useNowButton",
+      }),
+    );
+    await waitFor(() => {
+      expect(mocks.openDesktopApp).toHaveBeenCalledWith({
+        forceRestart: false,
+      });
+    });
+    expect(await screen.findByText("检测到运行中的旧实例")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
+        name: "oioiAccount.launchAppRestartConfirm",
+      }),
+    );
+    await waitFor(() => {
+      expect(mocks.openDesktopApp).toHaveBeenCalledWith({
+        forceRestart: true,
+      });
+    });
+    expect(onModelChanged).toHaveBeenCalled();
+
+    // Clicking top-right Set Default switches default model
+    await user.click(astraSetDefault);
+    await waitFor(() => {
+      expect(mocks.setModel).toHaveBeenCalledWith("gpt-6-astra");
+    });
   });
 });

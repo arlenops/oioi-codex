@@ -5,16 +5,22 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Crown,
   Loader2,
+  Play,
   RefreshCw,
   Search,
   Sparkles,
   X,
 } from "lucide-react";
 import {
+  DESKTOP_APP_NOT_INSTALLED_PREFIX,
   oioiAccountApi,
   type OiOiPricingModelItem,
 } from "@/lib/api/oioiAccount";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
+import { IS_AGENT_EDITION } from "@/config/edition";
 import { toast } from "@/lib/toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import {
@@ -47,6 +53,7 @@ import { cn } from "@/lib/utils";
 
 export interface ModelsPageProps {
   onModelChanged?: () => void;
+  onGoHome?: () => void;
 }
 
 const VENDOR_DOT_COLORS: Record<string, string> = {
@@ -61,7 +68,7 @@ function vendorDotClass(vendorName: string | undefined): string {
   return VENDOR_DOT_COLORS[key] ?? "bg-[#737373]";
 }
 
-export function ModelsPage({ onModelChanged }: ModelsPageProps) {
+export function ModelsPage({ onModelChanged, onGoHome }: ModelsPageProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -79,6 +86,13 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
   const [detailModel, setDetailModel] = useState<OiOiPricingModelItem | null>(
     null,
   );
+  const [launchingApp, setLaunchingApp] = useState(false);
+  const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
+    null,
+  );
+  const [restartConfirmDetail, setRestartConfirmDetail] = useState<
+    string | null
+  >(null);
 
   const pricingQuery = useQuery({
     queryKey: ["oioi-model-pricing"],
@@ -213,6 +227,46 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
       toast.error(extractErrorMessage(err) || t("modelsPage.setDefaultError"));
     } finally {
       setSettingModelName(null);
+    }
+  };
+
+  const handleLaunchDesktopApp = async (forceRestart = false) => {
+    if (launchingApp) return;
+    setLaunchingApp(true);
+    try {
+      const res = await oioiAccountApi.openDesktopApp({ forceRestart });
+      if (res.outcome !== "alreadyRunningNeedsRestart") {
+        setRestartConfirmApp(null);
+        setRestartConfirmDetail(null);
+      }
+      if (
+        res.outcome === "launchedZhVerified" ||
+        res.outcome === "launchedZhPending" ||
+        res.outcome === "launchedNormal"
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: ["providers", "codex"],
+        });
+        onModelChanged?.();
+      }
+      handleDesktopLaunchOutcome(res, t, (appName, detail) => {
+        setRestartConfirmApp(appName);
+        setRestartConfirmDetail(detail ?? null);
+      });
+    } catch (err) {
+      setRestartConfirmApp(null);
+      setRestartConfirmDetail(null);
+      const raw = extractErrorMessage(err) || t("oioiAccount.launchAppFailed");
+      if (raw.startsWith(DESKTOP_APP_NOT_INSTALLED_PREFIX)) {
+        const clean =
+          raw.slice(DESKTOP_APP_NOT_INSTALLED_PREFIX.length).trim() ||
+          t("oioiAccount.launchAppFailed");
+        toast.info(clean);
+      } else {
+        toast.error(raw);
+      }
+    } finally {
+      setLaunchingApp(false);
     }
   };
 
@@ -413,70 +467,90 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
               </div>
 
               {/* Route Group Pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[11px] font-medium text-[#6e6e6e] dark:text-[#999]">
-                  {t("modelsPage.groupLabel")}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedGroup("all")}
-                  className={cn(
-                    "rounded-full px-3 py-1 text-xs font-medium transition-all",
-                    selectedGroup === "all"
-                      ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
-                      : "bg-[#f4f4f2] text-[#525252] hover:bg-black/[0.08] dark:bg-[#222222] dark:text-[#c4c4c4] dark:hover:bg-white/[0.12]",
-                  )}
-                >
-                  {t("modelsPage.groupAll")}
-                </button>
-                {pricing.autoGroups.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[11px] font-medium text-[#6e6e6e] dark:text-[#999]">
+                    {t("modelsPage.groupLabel")}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setSelectedGroup("auto")}
+                    onClick={() => setSelectedGroup("all")}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all",
-                      selectedGroup === "auto"
+                      "rounded-full px-3 py-1 text-xs font-medium transition-all",
+                      selectedGroup === "all"
                         ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
                         : "bg-[#f4f4f2] text-[#525252] hover:bg-black/[0.08] dark:bg-[#222222] dark:text-[#c4c4c4] dark:hover:bg-white/[0.12]",
                     )}
                   >
-                    {accountCurrentGroup === "auto" && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    )}
-                    <span>{t("modelsPage.groupAuto")}</span>
+                    {t("modelsPage.groupAll")}
                   </button>
-                )}
-                {visibleGroups.map((group) => {
-                  const active = selectedGroup === group.id;
-                  const isCurrent = accountCurrentGroup === group.id;
-                  return (
+                  {pricing.autoGroups.length > 0 && (
                     <button
-                      key={group.id}
                       type="button"
-                      title={group.description || group.id}
-                      onClick={() => setSelectedGroup(group.id)}
+                      onClick={() => setSelectedGroup("auto")}
                       className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-medium transition-all",
-                        active
+                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all",
+                        selectedGroup === "auto"
                           ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
                           : "bg-[#f4f4f2] text-[#525252] hover:bg-black/[0.08] dark:bg-[#222222] dark:text-[#c4c4c4] dark:hover:bg-white/[0.12]",
                       )}
                     >
-                      {isCurrent && (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full bg-emerald-500"
-                          title={t("modelsPage.currentAccountGroupTag")}
-                        />
+                      {accountCurrentGroup === "auto" && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                       )}
-                      <span>
-                        {t("modelsPage.groupChip", {
-                          name: group.id,
-                          ratio: formatRatioMultiplier(group.ratio),
-                        })}
-                      </span>
+                      <span>{t("modelsPage.groupAuto")}</span>
                     </button>
-                  );
-                })}
+                  )}
+                  {visibleGroups.map((group) => {
+                    const active = selectedGroup === group.id;
+                    const isCurrent = accountCurrentGroup === group.id;
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        title={group.description || group.id}
+                        onClick={() => setSelectedGroup(group.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-medium transition-all",
+                          active
+                            ? "bg-[#0d0d0d] text-white shadow-sm dark:bg-white dark:text-[#0d0d0d]"
+                            : "bg-[#f4f4f2] text-[#525252] hover:bg-black/[0.08] dark:bg-[#222222] dark:text-[#c4c4c4] dark:hover:bg-white/[0.12]",
+                        )}
+                      >
+                        {isCurrent && (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                            title={t("modelsPage.currentAccountGroupTag")}
+                          />
+                        )}
+                        <span>
+                          {t("modelsPage.groupChip", {
+                            name: group.id,
+                            ratio: formatRatioMultiplier(group.ratio),
+                          })}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {onGoHome ? (
+                  <button
+                    type="button"
+                    onClick={onGoHome}
+                    className="gold-recharge-btn ml-auto inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-bold tracking-wide transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]"
+                  >
+                    <Crown
+                      className="h-3.5 w-3.5 shrink-0 text-[#5c3709]"
+                      strokeWidth={2.1}
+                    />
+                    <span>
+                      {IS_AGENT_EDITION
+                        ? t("modelsPage.goToRedeemButton")
+                        : t("modelsPage.goToRechargeButton")}
+                    </span>
+                  </button>
+                ) : null}
               </div>
             </div>
           )}
@@ -628,12 +702,26 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
                         )}
                       </div>
 
-                      {isActive && (
+                      {isActive ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#0d0d0d] px-2.5 py-0.5 text-[11px] font-medium text-white dark:bg-white dark:text-[#0d0d0d]">
                           <Check className="h-3 w-3" />
                           {t("modelsPage.defaultBadge")}
                         </span>
-                      )}
+                      ) : canSetDefault ? (
+                        <button
+                          type="button"
+                          disabled={isSetting}
+                          onClick={() =>
+                            void handleSetDefaultModel(model.modelName)
+                          }
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-black/[0.12] bg-[#f4f4f2] px-2.5 py-0.5 text-[11px] font-medium text-[#0d0d0d] transition-colors hover:border-[#0d0d0d] hover:bg-[#0d0d0d] hover:text-white disabled:pointer-events-none disabled:opacity-60 dark:border-white/[0.16] dark:bg-[#222222] dark:text-white dark:hover:border-white dark:hover:bg-white dark:hover:text-[#0d0d0d]"
+                        >
+                          {isSetting && (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          )}
+                          <span>{t("modelsPage.setDefaultButton")}</span>
+                        </button>
+                      ) : null}
                     </div>
 
                     {/* Description */}
@@ -820,28 +908,23 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
                       >
                         {t("modelsPage.detailsButton")}
                       </button>
-                      {canSetDefault && (
+                      {isActive && (
                         <button
                           type="button"
-                          disabled={isActive || isSetting}
-                          onClick={() =>
-                            void handleSetDefaultModel(model.modelName)
-                          }
-                          className={cn(
-                            "inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-opacity",
-                            isActive
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                              : "bg-[#0d0d0d] text-white hover:opacity-85 dark:bg-white dark:text-[#0d0d0d]",
-                            "disabled:pointer-events-none disabled:opacity-60",
-                          )}
+                          disabled={launchingApp}
+                          onClick={() => void handleLaunchDesktopApp()}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#0d0d0d] px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-85 disabled:pointer-events-none disabled:opacity-60 dark:bg-white dark:text-[#0d0d0d]"
                         >
-                          {isSetting ? (
+                          {launchingApp ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : isActive ? (
-                            t("modelsPage.inUseButton")
                           ) : (
-                            t("modelsPage.setDefaultButton")
+                            <Play className="h-3 w-3 fill-current" />
                           )}
+                          <span>
+                            {launchingApp
+                              ? t("modelsPage.launchingClientButton")
+                              : t("modelsPage.useNowButton")}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -877,6 +960,31 @@ export function ModelsPage({ onModelChanged }: ModelsPageProps) {
           }
           onSetDefault={(name) => void handleSetDefaultModel(name)}
           onCopyName={(name) => void handleCopyModelName(name)}
+        />
+
+        <ConfirmDialog
+          isOpen={Boolean(restartConfirmApp)}
+          variant="info"
+          pending={launchingApp}
+          title={t("oioiAccount.launchAppRestartTitle", {
+            app: restartConfirmApp ?? "ChatGPT",
+          })}
+          message={
+            restartConfirmDetail?.trim() ||
+            t("oioiAccount.launchAppRestartMessage", {
+              app: restartConfirmApp ?? "ChatGPT",
+            })
+          }
+          confirmText={t("oioiAccount.launchAppRestartConfirm")}
+          onConfirm={() => {
+            void handleLaunchDesktopApp(true);
+          }}
+          onCancel={() => {
+            if (!launchingApp) {
+              setRestartConfirmApp(null);
+              setRestartConfirmDetail(null);
+            }
+          }}
         />
       </div>
     </div>

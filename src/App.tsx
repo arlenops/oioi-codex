@@ -2137,6 +2137,7 @@ function App() {
                 queryKey: ["providers", "codex"],
               });
             }}
+            onGoHome={() => selectApp("codex")}
           />
         );
       case "tickets":

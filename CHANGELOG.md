@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.43] - 2026-12-20
+
+### Added
+
+- Added the built-in 33s Chinese-narrated video tutorial dialog [OiOiCodexTutorialDialog.tsx](src/components/oioi/OiOiCodexTutorialDialog.tsx) backed by extracted static assets in `src/public/tutorials/` (`codex-getting-started.mp4` and `codex-getting-started-poster.webp`), complete with 7 chapter jump buttons, 9 synced captions, caption toggle, Space play/pause, Blob URL loading for macOS WKWebView compatibility, and `media-src 'self' blob: data:;` CSP allowance in [tauri.conf.json](src-tauri/tauri.conf.json).
+- Added a **Go to Top Up / Redeem** (`gold-recharge-btn`) quick action on the right side of the group filter row in [ModelsPage.tsx](src/components/models/ModelsPage.tsx), wired to `onGoHome` in [App.tsx](src/App.tsx) to jump straight back to Home.
+
+### Changed
+
+- Refined [ModelsPage.tsx](src/components/models/ModelsPage.tsx) card actions: moved **Set Default** to the top-right slot opposite **Default**, and replaced the bottom-right status/action button with **Use Now** exclusively on the active default model card (reusing desktop launch, restart confirmation, and missing-client feedback).
+- Removed the image generation switch from the launchpad in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), extracted it into a low-profile fallback toggle [CodexMirrorImageSkillToggle.tsx](src/components/oioi/CodexMirrorImageSkillToggle.tsx) mounted inside the **Codex Mirror** card footer next to the edit button in [ProviderCard.tsx](src/components/providers/ProviderCard.tsx), and auto-enabled image generation on first login when `syncedToLive !== false`.
+- Renamed the two launchpad entries in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json) to **客户端汉化包 / Client Chinese Pack** and **Codex入门指南 / Codex Guide** across labels, unlock prompts, and quick guide tour copy; added and migrated unit tests in [ModelsPage.test.tsx](tests/components/models/ModelsPage.test.tsx), [CodexMirrorImageSkillToggle.test.tsx](tests/components/CodexMirrorImageSkillToggle.test.tsx), [OiOiCodexTutorialDialog.test.tsx](tests/components/OiOiCodexTutorialDialog.test.tsx), and [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx).
+
 ## [0.4.42] - 2026-12-19
 
 ### Changed

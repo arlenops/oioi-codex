@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { ProviderIconBox } from "@/components/ProviderIconBox";
 import { DisabledReason } from "@/components/ui/help-tip";
 import { HoverTip } from "@/components/ui/hover-tip";
+import { CodexMirrorImageSkillToggle } from "@/components/oioi/CodexMirrorImageSkillToggle";
 import UsageFooter from "@/components/UsageFooter";
 import SubscriptionQuotaFooter from "@/components/SubscriptionQuotaFooter";
 import CopilotCliQuotaFooter from "@/components/CopilotCliQuotaFooter";
@@ -952,7 +953,7 @@ export function ProviderCard({
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] pt-2.5 dark:border-white/[0.06]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.05] pt-2.5 dark:border-white/[0.06]">
           <div className="flex flex-wrap items-center gap-1.5">
             {isModeSelected ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
@@ -991,7 +992,11 @@ export function ProviderCard({
           <div
             className="flex shrink-0 items-center gap-1"
             onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
           >
+            {codexModeDisplay?.kind === "mirror" ? (
+              <CodexMirrorImageSkillToggle />
+            ) : null}
             <HoverTip
               content={t("providerCard.action.edit", { name: displayName })}
             >

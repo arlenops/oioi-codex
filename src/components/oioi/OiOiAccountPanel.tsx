@@ -28,16 +28,11 @@ import { HoverTip } from "@/components/ui/hover-tip";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { settingsApi } from "@/lib/api";
-import type { BuiltinSkillInfo } from "@/lib/api/skills";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
-import {
-  fetchBuiltinImageSkill,
-  IMAGE_CAPABILITY_CHANGED_EVENT,
-  isImageCapabilityActive,
-  setCodexImageCapability,
-} from "@/components/oioi/imageCapabilitySync";
+import { syncCodexImageCapabilityForProvider } from "@/components/oioi/imageCapabilitySync";
+import { OIOI_MANAGED_PROVIDER_ID } from "@/components/providers/codexModeDisplay";
 import {
   DESKTOP_APP_NOT_INSTALLED_PREFIX,
   DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX,
@@ -57,6 +52,7 @@ import {
   OiOiDesktopZhUnlockDialog,
   formatCompactYuan,
 } from "@/components/oioi/OiOiDesktopZhUnlockDialog";
+import { OiOiCodexTutorialDialog } from "@/components/oioi/OiOiCodexTutorialDialog";
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiLowBalanceDialog } from "@/components/oioi/OiOiLowBalanceDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
@@ -232,6 +228,7 @@ export function OiOiAccountPanel({
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [modelConfigOpen, setModelConfigOpen] = useState(false);
   const [quickGuideOpen, setQuickGuideOpen] = useState(false);
+  const [codexTutorialOpen, setCodexTutorialOpen] = useState(false);
   const [lowBalanceOpen, setLowBalanceOpen] = useState(false);
   const [lowBalanceHighlight, setLowBalanceHighlight] = useState(false);
   const [topUpOpen, setTopUpOpen] = useState(false);
@@ -240,11 +237,6 @@ export function OiOiAccountPanel({
   const [zhLaunchEnabled, setZhLaunchEnabled] = useState(false);
   const [savingZhLaunch, setSavingZhLaunch] = useState(false);
   const [desktopZhUnlockOpen, setDesktopZhUnlockOpen] = useState(false);
-  const [imageSkillInfo, setImageSkillInfo] = useState<BuiltinSkillInfo | null>(
-    null,
-  );
-  const [imageSkillEnabled, setImageSkillEnabled] = useState(false);
-  const [savingImageSkill, setSavingImageSkill] = useState(false);
   const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
     null,
   );
@@ -310,48 +302,17 @@ export function OiOiAccountPanel({
     desktopZhEntitlement?.priceFen,
   );
 
-  const syncImageSkillInfo = useCallback((target: BuiltinSkillInfo | null) => {
-    setImageSkillInfo(target);
-    setImageSkillEnabled(isImageCapabilityActive(target));
-  }, []);
-
-  useEffect(() => {
-    const handleImageCapabilityChanged = (event: Event) => {
-      const detail = (event as CustomEvent<BuiltinSkillInfo | null>).detail;
-      if (detail) {
-        syncImageSkillInfo(detail);
-        return;
-      }
-      void fetchBuiltinImageSkill()
-        .then((latest) => {
-          syncImageSkillInfo(latest);
-        })
-        .catch(() => undefined);
-    };
-    window.addEventListener(
-      IMAGE_CAPABILITY_CHANGED_EVENT,
-      handleImageCapabilityChanged,
-    );
-    return () => {
-      window.removeEventListener(
-        IMAGE_CAPABILITY_CHANGED_EVENT,
-        handleImageCapabilityChanged,
-      );
-    };
-  }, [syncImageSkillInfo]);
-
   const loadBootstrap = useCallback(
     async (silent = false) => {
       syncingRef.current = true;
       setSyncing(true);
       setSyncError(null);
       try {
-        const [data, plansRes, builtinImageSkill] = await Promise.all([
+        const [data, plansRes] = await Promise.all([
           oioiAccountApi.bootstrap(),
           typeof oioiAccountApi.listPlans === "function"
             ? oioiAccountApi.listPlans().catch(() => null)
             : Promise.resolve(null),
-          fetchBuiltinImageSkill().catch(() => undefined),
         ]);
         setOiOiModelSyncContext({
           currentGroup: data.account.currentGroup,
@@ -380,9 +341,6 @@ export function OiOiAccountPanel({
         if (plansRes) {
           setPlansByNewapiId(buildPlansMap(plansRes.items));
           plansLoadedRef.current = true;
-        }
-        if (builtinImageSkill !== undefined) {
-          syncImageSkillInfo(builtinImageSkill);
         }
         setBootstrap(nextData);
         triggerWaterRiseAnimation();
@@ -461,7 +419,6 @@ export function OiOiAccountPanel({
       onAuthStateChange,
       onProvidersMutated,
       onUnreadPortalCountChange,
-      syncImageSkillInfo,
       triggerWaterRiseAnimation,
     ],
   );
@@ -490,12 +447,10 @@ export function OiOiAccountPanel({
           if (seededBootstrap.origin) {
             setOriginInput(seededBootstrap.origin);
           }
-          const [zhEnabled, builtinImageSkill] = await Promise.all([
+          const zhEnabled =
             typeof oioiAccountApi.getDesktopZhLaunch === "function"
-              ? oioiAccountApi.getDesktopZhLaunch().catch(() => null)
-              : Promise.resolve(null),
-            fetchBuiltinImageSkill().catch(() => undefined),
-          ]);
+              ? await oioiAccountApi.getDesktopZhLaunch().catch(() => null)
+              : null;
           if (cancelled) return;
           if (typeof zhEnabled === "boolean") {
             setZhLaunchEnabled(
@@ -504,9 +459,6 @@ export function OiOiAccountPanel({
                 ? false
                 : zhEnabled,
             );
-          }
-          if (builtinImageSkill !== undefined) {
-            syncImageSkillInfo(builtinImageSkill);
           }
         } finally {
           if (!cancelled) {
@@ -517,19 +469,15 @@ export function OiOiAccountPanel({
       }
 
       try {
-        const [sess, zhEnabled, builtinImageSkill] = await Promise.all([
+        const [sess, zhEnabled] = await Promise.all([
           oioiAccountApi.getSession(),
           typeof oioiAccountApi.getDesktopZhLaunch === "function"
             ? oioiAccountApi.getDesktopZhLaunch().catch(() => null)
             : Promise.resolve(null),
-          fetchBuiltinImageSkill().catch(() => undefined),
         ]);
         if (cancelled) return;
         if (typeof zhEnabled === "boolean") {
           setZhLaunchEnabled(zhEnabled);
-        }
-        if (builtinImageSkill !== undefined) {
-          syncImageSkillInfo(builtinImageSkill);
         }
         setSession(sess);
         onAuthStateChange?.(Boolean(sess.authenticated));
@@ -552,12 +500,7 @@ export function OiOiAccountPanel({
     return () => {
       cancelled = true;
     };
-  }, [
-    loadBootstrap,
-    onAuthStateChange,
-    onUnreadPortalCountChange,
-    syncImageSkillInfo,
-  ]);
+  }, [loadBootstrap, onAuthStateChange, onUnreadPortalCountChange]);
 
   const handleLogin = useCallback(async () => {
     setLoggingIn(true);
@@ -585,6 +528,12 @@ export function OiOiAccountPanel({
         syncRes?.synced && syncRes.currentModel
           ? { ...data, currentModel: syncRes.currentModel }
           : data;
+      if (data.syncedToLive !== false) {
+        await syncCodexImageCapabilityForProvider({
+          id: OIOI_MANAGED_PROVIDER_ID,
+        }).catch(() => undefined);
+        onSkillsMutated?.();
+      }
       const nowMs = Date.now();
       lastStatusRefreshAtRef.current = nowMs;
       setNowUnixSeconds(Math.floor(nowMs / 1000));
@@ -609,6 +558,7 @@ export function OiOiAccountPanel({
   }, [
     onAuthStateChange,
     onProvidersMutated,
+    onSkillsMutated,
     onUnreadPortalCountChange,
     originInput,
     triggerWaterRiseAnimation,
@@ -901,6 +851,7 @@ export function OiOiAccountPanel({
     }
     if (
       quickGuideOpen ||
+      codexTutorialOpen ||
       lowBalanceOpen ||
       topUpOpen ||
       envCheckOpen ||
@@ -938,6 +889,7 @@ export function OiOiAccountPanel({
       }
     };
   }, [
+    codexTutorialOpen,
     desktopZhUnlockOpen,
     envCheckOpen,
     hasBootstrap,
@@ -1164,37 +1116,6 @@ export function OiOiAccountPanel({
     }
   };
 
-  const handleToggleImageSkill = async (checked: boolean) => {
-    if (savingImageSkill) return;
-    const prevEnabled = imageSkillEnabled;
-    const prevInfo = imageSkillInfo;
-    setImageSkillEnabled(checked);
-    setSavingImageSkill(true);
-    try {
-      const latest = await setCodexImageCapability(checked, {
-        prevInfo,
-        force: true,
-      });
-      if (latest) {
-        syncImageSkillInfo(latest);
-      }
-      onSkillsMutated?.();
-      toast.success(
-        t(
-          checked
-            ? "oioiAccount.imageSkillEnabledToast"
-            : "oioiAccount.imageSkillDisabledToast",
-        ),
-      );
-    } catch (err) {
-      setImageSkillEnabled(prevEnabled);
-      setImageSkillInfo(prevInfo);
-      toast.error(errorMessage(err, t("oioiAccount.imageSkillSaveFailed")));
-    } finally {
-      setSavingImageSkill(false);
-    }
-  };
-
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
@@ -1207,6 +1128,7 @@ export function OiOiAccountPanel({
       setLowBalanceOpen(false);
       setLowBalanceHighlight(false);
       setQuickGuideOpen(false);
+      setCodexTutorialOpen(false);
       plansLoadedRef.current = false;
       setSyncError(null);
       onAuthStateChange?.(false);
@@ -2349,7 +2271,7 @@ export function OiOiAccountPanel({
                 </button>
               </div>
 
-              {/* 2. Quiet Inline Feature Switches */}
+              {/* 2. Quiet Inline Feature Switch & Tutorial Entry */}
               <div
                 data-tour="oioi-feature-switches"
                 className="apple-inner-card grid grid-cols-1 gap-2.5 rounded-xl px-3.5 py-2.5 sm:grid-cols-2"
@@ -2404,31 +2326,25 @@ export function OiOiAccountPanel({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 sm:border-l sm:border-black/[0.06] sm:pl-2.5 sm:dark:border-white/[0.08]">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
-                      {t("oioiAccount.imageSkillLabel")}
+                <div className="flex items-center sm:border-l sm:border-black/[0.06] sm:pl-2.5 sm:dark:border-white/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => setCodexTutorialOpen(true)}
+                    className="group flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg text-left transition-colors"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 transition-transform group-hover:scale-105 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        <Play className="h-2.5 w-2.5 fill-current" />
+                      </span>
+                      <span className="truncate text-xs font-medium text-[#3a3a3c] group-hover:text-[#1d1d1f] dark:text-[#d2d2d7] dark:group-hover:text-white">
+                        {t("oioiAccount.codexTutorialButton")}
+                      </span>
                     </span>
-                    <HoverTip content={t("oioiAccount.imageSkillTooltip")}>
-                      <button
-                        type="button"
-                        aria-label={t("oioiAccount.imageSkillTooltip")}
-                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-black/15 text-[10px] text-zinc-400 transition-colors hover:text-zinc-700 dark:border-white/20 dark:text-zinc-500 dark:hover:text-zinc-200"
-                      >
-                        <HelpCircle className="h-3 w-3" strokeWidth={2} />
-                      </button>
-                    </HoverTip>
-                  </div>
-                  <Switch
-                    size="sm"
-                    checked={imageSkillEnabled}
-                    disabled={savingImageSkill || launchingApp}
-                    onCheckedChange={(checked) =>
-                      void handleToggleImageSkill(checked)
-                    }
-                    aria-label={t("oioiAccount.imageSkillLabel")}
-                    className="data-[state=checked]:bg-emerald-500"
-                  />
+                    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors group-hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300">
+                      <span>{t("oioiAccount.codexTutorialWatchTag")}</span>
+                      <ArrowRight className="h-2.5 w-2.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -2590,6 +2506,11 @@ export function OiOiAccountPanel({
         onOpenModelConfig={() => setModelConfigOpen(true)}
         onOpenEnvCheck={() => setEnvCheckOpen(true)}
         codexAppMode={codexAppMode}
+      />
+
+      <OiOiCodexTutorialDialog
+        open={codexTutorialOpen}
+        onOpenChange={setCodexTutorialOpen}
       />
 
       <OiOiLowBalanceDialog
