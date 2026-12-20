@@ -11,7 +11,6 @@ import {
   Copy,
   Crown,
   ExternalLink,
-  HelpCircle,
   Lock,
   LogIn,
   LogOut,
@@ -2277,33 +2276,18 @@ export function OiOiAccountPanel({
                 className="apple-inner-card grid grid-cols-1 gap-2.5 rounded-xl px-3.5 py-2.5 sm:grid-cols-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
+                  <HoverTip content={t("oioiAccount.zhLaunchTooltip")}>
+                    <span className="cursor-default whitespace-nowrap text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
                       {t("oioiAccount.zhLaunchLabel")}
                     </span>
-                    <Badge
-                      variant="outline"
-                      className="h-4 shrink-0 rounded border-transparent bg-black/[0.05] px-1.5 text-[10px] font-normal text-[#86868b] dark:bg-white/10 dark:text-zinc-300"
-                    >
-                      {t("oioiAccount.zhLaunchExperimentalBadge")}
-                    </Badge>
-                    <HoverTip content={t("oioiAccount.zhLaunchTooltip")}>
-                      <button
-                        type="button"
-                        aria-label={t("oioiAccount.zhLaunchTooltip")}
-                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-black/15 text-[10px] text-zinc-400 transition-colors hover:text-zinc-700 dark:border-white/20 dark:text-zinc-500 dark:hover:text-zinc-200"
-                      >
-                        <HelpCircle className="h-3 w-3" strokeWidth={2} />
-                      </button>
-                    </HoverTip>
-                  </div>
+                  </HoverTip>
                   {isDesktopZhLocked ? (
                     <Button
                       type="button"
                       size="sm"
                       onClick={() => setDesktopZhUnlockOpen(true)}
                       disabled={launchingApp}
-                      className="h-6 shrink-0 gap-1 rounded-full bg-[#1d1d1f] px-2 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-[#1d1d1f] dark:hover:bg-zinc-200"
+                      className="h-6 shrink-0 gap-1 rounded-full bg-[#1d1d1f] px-2.5 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-[#1d1d1f] dark:hover:bg-zinc-200"
                     >
                       <Lock className="h-2.5 w-2.5" strokeWidth={2.2} />
                       <span>
@@ -2336,13 +2320,12 @@ export function OiOiAccountPanel({
                       <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 transition-transform group-hover:scale-105 dark:bg-emerald-500/20 dark:text-emerald-300">
                         <Play className="h-2.5 w-2.5 fill-current" />
                       </span>
-                      <span className="truncate text-xs font-medium text-[#3a3a3c] group-hover:text-[#1d1d1f] dark:text-[#d2d2d7] dark:group-hover:text-white">
+                      <span className="whitespace-nowrap text-xs font-medium text-[#3a3a3c] group-hover:text-[#1d1d1f] dark:text-[#d2d2d7] dark:group-hover:text-white">
                         {t("oioiAccount.codexTutorialButton")}
                       </span>
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors group-hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      <span>{t("oioiAccount.codexTutorialWatchTag")}</span>
-                      <ArrowRight className="h-2.5 w-2.5 transition-transform group-hover:translate-x-0.5" />
+                    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors group-hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300">
+                      {t("oioiAccount.codexTutorialWatchTag")}
                     </span>
                   </button>
                 </div>

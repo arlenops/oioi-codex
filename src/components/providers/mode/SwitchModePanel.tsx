@@ -698,9 +698,7 @@ export function SwitchModePanel({
   const canPortalInline = Boolean(oioiVisual && modeTabsSlot);
   const showInlineTabs = showTabs && canPortalInline;
   const showBarTabs =
-    showTabs &&
-    !canPortalInline &&
-    (!oioiVisual || !preferInlineModeTabs || active !== "direct");
+    showTabs && !canPortalInline && (!oioiVisual || !preferInlineModeTabs);
 
   const renderModeTabs = (inline: boolean) => (
     <ModeTabs

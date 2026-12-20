@@ -1394,6 +1394,9 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.getByRole("switch", { name: "oioiAccount.zhLaunchLabel" }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText("oioiAccount.zhLaunchExperimentalBadge"),
+    ).not.toBeInTheDocument();
 
     const tutorialBtn = screen.getByRole("button", {
       name: /oioiAccount\.codexTutorialButton/,

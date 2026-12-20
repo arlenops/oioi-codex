@@ -91,7 +91,11 @@ function renderPanel(
   app: AppIdWith<"routeMode">,
   providers: Record<string, Provider>,
   onSwitch = vi.fn(),
-  options: { oioiVisual?: boolean; modeTabsSlot?: HTMLDivElement | null } = {},
+  options: {
+    oioiVisual?: boolean;
+    modeTabsSlot?: HTMLDivElement | null;
+    preferInlineModeTabs?: boolean;
+  } = {},
 ) {
   const queryClient = createTestQueryClient();
   const statusSlot = document.createElement("div");
@@ -107,6 +111,7 @@ function renderPanel(
         app={app}
         oioiVisual={options.oioiVisual}
         modeTabsSlot={options.modeTabsSlot}
+        preferInlineModeTabs={options.preferInlineModeTabs}
         statusSlot={statusSlot}
         providers={providers}
         currentProviderId={Object.keys(providers)[0] ?? ""}
@@ -1127,6 +1132,22 @@ describe("SwitchModePanel — OiOi visual hides aggregation", () => {
     } finally {
       modeTabsSlot.remove();
     }
+  });
+
+  it("hides top full-width mode bar in route mode while preferInlineModeTabs slot is not mounted yet", async () => {
+    mockMode("route", "oioi-managed");
+    const { container } = renderPanel(
+      "codex",
+      { "oioi-managed": provider("oioi-managed") },
+      vi.fn(),
+      { oioiVisual: true, preferInlineModeTabs: true, modeTabsSlot: null },
+    );
+
+    await waitFor(() => {
+      expect(
+        within(container).queryByRole("group", { name: "mode.tabsLabel" }),
+      ).not.toBeInTheDocument();
+    });
   });
 });
 

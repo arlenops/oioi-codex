@@ -1,0 +1,15 @@
+{
+  "version": "0.4.44",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "精简启动台「客户端汉化」与「使用教程」排布，移除冗余徽标彻底告别文案截断",
+      "en": "Streamlined Client Chinese Pack and Tutorial launchpad controls to prevent label truncation"
+    },
+    {
+      "type": "fix",
+      "zh": "修复登录状态初始化加载期间顶部模式切换条短暂错位显示的问题",
+      "en": "Fixed mode tabs bar briefly appearing misaligned above the loading panel during session startup"
+    }
+  ]
+}

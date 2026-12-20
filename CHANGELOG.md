@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.44] - 2026-12-20
+
+### Changed
+
+- Removed the redundant **Experimental** badge and `?` icon button from the launchpad control strip in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx), streamlined the labels in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json) to **客户端汉化 🔒¥X / 使用教程 播放** (keeping hover tooltip on the label), and removed the trailing arrow so both entries fit without truncation.
+
+### Fixed
+
+- Tightened `showBarTabs` in [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) so `oioiVisual && preferInlineModeTabs` never renders a misaligned full-width top mode bar while `modeTabsSlot` is not yet mounted during session initialization (even in `route` mode); added a regression test in [SwitchModePanel.test.tsx](tests/components/SwitchModePanel.test.tsx).
+
 ## [0.4.43] - 2026-12-20
 
 ### Added
