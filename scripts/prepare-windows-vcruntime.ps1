@@ -141,39 +141,47 @@ function Add-CrtCandidatesFromVsInstall {
     ForEach-Object { Add-CrtCandidatesFromRoot -List $List -RedistRoot $_.FullName }
 }
 
-$candidateDirs = New-Object 'System.Collections.Generic.List[string]'
+$candidateDirs = [System.Collections.Generic.List[string]]::new()
 
 # 1. Explicit VCToolsRedistDir environment variable
-if (-not [string]::IsNullOrWhiteSpace($env:VCToolsRedistDir)) {
-  Add-CrtCandidatesFromRoot -List $candidateDirs -RedistRoot $env:VCToolsRedistDir
+$vcToolsRedistDir = [System.Environment]::GetEnvironmentVariable('VCToolsRedistDir')
+if (-not [string]::IsNullOrWhiteSpace($vcToolsRedistDir)) {
+  Add-CrtCandidatesFromRoot -List $candidateDirs -RedistRoot $vcToolsRedistDir
 }
+
+$programFilesX86 = [System.Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+$programFiles = [System.Environment]::GetEnvironmentVariable('ProgramFiles')
+$systemRoot = [System.Environment]::GetEnvironmentVariable('SystemRoot')
 
 # 2. Discover Visual Studio installations via vswhere.exe
 $vswhereCandidates = @()
-if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
-  $vswhereCandidates += (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe')
+if (-not [string]::IsNullOrWhiteSpace($programFilesX86)) {
+  $vswhereCandidates += (Join-Path $programFilesX86 'Microsoft Visual Studio\Installer\vswhere.exe')
 }
-if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
-  $vswhereCandidates += (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\Installer\vswhere.exe')
+if (-not [string]::IsNullOrWhiteSpace($programFiles)) {
+  $vswhereCandidates += (Join-Path $programFiles 'Microsoft Visual Studio\Installer\vswhere.exe')
 }
 foreach ($vswhere in $vswhereCandidates) {
   if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
-    $vsPaths = & $vswhere -products * -property installationPath 2>$null
-    if ($vsPaths) {
-      foreach ($vsPath in ($vsPaths | Sort-Object -Descending -Unique)) {
-        Add-CrtCandidatesFromVsInstall -List $candidateDirs -VsInstallPath $vsPath
+    try {
+      $vsPaths = & $vswhere -all -prerelease -products * -property installationPath 2>$null
+      if ($vsPaths) {
+        foreach ($vsPath in ($vsPaths | Sort-Object -Descending -Unique)) {
+          Add-CrtCandidatesFromVsInstall -List $candidateDirs -VsInstallPath $vsPath
+        }
       }
+    } catch {
     }
   }
 }
 
 # 3. Direct scan of standard Visual Studio install directories
 $vsRoots = @()
-if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
-  $vsRoots += (Join-Path $env:ProgramFiles 'Microsoft Visual Studio')
+if (-not [string]::IsNullOrWhiteSpace($programFiles)) {
+  $vsRoots += (Join-Path $programFiles 'Microsoft Visual Studio')
 }
-if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
-  $vsRoots += (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio')
+if (-not [string]::IsNullOrWhiteSpace($programFilesX86)) {
+  $vsRoots += (Join-Path $programFilesX86 'Microsoft Visual Studio')
 }
 foreach ($vsRoot in $vsRoots) {
   if (-not (Test-Path -LiteralPath $vsRoot -PathType Container)) { continue }
@@ -187,11 +195,11 @@ foreach ($vsRoot in $vsRoots) {
 }
 
 # 4. Last-resort fallback: System32 (strictly gated by PE machine header validation)
-if (-not [string]::IsNullOrWhiteSpace($env:SystemRoot)) {
-  $candidateDirs.Add((Join-Path $env:SystemRoot 'System32'))
+if (-not [string]::IsNullOrWhiteSpace($systemRoot)) {
+  $candidateDirs.Add((Join-Path $systemRoot 'System32'))
 }
 
-$seenDirs = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+$seenDirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 $selectedDir = $null
 $selectedInfo = @()
 
@@ -202,7 +210,9 @@ foreach ($dir in $candidateDirs) {
   $allMatch = $true
   $infoList = @()
   foreach ($dll in $RequiredDlls) {
-    $dllPath = Join-Path $dir $dll.FileName
+    $dllFileName = $dll['FileName']
+    $dllId = $dll['Id']
+    $dllPath = Join-Path $dir $dllFileName
     $check = Test-PeMachineArch -FilePath $dllPath -Expected $ExpectedMachine
     if (-not $check.Valid -or -not $check.Match) {
       $allMatch = $false
@@ -210,8 +220,8 @@ foreach ($dir in $candidateDirs) {
     }
     $size = (Get-Item -LiteralPath $dllPath).Length
     $infoList += [pscustomobject]@{
-      Id       = $dll.Id
-      FileName = $dll.FileName
+      Id       = $dllId
+      FileName = $dllFileName
       Source   = $dllPath
       Size     = $size
       Machine  = ('0x{0:X4}' -f $check.Machine)
@@ -226,8 +236,9 @@ foreach ($dir in $candidateDirs) {
 }
 
 if (-not $selectedDir) {
-  $checkedSummary = if ($seenDirs.Count -gt 0) { ($seenDirs -join "`n  - ") } else { '(none)' }
-  throw "Could not locate matching $Arch VC++ runtime DLLs ($($RequiredDlls.FileName -join ', ')) with PE machine 0x$($ExpectedMachine.ToString('X4')). Checked directories:`n  - $checkedSummary"
+  $requiredNames = [string]::Join(', ', ($RequiredDlls | ForEach-Object { $_['FileName'] }))
+  $checkedSummary = if ($seenDirs.Count -gt 0) { [string]::Join("`n  - ", $seenDirs) } else { '(none)' }
+  throw "Could not locate matching $Arch VC++ runtime DLLs ($requiredNames) with PE machine 0x$($ExpectedMachine.ToString('X4')). Checked directories:`n  - $checkedSummary"
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -237,8 +248,8 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Write-Host "Selected VC++ CRT directory ($Edition / $Arch): $selectedDir"
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$componentLines = New-Object 'System.Collections.Generic.List[string]'
-$componentRefLines = New-Object 'System.Collections.Generic.List[string]'
+$componentLines = [System.Collections.Generic.List[string]]::new()
+$componentRefLines = [System.Collections.Generic.List[string]]::new()
 
 foreach ($item in $selectedInfo) {
   $destPath = Join-Path $outDir $item.FileName
@@ -253,26 +264,30 @@ foreach ($item in $selectedInfo) {
   $escapedSource = [System.Security.SecurityElement]::Escape($destPath)
   $fileId = "File_$($item.Id)"
 
-  $componentLines.Add(@"
+  $componentXml = @"
       <Component Id="$($item.Id)" Guid="$guid" Win64="yes">
         <File Id="$fileId" Name="$($item.FileName)" Source="$escapedSource" KeyPath="no" Checksum="yes" />
         <RegistryValue Root="HKCU" Key="Software\$ProductName\VcRuntime" Name="$($item.Id)" Type="integer" Value="1" KeyPath="yes" />
       </Component>
-"@)
+"@
+  $componentLines.Add($componentXml)
   $componentRefLines.Add("      <ComponentRef Id=`"$($item.Id)`" />")
 }
+
+$componentsBlock = [string]::Join("`n", $componentLines)
+$componentRefsBlock = [string]::Join("`n", $componentRefLines)
 
 $wxsContent = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Fragment>
     <DirectoryRef Id="INSTALLDIR">
-$($componentLines -join "`n")
+$componentsBlock
     </DirectoryRef>
   </Fragment>
   <Fragment>
     <ComponentGroup Id="VcRuntimeDlls">
-$($componentRefLines -join "`n")
+$componentRefsBlock
     </ComponentGroup>
   </Fragment>
 </Wix>
@@ -285,7 +300,7 @@ $configObj = @{
   bundle = @{
     windows = @{
       wix = @{
-        fragmentPaths      = @("target/vcruntime-dist/$Arch/vcruntime.wxs")
+        fragmentPaths      = @($wxsPath)
         componentGroupRefs = @('VcRuntimeDlls')
       }
     }

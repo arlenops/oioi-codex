@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.46] - 2026-12-21
+
+### Fixed
+
+- **Windows VC++ runtime packaging script**: Fixed a fatal PowerShell here-string terminator syntax error (`"@)`) in [prepare-windows-vcruntime.ps1](scripts/prepare-windows-vcruntime.ps1) that broke Step 12 (`Prepare Windows VC++ runtime DLLs`) on both `windows-2022` and `windows-11-arm` in `v0.4.45`.
+- **PowerShell StrictMode & WiX fragment path hardening**: Replaced `New-Object` generic collection constructors with `::new(...)` across [prepare-windows-vcruntime.ps1](scripts/prepare-windows-vcruntime.ps1), [release.yml](.github/workflows/release.yml), and [release-agent.yml](.github/workflows/release-agent.yml); read environment variables via `[System.Environment]::GetEnvironmentVariable(...)`, guarded `vswhere` with `try/catch`, used bracket lookup on hashtable entries, wrote the absolute `$wxsPath` into `fragmentPaths`, and added static here-string terminator assertions in [windowsVcruntimePackaging.test.ts](tests/config/windowsVcruntimePackaging.test.ts).
+
 ## [0.4.45] - 2026-12-21
 
 ### Fixed

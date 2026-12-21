@@ -1,0 +1,20 @@
+{
+  "version": "0.4.46",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复切换至 Codex官方版 仍停留在本地路由的问题，升级后自动自愈",
+      "en": "Fixed Codex Official staying stuck in local routing and added automatic startup self-healing"
+    },
+    {
+      "type": "fix",
+      "zh": "修复部分 Windows 缺少 VCRUNTIME140_1.dll 报错",
+      "en": "Bundled VC++ runtime DLLs into Windows MSI and portable packages to fix missing DLL startup errors"
+    },
+    {
+      "type": "improve",
+      "zh": "统一桌面端启动配置指纹校验，切换镜像与官方模式后自动提示重启",
+      "en": "Unified desktop config fingerprint checks so mode switches reliably prompt a client restart"
+    }
+  ]
+}

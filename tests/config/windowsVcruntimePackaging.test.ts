@@ -39,8 +39,24 @@ describe("Windows VC++ runtime DLL packaging", () => {
       '<RegistryValue Root="HKCU" Key="Software\\$ProductName\\VcRuntime"',
     );
     expect(script).toContain('KeyPath="yes"');
-    expect(script).toContain("target/vcruntime-dist/$Arch/vcruntime.wxs");
+    expect(script).toContain("src-tauri\\target\\vcruntime-dist\\$Arch");
+    expect(script).toContain("vcruntime.wxs");
+    expect(script).toContain("fragmentPaths      = @($wxsPath)");
     expect(script).toContain("tauri.vcruntime.conf.json");
+    expect(script).toContain(
+      "[System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)",
+    );
+
+    // Every PowerShell here-string terminator must stand alone at column 0
+    expect(script).not.toContain('"@)');
+    expect(script).not.toContain("'@)");
+    const terminatorLines = script
+      .split(/\r?\n/)
+      .filter((line) => line.includes('"@') || line.includes("'@"));
+    expect(terminatorLines.length).toBeGreaterThanOrEqual(2);
+    for (const line of terminatorLines) {
+      expect(line).toMatch(/^("@|'@)$/);
+    }
 
     // All 12 fixed component GUIDs (2 editions × 2 arches × 3 DLLs) must be unique
     const guids =

@@ -242,7 +242,7 @@ jobs:
             # 校验微软 VC++ 运行时 DLL 已打入 MSI，避免纯净版 Windows 缺少 VCRUNTIME140_1.dll
             $fileView = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @('SELECT `FileName` FROM `File`'))
             $fileView.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $fileView, $null) | Out-Null
-            $msiFiles = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+            $msiFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             while ($true) {
               $fileRecord = $fileView.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $fileView, $null)
               if ($null -eq $fileRecord) { break }
