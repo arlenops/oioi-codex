@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.47] - 2026-12-21
+
+### Fixed
+
+- **Windows VC++ runtime script parameter binding**: Added `[AllowEmptyCollection()]` to the mandatory `$List` parameters on `Add-CrtCandidatesFromRoot` and `Add-CrtCandidatesFromVsInstall` in [prepare-windows-vcruntime.ps1](scripts/prepare-windows-vcruntime.ps1) so passing an initially empty candidate list no longer fails with `Cannot bind argument to parameter 'List' because it is an empty collection.` Narrowed the `try/catch` block in `vswhere` discovery so helper errors are never swallowed, cast `[string]::Join` inputs to `[string[]]`, and added a regression assertion in [windowsVcruntimePackaging.test.ts](tests/config/windowsVcruntimePackaging.test.ts).
+
 ## [0.4.46] - 2026-12-21
 
 ### Fixed

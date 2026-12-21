@@ -106,6 +106,7 @@ function Test-PeMachineArch {
 function Add-CrtCandidatesFromRoot {
   param(
     [Parameter(Mandatory = $true)]
+    [AllowEmptyCollection()]
     [System.Collections.Generic.List[string]]$List,
     [string]$RedistRoot
   )
@@ -128,6 +129,7 @@ function Add-CrtCandidatesFromRoot {
 function Add-CrtCandidatesFromVsInstall {
   param(
     [Parameter(Mandatory = $true)]
+    [AllowEmptyCollection()]
     [System.Collections.Generic.List[string]]$List,
     [string]$VsInstallPath
   )
@@ -163,14 +165,16 @@ if (-not [string]::IsNullOrWhiteSpace($programFiles)) {
 }
 foreach ($vswhere in $vswhereCandidates) {
   if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+    $vsPaths = $null
     try {
       $vsPaths = & $vswhere -all -prerelease -products * -property installationPath 2>$null
-      if ($vsPaths) {
-        foreach ($vsPath in ($vsPaths | Sort-Object -Descending -Unique)) {
-          Add-CrtCandidatesFromVsInstall -List $candidateDirs -VsInstallPath $vsPath
-        }
-      }
     } catch {
+      $vsPaths = $null
+    }
+    if ($vsPaths) {
+      foreach ($vsPath in ($vsPaths | Sort-Object -Descending -Unique)) {
+        Add-CrtCandidatesFromVsInstall -List $candidateDirs -VsInstallPath $vsPath
+      }
     }
   }
 }
@@ -236,8 +240,8 @@ foreach ($dir in $candidateDirs) {
 }
 
 if (-not $selectedDir) {
-  $requiredNames = [string]::Join(', ', ($RequiredDlls | ForEach-Object { $_['FileName'] }))
-  $checkedSummary = if ($seenDirs.Count -gt 0) { [string]::Join("`n  - ", $seenDirs) } else { '(none)' }
+  $requiredNames = [string]::Join(', ', [string[]]@($RequiredDlls | ForEach-Object { $_['FileName'] }))
+  $checkedSummary = if ($seenDirs.Count -gt 0) { [string]::Join("`n  - ", [string[]]@($seenDirs)) } else { '(none)' }
   throw "Could not locate matching $Arch VC++ runtime DLLs ($requiredNames) with PE machine 0x$($ExpectedMachine.ToString('X4')). Checked directories:`n  - $checkedSummary"
 }
 

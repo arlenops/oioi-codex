@@ -47,6 +47,10 @@ describe("Windows VC++ runtime DLL packaging", () => {
       "[System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)",
     );
 
+    // Mandatory List parameters receive an initially empty collection
+    const allowEmptyMatches = script.match(/\[AllowEmptyCollection\(\)\]/g);
+    expect(allowEmptyMatches?.length ?? 0).toBeGreaterThanOrEqual(2);
+
     // Every PowerShell here-string terminator must stand alone at column 0
     expect(script).not.toContain('"@)');
     expect(script).not.toContain("'@)");
