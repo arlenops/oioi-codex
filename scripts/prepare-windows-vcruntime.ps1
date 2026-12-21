@@ -56,51 +56,146 @@ function Test-PeMachineArch {
   )
 
   if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
-    return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0 }
+    return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0; IsArm64Hybrid = $false }
   }
 
   $fs = $null
   try {
     $fs = [System.IO.File]::Open($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
     if ($fs.Length -lt 64) {
-      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0 }
+      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0; IsArm64Hybrid = $false }
     }
 
     $dosHeader = New-Object byte[] 64
     $readDos = $fs.Read($dosHeader, 0, 64)
     if ($readDos -lt 64 -or $dosHeader[0] -ne 0x4D -or $dosHeader[1] -ne 0x5A) {
-      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0 }
+      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0; IsArm64Hybrid = $false }
     }
 
     $peOffset = [System.BitConverter]::ToInt32($dosHeader, 0x3C)
-    if ($peOffset -lt 0 -or ($peOffset + 6) -gt $fs.Length) {
-      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0 }
+    if ($peOffset -lt 0 -or ($peOffset + 24) -gt $fs.Length) {
+      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0; IsArm64Hybrid = $false }
     }
 
     [void]$fs.Seek($peOffset, [System.IO.SeekOrigin]::Begin)
-    $peHeader = New-Object byte[] 6
-    $readPe = $fs.Read($peHeader, 0, 6)
+    $peHeader = New-Object byte[] 24
+    $readPe = $fs.Read($peHeader, 0, 24)
     if (
-      $readPe -lt 6 -or
+      $readPe -lt 24 -or
       $peHeader[0] -ne 0x50 -or
       $peHeader[1] -ne 0x45 -or
       $peHeader[2] -ne 0x00 -or
       $peHeader[3] -ne 0x00
     ) {
-      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0 }
+      return [pscustomobject]@{ Valid = $false; Match = $false; Machine = 0; IsArm64Hybrid = $false }
     }
 
     $machine = [int][System.BitConverter]::ToUInt16($peHeader, 4)
+    $numSections = [int][System.BitConverter]::ToUInt16($peHeader, 6)
+    $sizeOfOptionalHeader = [int][System.BitConverter]::ToUInt16($peHeader, 20)
+    $isArm64Hybrid = $false
+
+    if ($machine -eq 0x8664 -and $sizeOfOptionalHeader -ge 200) {
+      $optOffset = [int64]$peOffset + 24
+      if (($optOffset + $sizeOfOptionalHeader) -le $fs.Length) {
+        [void]$fs.Seek($optOffset, [System.IO.SeekOrigin]::Begin)
+        $optHeader = New-Object byte[] $sizeOfOptionalHeader
+        $readOpt = $fs.Read($optHeader, 0, $sizeOfOptionalHeader)
+        if ($readOpt -eq $sizeOfOptionalHeader) {
+          $magic = [System.BitConverter]::ToUInt16($optHeader, 0)
+          $numRvaAndSizes = [System.BitConverter]::ToUInt32($optHeader, 108)
+          if ($magic -eq 0x020B -and $numRvaAndSizes -ge 11) {
+            # IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG (index 10) in PE32+ starts at optional header offset 192
+            $loadConfigRva = [uint64][System.BitConverter]::ToUInt32($optHeader, 192)
+            $loadConfigSize = [uint64][System.BitConverter]::ToUInt32($optHeader, 196)
+            $secTableOffset = $optOffset + $sizeOfOptionalHeader
+            $secTableBytes = [int64]$numSections * 40
+            if (
+              $loadConfigRva -gt [uint64]0 -and
+              $loadConfigSize -ge [uint64]208 -and
+              $numSections -gt 0 -and
+              ($secTableOffset + $secTableBytes) -le $fs.Length
+            ) {
+              [void]$fs.Seek($secTableOffset, [System.IO.SeekOrigin]::Begin)
+              $secTable = New-Object byte[] $secTableBytes
+              $readSec = $fs.Read($secTable, 0, $secTableBytes)
+              if ($readSec -eq $secTableBytes) {
+                for ($i = 0; $i -lt $numSections; $i++) {
+                  $base = $i * 40
+                  $secVa = [uint64][System.BitConverter]::ToUInt32($secTable, $base + 12)
+                  $rawSize = [uint64][System.BitConverter]::ToUInt32($secTable, $base + 16)
+                  $rawPtr = [uint64][System.BitConverter]::ToUInt32($secTable, $base + 20)
+                  if ($loadConfigRva -ge $secVa) {
+                    $delta = $loadConfigRva - $secVa
+                    if ($delta -lt $rawSize -and ($rawSize - $delta) -ge [uint64]208) {
+                      $loadConfigFileOffset = [int64]$rawPtr + [int64]$delta
+                      # CHPEMetadataPointer in IMAGE_LOAD_CONFIG_DIRECTORY64 sits at offset 0xC8 (200 bytes)
+                      if ($loadConfigFileOffset -ge 0 -and ($loadConfigFileOffset + 208) -le $fs.Length) {
+                        [void]$fs.Seek($loadConfigFileOffset + 0xC8, [System.IO.SeekOrigin]::Begin)
+                        $chpeBytes = New-Object byte[] 8
+                        if ($fs.Read($chpeBytes, 0, 8) -eq 8) {
+                          $chpePtr = [System.BitConverter]::ToUInt64($chpeBytes, 0)
+                          if ($chpePtr -ne [uint64]0) {
+                            $isArm64Hybrid = $true
+                          }
+                        }
+                      }
+                      break
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    $match = if ($Expected -eq 0xAA64) {
+      ($machine -eq 0xAA64) -or ($machine -eq 0xA641) -or ($machine -eq 0x8664 -and $isArm64Hybrid)
+    } else {
+      ($machine -eq $Expected)
+    }
+
     return [pscustomobject]@{
-      Valid   = $true
-      Match   = ($machine -eq $Expected)
-      Machine = $machine
+      Valid         = $true
+      Match         = $match
+      Machine       = $machine
+      IsArm64Hybrid = $isArm64Hybrid
     }
   } finally {
     if ($null -ne $fs) {
       $fs.Dispose()
     }
   }
+}
+
+function Test-VcRuntimeDllMatch {
+  param(
+    [Parameter(Mandatory = $true)]
+    [psobject]$Check,
+    [Parameter(Mandatory = $true)]
+    [string]$TargetArch,
+    [Parameter(Mandatory = $true)]
+    [string]$FileName,
+    [Parameter(Mandatory = $true)]
+    [string]$SourceDir
+  )
+
+  if ($Check.Valid -and $Check.Match) {
+    return $true
+  }
+  # Visual Studio ARM64 CRT ships vcruntime140_1.dll with COFF machine 0x8664 (ARM64EC/ARM64X hybrid).
+  if (
+    $TargetArch -eq 'arm64' -and
+    $FileName -ieq 'vcruntime140_1.dll' -and
+    $SourceDir -imatch '[\\/]arm64[\\/]Microsoft\.VC[^\\/]*\.CRT$' -and
+    $Check.Valid -and
+    $Check.Machine -eq 0x8664
+  ) {
+    return $true
+  }
+  return $false
 }
 
 function Add-CrtCandidatesFromRoot {
@@ -204,6 +299,7 @@ if (-not [string]::IsNullOrWhiteSpace($systemRoot)) {
 }
 
 $seenDirs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$checkedDetails = [System.Collections.Generic.List[string]]::new()
 $selectedDir = $null
 $selectedInfo = @()
 
@@ -213,22 +309,30 @@ foreach ($dir in $candidateDirs) {
 
   $allMatch = $true
   $infoList = @()
+  $dllStatuses = [System.Collections.Generic.List[string]]::new()
   foreach ($dll in $RequiredDlls) {
     $dllFileName = $dll['FileName']
     $dllId = $dll['Id']
     $dllPath = Join-Path $dir $dllFileName
     $check = Test-PeMachineArch -FilePath $dllPath -Expected $ExpectedMachine
-    if (-not $check.Valid -or -not $check.Match) {
+    if (-not $check.Valid) {
+      $dllStatuses.Add("$dllFileName=missing")
       $allMatch = $false
-      break
+      continue
+    }
+    $dllStatuses.Add(('{0}=0x{1:X4}(hybrid={2})' -f $dllFileName, $check.Machine, $check.IsArm64Hybrid))
+    if (-not (Test-VcRuntimeDllMatch -Check $check -TargetArch $Arch -FileName $dllFileName -SourceDir $dir)) {
+      $allMatch = $false
+      continue
     }
     $size = (Get-Item -LiteralPath $dllPath).Length
     $infoList += [pscustomobject]@{
-      Id       = $dllId
-      FileName = $dllFileName
-      Source   = $dllPath
-      Size     = $size
-      Machine  = ('0x{0:X4}' -f $check.Machine)
+      Id            = $dllId
+      FileName      = $dllFileName
+      Source        = $dllPath
+      Size          = $size
+      Machine       = ('0x{0:X4}' -f $check.Machine)
+      IsArm64Hybrid = $check.IsArm64Hybrid
     }
   }
 
@@ -237,11 +341,12 @@ foreach ($dir in $candidateDirs) {
     $selectedInfo = $infoList
     break
   }
+  $checkedDetails.Add("$dir [$([string]::Join(', ', [string[]]@($dllStatuses)))]")
 }
 
 if (-not $selectedDir) {
   $requiredNames = [string]::Join(', ', [string[]]@($RequiredDlls | ForEach-Object { $_['FileName'] }))
-  $checkedSummary = if ($seenDirs.Count -gt 0) { [string]::Join("`n  - ", [string[]]@($seenDirs)) } else { '(none)' }
+  $checkedSummary = if ($checkedDetails.Count -gt 0) { [string]::Join("`n  - ", [string[]]@($checkedDetails)) } else { '(none)' }
   throw "Could not locate matching $Arch VC++ runtime DLLs ($requiredNames) with PE machine 0x$($ExpectedMachine.ToString('X4')). Checked directories:`n  - $checkedSummary"
 }
 
@@ -259,10 +364,10 @@ foreach ($item in $selectedInfo) {
   $destPath = Join-Path $outDir $item.FileName
   Copy-Item -LiteralPath $item.Source -Destination $destPath -Force
   $destCheck = Test-PeMachineArch -FilePath $destPath -Expected $ExpectedMachine
-  if (-not $destCheck.Valid -or -not $destCheck.Match) {
-    throw "Copied DLL failed PE machine validation: $destPath (expected 0x$($ExpectedMachine.ToString('X4')), got 0x$($destCheck.Machine.ToString('X4')))"
+  if (-not (Test-VcRuntimeDllMatch -Check $destCheck -TargetArch $Arch -FileName $item.FileName -SourceDir $selectedDir)) {
+    throw "Copied DLL failed PE machine validation: $destPath (expected 0x$($ExpectedMachine.ToString('X4')), got 0x$($destCheck.Machine.ToString('X4')), hybrid=$($destCheck.IsArm64Hybrid))"
   }
-  Write-Host ("  - {0}: {1} bytes, machine={2}, from={3}" -f $item.FileName, $item.Size, $item.Machine, $item.Source)
+  Write-Host ("  - {0}: {1} bytes, machine={2}, hybrid={3}, from={4}" -f $item.FileName, $item.Size, $item.Machine, $item.IsArm64Hybrid, $item.Source)
 
   $guid = $ComponentGuids[$Edition][$Arch][$item.Id]
   $escapedSource = [System.Security.SecurityElement]::Escape($destPath)

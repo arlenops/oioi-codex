@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.48] - 2026-12-21
+
+### Fixed
+
+- **Windows ARM64 VC++ runtime PE validation**: Extended `Test-PeMachineArch` in [prepare-windows-vcruntime.ps1](scripts/prepare-windows-vcruntime.ps1) to parse PE32+ LoadConfig `CHPEMetadataPointer` (offset `0xC8`) and recognize ARM64EC (`0xA641`) and ARM64X hybrid binaries; added `Test-VcRuntimeDllMatch` so official Visual Studio `arm64\Microsoft.VC*.CRT` copies of `vcruntime140_1.dll` reporting `0x8664` are accepted while keeping strict validation for `vcruntime140.dll`, `msvcp140.dll`, and `System32`; added per-file PE diagnostic logging on rejection and match, and updated assertions in [windowsVcruntimePackaging.test.ts](tests/config/windowsVcruntimePackaging.test.ts).
+
 ## [0.4.47] - 2026-12-21
 
 ### Fixed

@@ -26,10 +26,14 @@ describe("Windows VC++ runtime DLL packaging", () => {
       expect(script).toContain(dll);
     }
 
-    // PE machine architecture validation for x64 and arm64
+    // PE machine architecture validation for x64, arm64, and ARM64EC/ARM64X hybrid DLLs
     expect(script).toContain("0x8664");
     expect(script).toContain("0xAA64");
+    expect(script).toContain("0xA641");
+    expect(script).toContain("IsArm64Hybrid");
+    expect(script).toContain("0xC8");
     expect(script).toContain("Test-PeMachineArch");
+    expect(script).toContain("Test-VcRuntimeDllMatch");
 
     // WiX v3 fragment targeting INSTALLDIR with perUser ICE38 HKCU KeyPath
     expect(script).toContain('<DirectoryRef Id="INSTALLDIR">');
