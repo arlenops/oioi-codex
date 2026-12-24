@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.51] - 2026-12-24
+
+### Added
+
+- **Unified GPT restart reminder modal with one-click restart**: Added global reminder store [codexRestartReminder.ts](src/utils/codexRestartReminder.ts) and [CodexRestartReminderDialog.tsx](src/components/oioi/CodexRestartReminderDialog.tsx) (mounted in [App.tsx](src/App.tsx)) with clear full-quit guidance and a **Restart Now** button invoking `openDesktopApp({ forceRestart: true })` (supports both normal and Chinese launch modes). Wired across compute mode switches ([useProviderActions.ts](src/hooks/useProviderActions.ts)), Extended Mode toggles ([useModeActions.ts](src/hooks/useModeActions.ts)), model config and default model changes ([OiOiModelConfigDialog.tsx](src/components/oioi/OiOiModelConfigDialog.tsx), [ModelsPage.tsx](src/components/models/ModelsPage.tsx)), and desktop-zh purchase/toggle actions ([OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx)).
+- **Claim Rebate shortcut in Invite modal**: Added an `onApplyRebate` **Claim Rebate** button beside **Copy Link** in [OiOiInviteDialog.tsx](src/components/oioi/OiOiInviteDialog.tsx) (wired in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) and [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx)) to navigate straight to the billing ticket submission view.
+
+### Improved
+
+- **Preserved account panel state across tab switches and reloads**: Added two-tier non-sensitive snapshot cache [oioiAccountPanelCache.ts](src/components/oioi/oioiAccountPanelCache.ts) (in-memory + `localStorage`) integrated in [App.tsx](src/App.tsx) and [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) so returning to Home or reloading keeps the full dashboard visible while silently refreshing plans, quotas, and models; clears automatically on logout or session expiry.
+- **Hidden legacy yellow stale-model banner in OiOi view**: Suppressed `CodexStaleClientsNotice` under `oioiVisual` in [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) in favor of the clearer unified restart modal.
+
 ## [0.4.50] - 2026-12-24
 
 ### Added

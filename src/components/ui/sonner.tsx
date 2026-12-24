@@ -20,10 +20,10 @@ export function Toaster() {
         unstyled: true,
         classNames: {
           toast:
-            "group flex w-full items-center gap-2.5 rounded-panel border border-border bg-surface py-2.5 pe-3.5 ps-3 text-body text-fg-1 shadow-v7-lg",
+            "group flex w-full max-w-[480px] items-center gap-2.5 rounded-panel border border-border bg-surface py-2.5 pe-3.5 ps-3 text-body text-fg-1 shadow-v7-lg",
           content: "flex min-w-0 flex-1 flex-col gap-0.5",
           title: "text-body font-medium",
-          description: "text-caption text-fg-2",
+          description: "whitespace-pre-line text-caption text-fg-2",
           // 状态靠图标颜色区分：成功绿、失败红、警告琥珀、提示灰
           icon: "flex h-4 w-4 shrink-0 items-center justify-center [&>svg]:h-4 [&>svg]:w-4",
           success: "[&_[data-icon]]:text-success",
@@ -33,11 +33,11 @@ export function Toaster() {
           loading: "[&_[data-icon]]:text-fg-2",
           // 关闭按钮在右上角，压在角上（RTL 时到左上角）
           closeButton:
-            "absolute -end-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface text-fg-2 shadow-v7-sm transition-colors hover:text-fg-1 [&>svg]:h-3 [&>svg]:w-3",
+            "cursor-pointer absolute -end-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface text-fg-2 shadow-v7-sm transition-colors hover:text-fg-1 [&>svg]:h-3 [&>svg]:w-3",
           actionButton:
-            "h-6 shrink-0 rounded-control px-2 text-caption font-medium text-action-text transition-colors hover:bg-subtle",
+            "cursor-pointer h-7 shrink-0 rounded-lg bg-[#141417] px-3 text-caption font-semibold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-[#141417]",
           cancelButton:
-            "h-6 shrink-0 rounded-control px-2 text-caption text-fg-2 transition-colors hover:bg-subtle",
+            "cursor-pointer h-7 shrink-0 rounded-lg border border-black/10 bg-black/[0.04] px-2.5 text-caption font-medium text-fg-1 transition-colors hover:bg-black/[0.08] dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/15",
         },
       }}
     />

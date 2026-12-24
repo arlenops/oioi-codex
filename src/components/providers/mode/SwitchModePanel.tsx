@@ -692,6 +692,7 @@ export function SwitchModePanel({
   }
   if (
     app === "codex" &&
+    !oioiVisual &&
     stack?.staleClients &&
     (stack.staleClients.daemon || stack.staleClients.others) &&
     staleDismissed !== staleRevision

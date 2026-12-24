@@ -10,6 +10,7 @@ import {
   OiOiAccountPanel,
   QUICK_GUIDE_SEEN_STORAGE_KEY,
 } from "@/components/oioi/OiOiAccountPanel";
+import { clearOiOiAccountPanelSnapshot } from "@/components/oioi/oioiAccountPanelCache";
 import type {
   OiOiBootstrapView,
   OiOiSessionView,
@@ -191,6 +192,7 @@ async function flushRender() {
 
 describe("OiOiAccountPanel (Agent Edition)", () => {
   beforeEach(() => {
+    clearOiOiAccountPanelSnapshot();
     window.sessionStorage.clear();
     window.localStorage.setItem(QUICK_GUIDE_SEEN_STORAGE_KEY, "1");
     mocks.getSession.mockResolvedValue({
@@ -225,6 +227,7 @@ describe("OiOiAccountPanel (Agent Edition)", () => {
 
   afterEach(() => {
     cleanup();
+    clearOiOiAccountPanelSnapshot();
     window.sessionStorage.clear();
     window.localStorage.clear();
     vi.clearAllMocks();

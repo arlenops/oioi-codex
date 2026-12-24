@@ -22,6 +22,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
 import { IS_AGENT_EDITION } from "@/config/edition";
 import { toast } from "@/lib/toast";
+import { openCodexRestartReminder } from "@/utils/codexRestartReminder";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import {
   Select,
@@ -217,9 +218,11 @@ export function ModelsPage({ onModelChanged, onGoHome }: ModelsPageProps) {
     try {
       const updated = await oioiAccountApi.setModel(modelName);
       setActiveModel(updated || modelName);
-      toast.success(
-        t("modelsPage.setDefaultSuccess", { model: updated || modelName }),
-      );
+      openCodexRestartReminder({
+        summary: t("modelsPage.setDefaultSuccess", {
+          model: updated || modelName,
+        }),
+      });
       void queryClient.invalidateQueries({ queryKey: ["providers", "codex"] });
       void queryClient.invalidateQueries({ queryKey: ["oioi-model-pricing"] });
       onModelChanged?.();

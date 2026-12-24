@@ -250,4 +250,30 @@ describe("OiOiInviteDialog", () => {
     render(<OiOiInviteDialog open={false} onOpenChange={vi.fn()} />);
     expect(mocks.getPortalInvites).not.toHaveBeenCalled();
   });
+
+  it("renders apply rebate button only when callback is provided and triggers it", async () => {
+    const onApplyRebate = vi.fn();
+    const { rerender } = render(
+      <OiOiInviteDialog open={true} onOpenChange={vi.fn()} />,
+    );
+    await screen.findByDisplayValue("https://oioibot.com/?ref=CDX-888");
+    expect(
+      screen.queryByRole("button", {
+        name: "oioiAccount.inviteModalApplyRebate",
+      }),
+    ).toBeNull();
+
+    rerender(
+      <OiOiInviteDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        onApplyRebate={onApplyRebate}
+      />,
+    );
+    const applyBtn = screen.getByRole("button", {
+      name: "oioiAccount.inviteModalApplyRebate",
+    });
+    fireEvent.click(applyBtn);
+    expect(onApplyRebate).toHaveBeenCalledTimes(1);
+  });
 });

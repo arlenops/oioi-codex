@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Share2,
   Sparkles,
+  Ticket,
   UserPlus,
   X,
 } from "lucide-react";
@@ -71,11 +72,13 @@ type CopiedField = "link" | "code" | "share" | null;
 export interface OiOiInviteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onApplyRebate?: () => void;
 }
 
 export function OiOiInviteDialog({
   open,
   onOpenChange,
+  onApplyRebate,
 }: OiOiInviteDialogProps) {
   const { t, i18n } = useTranslation();
   const uiLang = resolveUiLang(i18n.language);
@@ -334,29 +337,41 @@ export function OiOiInviteDialog({
                     placeholder={t("oioiAccount.inviteModalLinkEmpty")}
                     className="min-w-0 flex-1 truncate bg-transparent font-mono text-xs text-[#111827] placeholder:text-[#86868b] focus:outline-none dark:text-zinc-200"
                   />
-                  <button
-                    type="button"
-                    disabled={!inviteUrl}
-                    onClick={() =>
-                      void handleCopy(
-                        "link",
-                        inviteUrl,
-                        t("oioiAccount.inviteModalLinkCopiedToast"),
-                      )
-                    }
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#141417] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#141417]"
-                  >
-                    {copiedField === "link" ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                    <span>
-                      {copiedField === "link"
-                        ? t("oioiAccount.inviteModalCopied")
-                        : t("oioiAccount.inviteModalCopyLink")}
-                    </span>
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!inviteUrl}
+                      onClick={() =>
+                        void handleCopy(
+                          "link",
+                          inviteUrl,
+                          t("oioiAccount.inviteModalLinkCopiedToast"),
+                        )
+                      }
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#141417] px-3 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#141417]"
+                    >
+                      {copiedField === "link" ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {copiedField === "link"
+                          ? t("oioiAccount.inviteModalCopied")
+                          : t("oioiAccount.inviteModalCopyLink")}
+                      </span>
+                    </button>
+                    {onApplyRebate ? (
+                      <button
+                        type="button"
+                        onClick={onApplyRebate}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-xl border border-amber-400/50 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 transition-colors hover:border-amber-400/80 hover:bg-amber-100/80 active:scale-[0.98] dark:border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-200 dark:hover:bg-amber-400/25"
+                      >
+                        <Ticket className="h-3.5 w-3.5 shrink-0" />
+                        <span>{t("oioiAccount.inviteModalApplyRebate")}</span>
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
 

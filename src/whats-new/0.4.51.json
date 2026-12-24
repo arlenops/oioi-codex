@@ -1,0 +1,20 @@
+{
+  "version": "0.4.51",
+  "items": [
+    {
+      "type": "new",
+      "zh": "统一配置切换与汉化重启引导弹窗，支持一键「立即重启」GPT 客户端",
+      "en": "Replaced stale banner with a unified restart modal featuring one-click GPT client restart"
+    },
+    {
+      "type": "improve",
+      "zh": "切页或刷新保留主面板状态，仅后台静默刷新套餐与模型数据",
+      "en": "Preserved account panel state across tab switches and reloads with silent background refresh"
+    },
+    {
+      "type": "improve",
+      "zh": "邀请好友弹窗新增「申请返利」入口，一键直达提交工单页面",
+      "en": "Added a Claim Rebate shortcut in the invite modal to open the billing ticket form"
+    }
+  ]
+}

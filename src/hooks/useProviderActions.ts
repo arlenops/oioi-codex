@@ -26,7 +26,12 @@ import {
   useSwitchProviderMutation,
 } from "@/lib/query";
 import { usageKeys } from "@/lib/query/usage";
+import { resolveCodexModeDisplay } from "@/components/providers/codexModeDisplay";
 import { routeSwitchNotification } from "@/utils/routeSwitchNotification";
+import {
+  openCodexRestartReminder,
+  type CodexRestartReminderAction,
+} from "@/utils/codexRestartReminder";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { openclawKeys } from "@/hooks/useOpenClaw";
 import {
@@ -303,47 +308,105 @@ export function useProviderActions(
 
         // 若已弹过 proxyRequired 警告则不再弹 success
         if (!proxyRequiredReason) {
-          let messageKey = "notifications.switchSuccess";
-          let defaultMessage = "切换成功！";
-          if (activeApp === "codex") {
-            if (
-              !result?.route &&
-              (provider.id === CODEX_OFFICIAL_PROVIDER_ID ||
-                provider.category === "official")
-            ) {
-              messageKey = "notifications.codexOfficialSwitchSuccess";
-              defaultMessage =
-                "已切换至 Codex官方版，请重启客户端以生效；旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续";
+          const isCodexOfficialDirect =
+            activeApp === "codex" &&
+            !result?.route &&
+            (provider.id === CODEX_OFFICIAL_PROVIDER_ID ||
+              provider.category === "official");
+          const shouldPersistCodexRestart =
+            activeApp === "codex" &&
+            (!result?.route || result.route.clientConfigChanged);
+
+          if (shouldPersistCodexRestart) {
+            const splitDescription =
+              typeof splitExtras?.description === "string"
+                ? splitExtras.description
+                : "";
+            const rawAction = splitExtras?.action;
+            const secondaryAction: CodexRestartReminderAction | undefined =
+              rawAction &&
+              typeof rawAction === "object" &&
+              "label" in rawAction &&
+              "onClick" in rawAction &&
+              typeof rawAction.label === "string" &&
+              typeof rawAction.onClick === "function"
+                ? {
+                    label: rawAction.label,
+                    onClick: () =>
+                      rawAction.onClick(
+                        undefined as unknown as Parameters<
+                          typeof rawAction.onClick
+                        >[0],
+                      ),
+                  }
+                : undefined;
+            if (isCodexOfficialDirect) {
+              const officialTip = t("notifications.codexOfficialSessionTip", {
+                defaultValue:
+                  "旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续。",
+              });
+              openCodexRestartReminder({
+                summary: t("notifications.codexOfficialSwitchTitle", {
+                  defaultValue: "已切换至 Codex官方版",
+                }),
+                extraHint: [officialTip, splitDescription]
+                  .filter(Boolean)
+                  .join("\n"),
+                secondaryAction,
+              });
             } else {
-              messageKey = "notifications.codexRestartRequired";
-              defaultMessage = "切换成功，请重启客户端以生效";
+              const summary = result?.route
+                ? routeSwitchNotification(
+                    result.route,
+                    activeApp,
+                    provider.name,
+                    t,
+                  )
+                : t("notifications.codexModeSwitchedSummary", {
+                    name: resolveCodexModeDisplay(provider, t).displayName,
+                    defaultValue: "已切换至 {{name}}",
+                  });
+              openCodexRestartReminder({
+                summary,
+                extraHint: splitDescription || undefined,
+                secondaryAction,
+              });
             }
-          } else if (activeApp === "gemini") {
-            messageKey = "notifications.geminiRestartRequired";
-            defaultMessage = "切换成功，请重启 Gemini CLI 以生效";
-          } else if (activeApp === "grokbuild") {
-            messageKey = "notifications.grokBuildRestartRequired";
-            defaultMessage = "切换成功，请重启 Grok Build 以生效";
-          } else if (activeApp === "claude-desktop") {
-            // 直连、路由换一家都改了 Desktop 的配置文件，它只在启动时读
-            messageKey = "notifications.claudeDesktopRestartRequired";
-            defaultMessage = "切换成功，重启 Claude Desktop 后生效";
-          } else if (
-            // 共存式应用走到这里是「添加」；Hermes、Kimi 用同一个动作设默认，仍算「切换」
-            appHas(activeApp, "additive") &&
-            activeApp !== "hermes" &&
-            activeApp !== "kimi"
-          ) {
-            messageKey = "notifications.addToConfigSuccess";
-            defaultMessage = "已添加到配置";
+          } else {
+            let messageKey = "notifications.switchSuccess";
+            let defaultMessage = "切换成功！";
+            if (activeApp === "gemini") {
+              messageKey = "notifications.geminiRestartRequired";
+              defaultMessage = "切换成功，请重启 Gemini CLI 以生效";
+            } else if (activeApp === "grokbuild") {
+              messageKey = "notifications.grokBuildRestartRequired";
+              defaultMessage = "切换成功，请重启 Grok Build 以生效";
+            } else if (activeApp === "claude-desktop") {
+              // 直连、路由换一家都改了 Desktop 的配置文件，它只在启动时读
+              messageKey = "notifications.claudeDesktopRestartRequired";
+              defaultMessage = "切换成功，重启 Claude Desktop 后生效";
+            } else if (
+              // 共存式应用走到这里是「添加」；Hermes、Kimi 用同一个动作设默认，仍算「切换」
+              appHas(activeApp, "additive") &&
+              activeApp !== "hermes" &&
+              activeApp !== "kimi"
+            ) {
+              messageKey = "notifications.addToConfigSuccess";
+              defaultMessage = "已添加到配置";
+            }
+            const message = result?.route
+              ? routeSwitchNotification(
+                  result.route,
+                  activeApp,
+                  provider.name,
+                  t,
+                )
+              : t(messageKey, { defaultValue: defaultMessage });
+            toast.success(message, {
+              closeButton: true,
+              ...splitExtras,
+            });
           }
-          const message = result?.route
-            ? routeSwitchNotification(result.route, activeApp, provider.name, t)
-            : t(messageKey, { defaultValue: defaultMessage });
-          toast.success(message, {
-            closeButton: true,
-            ...splitExtras,
-          });
         } else if (splitExtras?.description) {
           // 没弹「切换成功」时单独提醒一句，仍然只是一行
           toast.info(splitExtras.description as string, {

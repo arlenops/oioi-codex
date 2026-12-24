@@ -14,6 +14,15 @@ import {
 } from "@/components/oioi/OiOiAccountPanel";
 import { QUOTA_WATER_RISE_DURATION_MS } from "@/components/oioi/OiOiQuotaWaterLayer";
 import { clearOiOiModelSyncContext } from "@/components/oioi/oioiModelPlazaSync";
+import {
+  OIOI_ACCOUNT_PANEL_CACHE_STORAGE_KEY,
+  clearOiOiAccountPanelSnapshot,
+  resetMemoryOiOiAccountPanelSnapshotForTest,
+} from "@/components/oioi/oioiAccountPanelCache";
+import {
+  dismissCodexRestartReminder,
+  getCodexRestartReminder,
+} from "@/utils/codexRestartReminder";
 import type {
   OiOiActiveSubscriptionItem,
   OiOiBootstrapView,
@@ -367,6 +376,8 @@ describe("OiOiAccountPanel", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     clearOiOiModelSyncContext();
+    clearOiOiAccountPanelSnapshot();
+    dismissCodexRestartReminder();
     window.sessionStorage.clear();
     window.localStorage.clear();
     visibilityState = "visible";
@@ -460,6 +471,8 @@ describe("OiOiAccountPanel", () => {
   afterEach(() => {
     cleanup();
     clearOiOiModelSyncContext();
+    clearOiOiAccountPanelSnapshot();
+    dismissCodexRestartReminder();
     window.sessionStorage.clear();
     window.localStorage.clear();
     visibilityState = "visible";
@@ -1155,7 +1168,7 @@ describe("OiOiAccountPanel", () => {
 
     expect(mocks.setDesktopZhLaunch).toHaveBeenCalledWith(true);
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+    expect(getCodexRestartReminder()?.summary).toBe(
       "oioiAccount.zhLaunchEnabledToast",
     );
   });
@@ -1340,7 +1353,7 @@ describe("OiOiAccountPanel", () => {
       name: "oioiAccount.zhLaunchLabel",
     });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+    expect(getCodexRestartReminder()?.summary).toBe(
       "oioiAccount.zhUnlockSuccessAndEnabledToast",
     );
   });
@@ -2251,5 +2264,143 @@ describe("OiOiAccountPanel", () => {
       screen.queryByText("oioiAccount.emptyTankDepletedHint"),
     ).not.toBeInTheDocument();
     expect(screen.getByText("$9.00")).toBeInTheDocument();
+  });
+
+  it("keeps cached panel visible with spinning refresh icon while silently refreshing on remount", async () => {
+    const initialBootstrap = makeBootstrap({
+      subscription: {
+        hasActive: true,
+        activeCount: 1,
+        billingPreference: "subscription",
+        unlimitedQuota: false,
+        totalUsd: 20,
+        usedUsd: 7.5,
+        remainingUsd: 12.5,
+        totalQuotaUnits: 10_000_000,
+        usedQuotaUnits: 3_750_000,
+        remainQuotaUnits: 6_250_000,
+        quotaPerUnit: 500000,
+        primaryPlanTitle: "缓存季卡",
+        primaryEndTime: 1893456000,
+        nextResetTime: 1800000000,
+        activeSubscriptions: [],
+      },
+    });
+    mocks.bootstrap.mockResolvedValueOnce(initialBootstrap);
+
+    const { unmount } = render(<OiOiAccountPanel />);
+    await flushTimers();
+    expect(screen.getByText("$12.50")).toBeInTheDocument();
+    expect(screen.getByText("缓存季卡")).toBeInTheDocument();
+    unmount();
+
+    let resolveRemountBootstrap!: (data: OiOiBootstrapView) => void;
+    const pendingBootstrap = new Promise<OiOiBootstrapView>((resolve) => {
+      resolveRemountBootstrap = resolve;
+    });
+    mocks.bootstrap.mockReturnValueOnce(pendingBootstrap);
+
+    render(<OiOiAccountPanel />);
+    // 首帧即维持原面板展示，不退回到“正在检查登录状态...”
+    expect(
+      screen.queryByText("oioiAccount.checkingSession"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("$12.50")).toBeInTheDocument();
+    expect(screen.getByText("缓存季卡")).toBeInTheDocument();
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const refreshBtn = screen.getByRole("button", {
+      name: "oioiAccount.resync",
+    });
+    expect(refreshBtn.querySelector("svg")).toHaveClass("animate-spin");
+
+    await act(async () => {
+      resolveRemountBootstrap(
+        makeBootstrap({
+          subscription: {
+            hasActive: true,
+            activeCount: 1,
+            billingPreference: "subscription",
+            unlimitedQuota: false,
+            totalUsd: 20,
+            usedUsd: 1.75,
+            remainingUsd: 18.25,
+            totalQuotaUnits: 10_000_000,
+            usedQuotaUnits: 875_000,
+            remainQuotaUnits: 9_125_000,
+            quotaPerUnit: 500000,
+            primaryPlanTitle: "缓存季卡",
+            primaryEndTime: 1893456000,
+            nextResetTime: 1800000000,
+            activeSubscriptions: [],
+          },
+        }),
+      );
+      await Promise.resolve();
+    });
+    await flushTimers();
+
+    expect(
+      screen.queryByText("oioiAccount.checkingSession"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("$18.25")).toBeInTheDocument();
+    expect(refreshBtn.querySelector("svg")).not.toHaveClass("animate-spin");
+  });
+
+  it("hydrates from localStorage snapshot on cold reload and clears snapshot when session expires", async () => {
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 25,
+          usedUsd: 4.0,
+          remainingUsd: 21.0,
+          totalQuotaUnits: 12_500_000,
+          usedQuotaUnits: 2_000_000,
+          remainQuotaUnits: 10_500_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "持久化月卡",
+          primaryEndTime: 1893456000,
+          nextResetTime: 1800000000,
+          activeSubscriptions: [],
+        },
+      }),
+    );
+
+    const { unmount } = render(<OiOiAccountPanel />);
+    await flushTimers();
+    expect(
+      window.localStorage.getItem(OIOI_ACCOUNT_PANEL_CACHE_STORAGE_KEY),
+    ).not.toBeNull();
+    unmount();
+
+    // 模拟刷新/重开：清空内存单例但保留 localStorage
+    resetMemoryOiOiAccountPanelSnapshotForTest();
+    const onAuthStateChange = vi.fn();
+    mocks.getSession.mockResolvedValueOnce({
+      authenticated: false,
+      origin: "https://oioiart.com",
+      user: null,
+    });
+
+    render(<OiOiAccountPanel onAuthStateChange={onAuthStateChange} />);
+    // 首帧直接从 localStorage 呈现完整面板，不闪烁 checkingSession
+    expect(
+      screen.queryByText("oioiAccount.checkingSession"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("$21.00")).toBeInTheDocument();
+    expect(screen.getByText("持久化月卡")).toBeInTheDocument();
+
+    await flushTimers();
+    expect(
+      window.localStorage.getItem(OIOI_ACCOUNT_PANEL_CACHE_STORAGE_KEY),
+    ).toBeNull();
+    expect(onAuthStateChange).toHaveBeenCalledWith(false);
   });
 });

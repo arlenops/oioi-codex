@@ -573,6 +573,7 @@ describe("OiOiTopUpDialog", () => {
         onOpenChange={vi.fn()}
         subscription={null}
         onSubscriptionUpdated={vi.fn()}
+        onOpenInvoiceTicket={onOpenInvoiceTicket}
       />,
     );
     fireEvent.click(
@@ -585,6 +586,13 @@ describe("OiOiTopUpDialog", () => {
       await screen.findByDisplayValue("https://oioibot.com/?ref=CDX-999"),
     ).toBeTruthy();
     expect(mocks.openExternal).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "oioiAccount.inviteModalApplyRebate",
+      }),
+    );
+    expect(onOpenInvoiceTicket).toHaveBeenCalledTimes(2);
   });
 
   it("resolves fallback tier styles and description splitting cleanly", () => {

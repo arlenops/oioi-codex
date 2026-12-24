@@ -1024,7 +1024,7 @@ describe("SwitchModePanel — pause the Codex official login", () => {
 });
 
 describe("SwitchModePanel — OiOi visual hides aggregation", () => {
-  it("hides the Aggregation tab and help entry while preserving stale-clients notice", async () => {
+  it("hides the Aggregation tab, help entry, and stale-clients yellow banner", async () => {
     const user = userEvent.setup();
     mockMode("route", "oioi-managed");
     server.use(
@@ -1055,8 +1055,8 @@ describe("SwitchModePanel — OiOi visual hides aggregation", () => {
       screen.queryByRole("button", { name: /mode\.names\.stack/ }),
     ).not.toBeInTheDocument();
     expect(
-      await screen.findByText("proxy.stackMode.codexStale.title"),
-    ).toBeInTheDocument();
+      screen.queryByText("proxy.stackMode.codexStale.title"),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "mode.help.title" }));
     expect(

@@ -27,6 +27,7 @@ import {
 } from "@/lib/api/oioiAccount";
 import type { ModelsDevResponse } from "@/lib/modelsDev";
 import { toast } from "@/lib/toast";
+import { openCodexRestartReminder } from "@/utils/codexRestartReminder";
 import type { CodexCatalogModel } from "@/types";
 import type { AppMode } from "@/types/proxy";
 import { applyEditionBrand } from "@/config/edition";
@@ -545,36 +546,36 @@ export function OiOiModelConfigDialog({
         }),
       );
     } else if (res.routingAutoEnabled) {
-      toast.success(
-        t("oioiAccount.modelConfigSavedAutoRoute", {
+      openCodexRestartReminder({
+        summary: t("oioiAccount.modelConfigSavedAutoRoute", {
           model: res.currentModel,
           defaultValue:
             "已保存模型配置并自动开启路由模式（默认 {{model}}），请重启 Codex 客户端生效",
         }),
-      );
+      });
     } else if (res.routingExited) {
-      toast.success(
-        t("oioiAccount.modelConfigSavedExitedRoute", {
+      openCodexRestartReminder({
+        summary: t("oioiAccount.modelConfigSavedExitedRoute", {
           model: res.currentModel,
           defaultValue:
             "已恢复默认 Codex 模型并切回直连模式（{{model}}），请重启 Codex 客户端生效",
         }),
-      );
+      });
     } else if (res.catalogChanged) {
-      toast.success(
-        t("oioiAccount.modelConfigSavedCatalog", {
+      openCodexRestartReminder({
+        summary: t("oioiAccount.modelConfigSavedCatalog", {
           model: res.currentModel,
           defaultValue:
             "模型列表已保存（默认 {{model}}），请重启 Codex 客户端生效",
         }),
-      );
+      });
     } else {
-      toast.success(
-        t("oioiAccount.modelConfigSavedDefaultOnly", {
+      openCodexRestartReminder({
+        summary: t("oioiAccount.modelConfigSavedDefaultOnly", {
           model: res.currentModel,
           defaultValue: "默认模型已切换为 {{model}}",
         }),
-      );
+      });
     }
     await onSaved(res);
     onOpenChange(false);

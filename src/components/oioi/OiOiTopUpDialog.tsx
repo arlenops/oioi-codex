@@ -1453,6 +1453,14 @@ export function OiOiTopUpDialog({
         <OiOiInviteDialog
           open={internalInviteOpen}
           onOpenChange={setInternalInviteOpen}
+          onApplyRebate={
+            onOpenInvoiceTicket
+              ? () => {
+                  setInternalInviteOpen(false);
+                  onOpenInvoiceTicket();
+                }
+              : undefined
+          }
         />
       ) : null}
     </>

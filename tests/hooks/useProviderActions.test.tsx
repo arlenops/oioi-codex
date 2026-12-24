@@ -3,6 +3,10 @@ import { renderHook, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useProviderActions } from "@/hooks/useProviderActions";
+import {
+  dismissCodexRestartReminder,
+  getCodexRestartReminder,
+} from "@/utils/codexRestartReminder";
 import type { Provider, UsageScript } from "@/types";
 
 const toastSuccessMock = vi.fn();
@@ -128,6 +132,7 @@ beforeEach(() => {
   toastErrorMock.mockReset();
   toastInfoMock.mockReset();
   toastWarningMock.mockReset();
+  dismissCodexRestartReminder();
 
   useAddProviderMutationMock.mockClear();
   useUpdateProviderMutationMock.mockClear();
@@ -173,10 +178,36 @@ describe("useProviderActions", () => {
     expect(switchProviderMutateAsync).toHaveBeenCalledWith(provider.id);
     expect(settingsApiGetMock).not.toHaveBeenCalled();
     expect(settingsApiApplyMock).not.toHaveBeenCalled();
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      "切换成功，请重启客户端以生效",
-      { closeButton: true },
-    );
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(getCodexRestartReminder()).toEqual({
+      summary: "已切换至 Test Provider",
+      extraHint: undefined,
+      secondaryAction: undefined,
+    });
+  });
+
+  it("opens the restart reminder dialog with session migration tip when switching to Codex official", async () => {
+    switchProviderMutateAsync.mockResolvedValueOnce(undefined);
+    const { wrapper } = createWrapper();
+    const provider = createProvider({
+      id: "codex-official",
+      category: "official",
+    });
+
+    const { result } = renderHook(() => useProviderActions("codex"), {
+      wrapper,
+    });
+
+    await act(async () => {
+      await result.current.switchProvider(provider);
+    });
+
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(getCodexRestartReminder()).toEqual({
+      summary: "已切换至 Codex官方版",
+      extraHint: "旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续。",
+      secondaryAction: undefined,
+    });
   });
 
   it.each(["opencode", "mcode", "dsh", "zcode", "codebuddy"] as const)(
@@ -254,10 +285,13 @@ describe("useProviderActions", () => {
         createProvider({ category: "custom" }),
       );
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      "路由目标已设为 Test Provider。客户端配置也已更新；重启 Codex 以加载更新后的配置。",
-      { closeButton: true },
-    );
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(getCodexRestartReminder()).toEqual({
+      summary:
+        "路由目标已设为 Test Provider。客户端配置也已更新；重启 Codex 以加载更新后的配置。",
+      extraHint: undefined,
+      secondaryAction: undefined,
+    });
   });
 
   it("describes the aggregation default without claiming to reroute selected aggregated models", async () => {
@@ -348,10 +382,12 @@ describe("useProviderActions", () => {
         createProvider({ category: "custom" }),
       );
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith(
-      "切换成功，请重启客户端以生效",
-      { closeButton: true },
-    );
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(getCodexRestartReminder()).toEqual({
+      summary: "已切换至 Test Provider",
+      extraHint: undefined,
+      secondaryAction: undefined,
+    });
   });
 
   it("asks for a Gemini CLI restart after switching, since it reads .env only at startup", async () => {

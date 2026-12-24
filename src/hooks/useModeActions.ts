@@ -12,6 +12,7 @@ import { syncCodexImageCapabilityForProvider } from "@/components/oioi/imageCapa
 import { syncManagedCodexModelsFromPlaza } from "@/components/oioi/oioiModelPlazaSync";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { CODEX_OFFICIAL_PROVIDER_ID } from "@/utils/providerCapabilities";
+import { openCodexRestartReminder } from "@/utils/codexRestartReminder";
 
 /** 这几个客户端只在启动时读配置：改写了客户端文件要提示重启（Claude Code 会自己重读）。 */
 const RESTART_TO_APPLY = new Set<AppId>([
@@ -78,24 +79,32 @@ export function useModeActions(app: AppId) {
           }
         }
         await refresh();
-        toast.success(
-          mode === "route"
-            ? // Desktop 与 Codex 都只在启动时读配置，进入路由模式后统一提示重启
-              t("mode.toast.enteredRoute", {
-                app: appName,
-                provider: routeName ?? "",
-              }) +
-                (app === "claude-desktop" || app === "codex" ? restartHint : "")
-            : t(
-                app === "codex"
-                  ? "mode.toast.enteredStack"
-                  : app === "claude-desktop"
+        if (app === "codex") {
+          const title =
+            mode === "route"
+              ? t("mode.toast.enteredRoute", {
+                  app: appName,
+                  provider: routeName ?? "",
+                })
+              : t("mode.toast.enteredStack", { app: appName });
+          openCodexRestartReminder({ summary: title });
+        } else {
+          toast.success(
+            mode === "route"
+              ? // Desktop 只在启动时读配置，进入路由模式后统一提示重启
+                t("mode.toast.enteredRoute", {
+                  app: appName,
+                  provider: routeName ?? "",
+                }) + (app === "claude-desktop" ? restartHint : "")
+              : t(
+                  app === "claude-desktop"
                     ? "mode.toast.enteredStackDesktop"
                     : "mode.toast.enteredStackLive",
-                { app: appName },
-              ),
-          { closeButton: true },
-        );
+                  { app: appName },
+                ),
+            { closeButton: true },
+          );
+        }
       } finally {
         setPending(false);
       }
@@ -143,23 +152,39 @@ export function useModeActions(app: AppId) {
         }
         await refresh();
         const targetDirectId = useProviderId ?? directProviderId;
-        toast.success(
-          app === "codex" && targetDirectId === CODEX_OFFICIAL_PROVIDER_ID
-            ? t("notifications.codexOfficialSwitchSuccess", {
+        if (app === "codex") {
+          if (targetDirectId === CODEX_OFFICIAL_PROVIDER_ID) {
+            openCodexRestartReminder({
+              summary: t("notifications.codexOfficialSwitchTitle", {
+                defaultValue: "已切换至 Codex官方版",
+              }),
+              extraHint: t("notifications.codexOfficialSessionTip", {
                 defaultValue:
-                  "已切换至 Codex官方版，请重启客户端以生效；旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续",
-              })
-            : [
-                t("mode.toast.exited", {
-                  app: appName,
-                  provider: providerName,
-                }),
-                restartHint,
-              ]
-                .filter(Boolean)
-                .join(""),
-          { closeButton: true },
-        );
+                  "旧镜像版会话请新建聊天或使用下方「迁移至官方版」后继续。",
+              }),
+            });
+          } else {
+            openCodexRestartReminder({
+              summary: t("mode.toast.exited", {
+                app: appName,
+                provider: providerName,
+              }),
+            });
+          }
+        } else {
+          toast.success(
+            [
+              t("mode.toast.exited", {
+                app: appName,
+                provider: providerName,
+              }),
+              restartHint,
+            ]
+              .filter(Boolean)
+              .join(""),
+            { closeButton: true },
+          );
+        }
       } catch (error) {
         await refresh();
         throw error;

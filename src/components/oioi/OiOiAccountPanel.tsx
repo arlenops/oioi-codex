@@ -75,7 +75,13 @@ import {
   setOiOiModelSyncContext,
   syncManagedCodexModelsFromPlaza,
 } from "@/components/oioi/oioiModelPlazaSync";
+import {
+  clearOiOiAccountPanelSnapshot,
+  resolveInitialOiOiAccountPanelSnapshot,
+  saveOiOiAccountPanelSnapshot,
+} from "@/components/oioi/oioiAccountPanelCache";
 import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
+import { openCodexRestartReminder } from "@/utils/codexRestartReminder";
 import { IS_AGENT_EDITION } from "@/config/edition";
 import type { CodexCatalogModel } from "@/types";
 import type { AppMode } from "@/types/proxy";
@@ -212,24 +218,22 @@ export function OiOiAccountPanel({
 }: OiOiAccountPanelProps) {
   const { t, i18n } = useTranslation();
   const uiLang = resolveUiLang(i18n.language);
-  const [initializing, setInitializing] = useState(!initialBootstrap);
-  const [session, setSession] = useState<OiOiSessionView | null>(() =>
-    initialBootstrap
-      ? {
-          authenticated: true,
-          origin: initialBootstrap.origin,
-          user: initialBootstrap.user,
-        }
-      : null,
+  const [initialHydration] = useState(() =>
+    resolveInitialOiOiAccountPanelSnapshot(initialBootstrap),
+  );
+  const initialSnapshot = initialHydration.snapshot;
+  const [initializing, setInitializing] = useState(!initialSnapshot);
+  const [session, setSession] = useState<OiOiSessionView | null>(
+    () => initialSnapshot?.session ?? null,
   );
   const [bootstrap, setBootstrap] = useState<OiOiBootstrapView | null>(
-    () => initialBootstrap,
+    () => initialSnapshot?.bootstrap ?? null,
   );
   const [syncError, setSyncError] = useState<string | null>(null);
-  const initialBootstrapRef = useRef(initialBootstrap);
+  const initialHydrationRef = useRef(initialHydration);
 
   const [originInput, setOriginInput] = useState<string>(
-    OIOI_ORIGIN_PRESETS[0].value,
+    () => initialSnapshot?.session.origin || OIOI_ORIGIN_PRESETS[0].value,
   );
   const [showOriginPicker, setShowOriginPicker] = useState(false);
 
@@ -245,7 +249,9 @@ export function OiOiAccountPanel({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [envCheckOpen, setEnvCheckOpen] = useState(false);
   const [launchingApp, setLaunchingApp] = useState(false);
-  const [zhLaunchEnabled, setZhLaunchEnabled] = useState(false);
+  const [zhLaunchEnabled, setZhLaunchEnabled] = useState(
+    () => initialSnapshot?.zhLaunchEnabled ?? false,
+  );
   const [savingZhLaunch, setSavingZhLaunch] = useState(false);
   const [desktopZhUnlockOpen, setDesktopZhUnlockOpen] = useState(false);
   const [restartConfirmApp, setRestartConfirmApp] = useState<string | null>(
@@ -261,14 +267,16 @@ export function OiOiAccountPanel({
   );
   const [plansByNewapiId, setPlansByNewapiId] = useState<
     Record<number, OiOiCodexPlan>
-  >({});
-  const [selectedSubId, setSelectedSubId] = useState<number | null>(null);
+  >(() => initialSnapshot?.plansByNewapiId ?? {});
+  const [selectedSubId, setSelectedSubId] = useState<number | null>(
+    () => initialSnapshot?.selectedSubId ?? null,
+  );
   const [previewingExhaustedId, setPreviewingExhaustedId] = useState<
     number | null
   >(null);
   const [stowedPopoverOpen, setStowedPopoverOpen] = useState(false);
   const [launchProject, setLaunchProject] = useState<"codex" | "workbuddy">(
-    "codex",
+    () => initialSnapshot?.launchProject ?? "codex",
   );
   const [refillAmountUsd, setRefillAmountUsd] = useState<number | null>(null);
   const [waterAnimCycle, setWaterAnimCycle] = useState(1);
@@ -351,12 +359,35 @@ export function OiOiAccountPanel({
   const syncingRef = useRef(false);
   const refreshingStatusRef = useRef(false);
   const hasBootstrapRef = useRef(false);
-  const lastStatusRefreshAtRef = useRef(0);
+  const lastStatusRefreshAtRef = useRef(
+    initialSnapshot?.lastStatusRefreshAt ?? 0,
+  );
   const plansFetchingRef = useRef(false);
-  const plansLoadedRef = useRef(false);
+  const plansLoadedRef = useRef(initialSnapshot?.plansLoaded ?? false);
 
   syncingRef.current = syncing;
   hasBootstrapRef.current = Boolean(bootstrap);
+
+  useEffect(() => {
+    if (!session?.authenticated || !bootstrap) return;
+    saveOiOiAccountPanelSnapshot({
+      session,
+      bootstrap,
+      plansByNewapiId,
+      plansLoaded: plansLoadedRef.current,
+      zhLaunchEnabled,
+      selectedSubId,
+      launchProject,
+      lastStatusRefreshAt: lastStatusRefreshAtRef.current || Date.now(),
+    });
+  }, [
+    bootstrap,
+    launchProject,
+    plansByNewapiId,
+    selectedSubId,
+    session,
+    zhLaunchEnabled,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -386,7 +417,10 @@ export function OiOiAccountPanel({
   );
 
   const loadBootstrap = useCallback(
-    async (silent = false) => {
+    async (silent = false, options?: { animateWater?: boolean }) => {
+      const hadBootstrapBefore = hasBootstrapRef.current;
+      const shouldAnimateWater =
+        options?.animateWater ?? (!silent || !hadBootstrapBefore);
       syncingRef.current = true;
       setSyncing(true);
       setSyncError(null);
@@ -426,7 +460,9 @@ export function OiOiAccountPanel({
           plansLoadedRef.current = true;
         }
         setBootstrap(nextData);
-        triggerWaterRiseAnimation();
+        if (shouldAnimateWater) {
+          triggerWaterRiseAnimation();
+        }
         if (
           nextData.desktopZhEntitlement?.paywallEnabled &&
           !nextData.desktopZhEntitlement.unlocked
@@ -485,6 +521,7 @@ export function OiOiAccountPanel({
           .getSession()
           .catch(() => null);
         if (latestSession && !latestSession.authenticated) {
+          clearOiOiAccountPanelSnapshot();
           setSession(latestSession);
           setBootstrap(null);
           setPlansByNewapiId({});
@@ -509,8 +546,9 @@ export function OiOiAccountPanel({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const seededBootstrap = initialBootstrapRef.current;
-      if (seededBootstrap) {
+      const { snapshot: seededSnapshot, source } = initialHydrationRef.current;
+      if (source === "prop" && seededSnapshot) {
+        const seededBootstrap = seededSnapshot.bootstrap;
         try {
           setOiOiModelSyncContext({
             currentGroup: seededBootstrap.account.currentGroup,
@@ -551,6 +589,56 @@ export function OiOiAccountPanel({
         return;
       }
 
+      if ((source === "memory" || source === "storage") && seededSnapshot) {
+        const cachedBootstrap = seededSnapshot.bootstrap;
+        setOiOiModelSyncContext({
+          currentGroup: cachedBootstrap.account.currentGroup,
+          defaultModel: cachedBootstrap.defaultModel,
+          models: cachedBootstrap.models,
+          baseUrl: cachedBootstrap.baseUrl,
+        });
+        onAuthStateChange?.(true);
+        onUnreadPortalCountChange?.(cachedBootstrap.unreadPortalCount ?? 0);
+        try {
+          const [sess, zhEnabled] = await Promise.all([
+            oioiAccountApi.getSession(),
+            typeof oioiAccountApi.getDesktopZhLaunch === "function"
+              ? oioiAccountApi.getDesktopZhLaunch().catch(() => null)
+              : Promise.resolve(null),
+          ]);
+          if (cancelled) return;
+          if (!sess.authenticated) {
+            clearOiOiAccountPanelSnapshot();
+            setSession(sess);
+            setBootstrap(null);
+            setPlansByNewapiId({});
+            setSelectedSubId(null);
+            plansLoadedRef.current = false;
+            onAuthStateChange?.(false);
+            onUnreadPortalCountChange?.(0);
+            return;
+          }
+          setSession(sess);
+          if (sess.origin) {
+            setOriginInput(sess.origin);
+          }
+          if (typeof zhEnabled === "boolean") {
+            setZhLaunchEnabled(
+              cachedBootstrap.desktopZhEntitlement?.paywallEnabled &&
+                !cachedBootstrap.desktopZhEntitlement.unlocked
+                ? false
+                : zhEnabled,
+            );
+          }
+          await loadBootstrap(true);
+        } catch (err) {
+          if (!cancelled) {
+            setSyncError(errorMessage(err, "读取登录状态失败"));
+          }
+        }
+        return;
+      }
+
       try {
         const [sess, zhEnabled] = await Promise.all([
           oioiAccountApi.getSession(),
@@ -569,6 +657,8 @@ export function OiOiAccountPanel({
         }
         if (sess.authenticated) {
           await loadBootstrap(true);
+        } else {
+          clearOiOiAccountPanelSnapshot();
         }
       } catch (err) {
         if (!cancelled) {
@@ -1184,15 +1274,17 @@ export function OiOiAccountPanel({
         const saved = await oioiAccountApi.setDesktopZhLaunch(true);
         const enabled = Boolean(saved);
         setZhLaunchEnabled(enabled);
-        toast.success(
-          t(
+        openCodexRestartReminder({
+          summary: t(
             enabled
               ? "oioiAccount.zhUnlockSuccessAndEnabledToast"
               : "oioiAccount.zhUnlockSuccessToast",
           ),
-        );
+        });
       } catch {
-        toast.success(t("oioiAccount.zhUnlockSuccessToast"));
+        openCodexRestartReminder({
+          summary: t("oioiAccount.zhUnlockSuccessToast"),
+        });
       }
     },
     [refreshStatus, t],
@@ -1211,13 +1303,13 @@ export function OiOiAccountPanel({
       const saved = await oioiAccountApi.setDesktopZhLaunch(checked);
       const nextValue = Boolean(saved);
       setZhLaunchEnabled(nextValue);
-      toast.success(
-        t(
+      openCodexRestartReminder({
+        summary: t(
           nextValue
             ? "oioiAccount.zhLaunchEnabledToast"
             : "oioiAccount.zhLaunchDisabledToast",
         ),
-      );
+      });
     } catch (err) {
       setZhLaunchEnabled(prev);
       const msg = errorMessage(err, t("oioiAccount.zhLaunchSaveFailed"));
@@ -1239,6 +1331,7 @@ export function OiOiAccountPanel({
     setLoggingOut(true);
     try {
       await oioiAccountApi.logout();
+      clearOiOiAccountPanelSnapshot();
       clearOiOiModelSyncContext();
       setSession({ authenticated: false, origin: originInput, user: null });
       setBootstrap(null);
@@ -1886,14 +1979,14 @@ export function OiOiAccountPanel({
                   <button
                     type="button"
                     onClick={() => void loadBootstrap(false)}
-                    disabled={syncing}
+                    disabled={syncing || refreshingStatus}
                     title={t("oioiAccount.refreshStatusTip")}
                     className="ml-auto inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#515154] transition-all hover:bg-black/[0.04] hover:text-[#1d1d1f] disabled:pointer-events-none disabled:opacity-50 dark:text-[#a1a1a6] dark:hover:bg-white/[0.08] dark:hover:text-white"
                   >
                     <RefreshCw
                       className={cn(
                         "h-3.5 w-3.5 opacity-75",
-                        syncing && "animate-spin",
+                        (syncing || refreshingStatus) && "animate-spin",
                       )}
                       strokeWidth={2}
                     />
@@ -2991,7 +3084,19 @@ export function OiOiAccountPanel({
             }
             onOpenInvite={() => setInviteOpen(true)}
           />
-          <OiOiInviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+          <OiOiInviteDialog
+            open={inviteOpen}
+            onOpenChange={setInviteOpen}
+            onApplyRebate={
+              onOpenTickets
+                ? () => {
+                    setInviteOpen(false);
+                    setTopUpOpen(false);
+                    onOpenTickets("billing");
+                  }
+                : undefined
+            }
+          />
         </>
       )}
 

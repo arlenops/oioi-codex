@@ -111,7 +111,13 @@ import { RefreshAllQuotaButton } from "@/components/settings/auth/RefreshAllQuot
 import { checkToolUpdatesInBackground } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
+import {
+  clearOiOiAccountPanelSnapshot,
+  readPersistedOiOiAccountPanelSnapshot,
+  seedOiOiAccountPanelSnapshotFromBootstrap,
+} from "@/components/oioi/oioiAccountPanelCache";
 import { OiOiAnnouncementNotice } from "@/components/oioi/OiOiAnnouncementDialog";
+import { CodexRestartReminderDialog } from "@/components/oioi/CodexRestartReminderDialog";
 import { OiOiAuthGateScreen } from "@/components/oioi/OiOiAuthGateScreen";
 import { restartCodexDesktop } from "@/components/oioi/desktopLaunchFeedback";
 import {
@@ -280,12 +286,15 @@ function App() {
   const [providerSearchOpen, setProviderSearchOpen] = useState(false);
   const [providerSearchTerm, setProviderSearchTerm] = useState("");
   const [showAdvancedModes, setShowAdvancedModes] = useState(true);
+  const [initialPersistedSnapshot] = useState(() =>
+    readPersistedOiOiAccountPanelSnapshot(),
+  );
   const [oioiAuthenticated, setOioiAuthenticated] = useState<boolean | null>(
-    null,
+    () => (initialPersistedSnapshot ? true : null),
   );
   const [oioiInitialOrigin, setOioiInitialOrigin] = useState<
     string | undefined
-  >(undefined);
+  >(() => initialPersistedSnapshot?.session.origin);
   const [initialOiOiBootstrap, setInitialOiOiBootstrap] =
     useState<OiOiBootstrapView | null>(null);
   const [oioiLoginRequestNonce, setOioiLoginRequestNonce] = useState(0);
@@ -300,10 +309,16 @@ function App() {
         if (sess.origin) {
           setOioiInitialOrigin(sess.origin);
         }
+        if (!sess.authenticated) {
+          clearOiOiAccountPanelSnapshot();
+          setInitialOiOiBootstrap(null);
+        }
         setOioiAuthenticated(Boolean(sess.authenticated));
       })
       .catch(() => {
         if (!cancelled) {
+          clearOiOiAccountPanelSnapshot();
+          setInitialOiOiBootstrap(null);
           setOioiAuthenticated(false);
         }
       });
@@ -1742,12 +1757,14 @@ function App() {
   const handleOiOiAuthStateChange = useCallback((authenticated: boolean) => {
     setOioiAuthenticated(authenticated);
     if (!authenticated) {
+      clearOiOiAccountPanelSnapshot();
       setInitialOiOiBootstrap(null);
     }
   }, []);
 
   const handleAuthGateAuthenticated = useCallback(
     (data: OiOiBootstrapView) => {
+      seedOiOiAccountPanelSnapshotFromBootstrap(data);
       setOioiInitialOrigin(data.origin);
       setInitialOiOiBootstrap(data);
       setOioiAuthenticated(true);
@@ -2467,6 +2484,18 @@ function App() {
         unreadPortalCount={unreadPortalCount}
         onUnreadPortalCountChange={setUnreadPortalCount}
         onViewAllAnnouncements={openAnnouncementsPage}
+      />
+      <CodexRestartReminderDialog
+        onRestarted={() => {
+          void Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["providers", "codex"] }),
+            queryClient.invalidateQueries({ queryKey: proxyKeys.status }),
+            queryClient.invalidateQueries({
+              queryKey: proxyKeys.takeoverStatus,
+            }),
+            queryClient.invalidateQueries({ queryKey: ["proxy", "stack"] }),
+          ]);
+        }}
       />
     </WindowControlsContext.Provider>
   );
