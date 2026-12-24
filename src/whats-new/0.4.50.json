@@ -1,0 +1,15 @@
+{
+  "version": "0.4.50",
+  "items": [
+    {
+      "type": "new",
+      "zh": "邀请好友改为应用内黑金弹窗，支持一键复制专属链接、邀请码并查看邀请记录",
+      "en": "Added in-app invite modal with referral link, code copy, and live invite & rebate records"
+    },
+    {
+      "type": "fix",
+      "zh": "修复多行悬浮提示圆角裁剪文字问题，优化说明气泡视觉层次与可读性",
+      "en": "Fixed corner text clipping on multi-line hover tooltips for cleaner readability"
+    }
+  ]
+}

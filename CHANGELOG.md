@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.50] - 2026-12-24
+
+### Added
+
+- **In-app Invite Friends & 5% Rebate modal**: Added [OiOiInviteDialog.tsx](src/components/oioi/OiOiInviteDialog.tsx) and Tauri command `oioi_account_get_portal_invites` ([oioi_account.rs](src-tauri/src/oioi_account.rs), [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), [lib.rs](src-tauri/src/lib.rs), [oioiAccount.ts](src/lib/api/oioiAccount.ts)) backed by `GET /api/codex/portal/invites`, wired directly into [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) and [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) to replace external browser redirects. Displays rebate rate, invited count, total/available rebate balance, one-click referral link/code/share message copy, and live invite & rebate records (`codex_subscription`, `recharge`, and `register`).
+
+### Fixed
+
+- **Multi-line hover tooltip corner overflow**: Switched `TooltipContent` in [tooltip.tsx](src/components/ui/tooltip.tsx) and [hover-tip.tsx](src/components/ui/hover-tip.tsx) from pill rounding to `rounded-lg` with balanced padding and line height so multi-line tooltip copy no longer overflows rounded corners, with regression coverage in [HoverTip.test.tsx](tests/components/HoverTip.test.tsx).
+
 ## [0.4.49] - 2026-12-24
 
 ### Added

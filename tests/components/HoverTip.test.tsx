@@ -30,4 +30,15 @@ describe("HoverTip", () => {
     act(() => button.focus());
     expect(screen.getByRole("tooltip")).toHaveTextContent("更多操作");
   });
+
+  it("uses rounded-lg rectangle styling instead of rounded-full so multi-line text never overflows corners", () => {
+    const button = renderTip();
+    document.documentElement.dataset.keyboard = "";
+    act(() => button.focus());
+    const tip = screen.getByRole("tooltip");
+    const container = tip.closest("[data-radix-popper-content-wrapper]")
+      ?.firstElementChild as HTMLElement | null;
+    expect(container).toHaveClass("rounded-lg");
+    expect(container).not.toHaveClass("rounded-full");
+  });
 });

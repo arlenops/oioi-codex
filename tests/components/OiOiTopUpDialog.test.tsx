@@ -17,6 +17,7 @@ import type {
   OiOiCodexPlan,
   OiOiCodexPlansView,
   OiOiCreateOrderView,
+  OiOiPortalInvitesView,
   OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
 
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   createOrder: vi.fn<(planId: number) => Promise<OiOiCreateOrderView>>(),
   getOrder: vi.fn<(orderNo: string) => Promise<OiOiCodexOrderView>>(),
   openPaymentUrl: vi.fn<(url: string) => Promise<void>>(),
+  getPortalInvites: vi.fn<() => Promise<OiOiPortalInvitesView>>(),
   openExternal: vi.fn<(url: string) => Promise<void>>(),
   toastSuccess: vi.fn<(msg: string) => void>(),
   toastError: vi.fn<(msg: string) => void>(),
@@ -58,6 +60,7 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     createOrder: mocks.createOrder,
     getOrder: mocks.getOrder,
     openPaymentUrl: mocks.openPaymentUrl,
+    getPortalInvites: mocks.getPortalInvites,
   },
 }));
 
@@ -497,6 +500,19 @@ describe("OiOiTopUpDialog", () => {
     const onOpenInvite = vi.fn();
     mocks.listPlans.mockResolvedValue(makeCategorizedCatalog());
     mocks.listOrders.mockResolvedValue([makeOrder()]);
+    mocks.getPortalInvites.mockResolvedValue({
+      origin: "https://oioiart.com",
+      inviteCode: "CDX-999",
+      inviteUrl: "https://oioibot.com/?ref=CDX-999",
+      commissionRateBps: 500,
+      commissionRechargeLimit: 3,
+      inviteeCount: 1,
+      rebateBalanceFen: 500,
+      totalEarnedFen: 500,
+      cashPayoutRatioBps: 5000,
+      cashPayoutPreviewFen: 250,
+      records: [],
+    });
 
     const { rerender } = render(
       <OiOiTopUpDialog
@@ -563,8 +579,12 @@ describe("OiOiTopUpDialog", () => {
       screen.getByRole("button", { name: /oioiAccount\.subInviteButton/ }),
     );
     await waitFor(() => {
-      expect(mocks.openExternal).toHaveBeenCalledWith("https://oioibot.com");
+      expect(mocks.getPortalInvites).toHaveBeenCalledTimes(1);
     });
+    expect(
+      await screen.findByDisplayValue("https://oioibot.com/?ref=CDX-999"),
+    ).toBeTruthy();
+    expect(mocks.openExternal).not.toHaveBeenCalled();
   });
 
   it("resolves fallback tier styles and description splitting cleanly", () => {

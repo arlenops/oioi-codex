@@ -57,6 +57,7 @@ import {
 } from "@/components/oioi/OiOiDesktopZhUnlockDialog";
 import { OiOiCodexTutorialDialog } from "@/components/oioi/OiOiCodexTutorialDialog";
 import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
+import { OiOiInviteDialog } from "@/components/oioi/OiOiInviteDialog";
 import { OiOiLowBalanceDialog } from "@/components/oioi/OiOiLowBalanceDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
 import { OiOiQuickGuideDialog } from "@/components/oioi/OiOiQuickGuideDialog";
@@ -241,6 +242,7 @@ export function OiOiAccountPanel({
   const [lowBalanceOpen, setLowBalanceOpen] = useState(false);
   const [lowBalanceHighlight, setLowBalanceHighlight] = useState(false);
   const [topUpOpen, setTopUpOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [envCheckOpen, setEnvCheckOpen] = useState(false);
   const [launchingApp, setLaunchingApp] = useState(false);
   const [zhLaunchEnabled, setZhLaunchEnabled] = useState(false);
@@ -1249,6 +1251,7 @@ export function OiOiAccountPanel({
       setLowBalanceHighlight(false);
       setQuickGuideOpen(false);
       setCodexTutorialOpen(false);
+      setInviteOpen(false);
       plansLoadedRef.current = false;
       setSyncError(null);
       onAuthStateChange?.(false);
@@ -2972,32 +2975,24 @@ export function OiOiAccountPanel({
           onSubscriptionUpdated={handleSubscriptionUpdated}
         />
       ) : (
-        <OiOiTopUpDialog
-          open={topUpOpen}
-          onOpenChange={setTopUpOpen}
-          subscription={bootstrap?.subscription}
-          onSubscriptionUpdated={handleSubscriptionUpdated}
-          onOpenInvoiceTicket={
-            onOpenTickets
-              ? () => {
-                  setTopUpOpen(false);
-                  onOpenTickets("billing");
-                }
-              : undefined
-          }
-          onOpenInvite={() => {
-            void settingsApi
-              .openExternal(OIOI_HOME_URL)
-              .then(() => {
-                toast.success(t("oioiAccount.subInviteOpenedToast"));
-              })
-              .catch((err) => {
-                toast.error(
-                  errorMessage(err, t("oioiAccount.subInviteOpenFailed")),
-                );
-              });
-          }}
-        />
+        <>
+          <OiOiTopUpDialog
+            open={topUpOpen}
+            onOpenChange={setTopUpOpen}
+            subscription={bootstrap?.subscription}
+            onSubscriptionUpdated={handleSubscriptionUpdated}
+            onOpenInvoiceTicket={
+              onOpenTickets
+                ? () => {
+                    setTopUpOpen(false);
+                    onOpenTickets("billing");
+                  }
+                : undefined
+            }
+            onOpenInvite={() => setInviteOpen(true)}
+          />
+          <OiOiInviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+        </>
       )}
 
       <OiOiEnvCheckDialog

@@ -5,8 +5,8 @@ use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
     OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
     OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView, OiOiPortalInboxView,
-    OiOiPortalTicket, OiOiRedeemCodeView, OiOiRedemptionHistoryItem, OiOiSaveModelConfigRequest,
-    OiOiSaveModelConfigView, OiOiSessionView, OiOiStatusView,
+    OiOiPortalInvitesView, OiOiPortalTicket, OiOiRedeemCodeView, OiOiRedemptionHistoryItem,
+    OiOiSaveModelConfigRequest, OiOiSaveModelConfigView, OiOiSessionView, OiOiStatusView,
 };
 use crate::store::AppState;
 
@@ -175,6 +175,11 @@ pub async fn oioi_account_list_model_pricing(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_get_portal_inbox() -> Result<OiOiPortalInboxView, String> {
     oioi_account::get_portal_inbox().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_get_portal_invites() -> Result<OiOiPortalInvitesView, String> {
+    oioi_account::get_portal_invites().await
 }
 
 #[tauri::command(rename_all = "camelCase")]

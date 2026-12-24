@@ -1715,6 +1715,7 @@ pub fn run() {
             commands::oioi_account_test_connectivity,
             commands::oioi_account_list_model_pricing,
             commands::oioi_account_get_portal_inbox,
+            commands::oioi_account_get_portal_invites,
             commands::oioi_account_create_ticket,
             commands::oioi_account_mark_portal_inbox_read,
             commands::get_xai_oauth_models,

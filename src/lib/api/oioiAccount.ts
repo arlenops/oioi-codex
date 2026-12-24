@@ -519,6 +519,36 @@ export interface OiOiPortalInboxView {
   broadcasts: OiOiPortalBroadcast[];
 }
 
+export type OiOiPortalInviteRecordKind =
+  | "register"
+  | "recharge"
+  | "codex_subscription"
+  | (string & {});
+
+export interface OiOiPortalInviteRecord {
+  kind: OiOiPortalInviteRecordKind;
+  username: string;
+  planName?: string | null;
+  rechargeFen: number;
+  rebateFen: number;
+  rateBps: number;
+  createdAt: string;
+}
+
+export interface OiOiPortalInvitesView {
+  origin: string;
+  inviteCode: string;
+  inviteUrl: string;
+  commissionRateBps: number;
+  commissionRechargeLimit: number;
+  inviteeCount: number;
+  rebateBalanceFen: number;
+  totalEarnedFen: number;
+  cashPayoutRatioBps: number;
+  cashPayoutPreviewFen: number;
+  records: OiOiPortalInviteRecord[];
+}
+
 export interface OiOiMarkInboxReadView {
   unreadCount: number;
 }
@@ -612,6 +642,9 @@ export const oioiAccountApi = {
 
   getPortalInbox: (): Promise<OiOiPortalInboxView> =>
     invoke("oioi_account_get_portal_inbox"),
+
+  getPortalInvites: (): Promise<OiOiPortalInvitesView> =>
+    invoke("oioi_account_get_portal_invites"),
 
   createTicket: (
     category: OiOiPortalTicketCategory,

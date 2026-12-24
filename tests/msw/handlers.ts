@@ -715,6 +715,21 @@ export const handlers = [
       broadcasts: [],
     }),
   ),
+  http.post(`${TAURI_ENDPOINT}/oioi_account_get_portal_invites`, () =>
+    success({
+      origin: "https://oioiart.com",
+      inviteCode: "",
+      inviteUrl: "",
+      commissionRateBps: 500,
+      commissionRechargeLimit: 3,
+      inviteeCount: 0,
+      rebateBalanceFen: 0,
+      totalEarnedFen: 0,
+      cashPayoutRatioBps: 5000,
+      cashPayoutPreviewFen: 0,
+      records: [],
+    }),
+  ),
   http.post(`${TAURI_ENDPOINT}/codebuddy_account_live`, () =>
     success({
       state: "none",

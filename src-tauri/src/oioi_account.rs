@@ -25,6 +25,7 @@ use crate::services::ProviderService;
 use crate::store::AppState;
 
 pub const DEFAULT_OIOI_ORIGIN: &str = "https://oioiart.com";
+const DEFAULT_OIOI_HOME_ORIGIN: &str = "https://oioibot.com";
 const DEFAULT_NEWAPI_SITE_ORIGIN: &str = "https://api.oioibot.com";
 const OFFICIAL_OIOI_HOSTS: &[&str] = &["oioiart.com", "www.oioiart.com"];
 const DEV_OIOI_HOSTS: &[&str] = &["oioiai.net", "www.oioiai.net"];
@@ -1192,6 +1193,64 @@ struct OiOiCreateTicketResponse {
 pub struct OiOiMarkInboxReadView {
     #[serde(default)]
     pub unread_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPortalInviteRecord {
+    pub kind: String,
+    pub username: String,
+    #[serde(default)]
+    pub plan_name: Option<String>,
+    #[serde(default)]
+    pub recharge_fen: i64,
+    #[serde(default)]
+    pub rebate_fen: i64,
+    #[serde(default)]
+    pub rate_bps: i64,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiPortalInvitesResponse {
+    #[serde(default)]
+    invite_code: String,
+    #[serde(default)]
+    invite_url: String,
+    #[serde(default)]
+    commission_rate_bps: i64,
+    #[serde(default)]
+    commission_recharge_limit: i64,
+    #[serde(default)]
+    invitee_count: i64,
+    #[serde(default)]
+    rebate_balance_fen: i64,
+    #[serde(default)]
+    total_earned_fen: i64,
+    #[serde(default)]
+    cash_payout_ratio_bps: i64,
+    #[serde(default)]
+    cash_payout_preview_fen: i64,
+    #[serde(default)]
+    records: Vec<OiOiPortalInviteRecord>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPortalInvitesView {
+    pub origin: String,
+    pub invite_code: String,
+    pub invite_url: String,
+    pub commission_rate_bps: i64,
+    pub commission_recharge_limit: i64,
+    pub invitee_count: i64,
+    pub rebate_balance_fen: i64,
+    pub total_earned_fen: i64,
+    pub cash_payout_ratio_bps: i64,
+    pub cash_payout_preview_fen: i64,
+    pub records: Vec<OiOiPortalInviteRecord>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -3374,6 +3433,59 @@ pub async fn get_portal_inbox() -> Result<OiOiPortalInboxView, String> {
         email_verified: data.email_verified,
         tickets: data.tickets,
         broadcasts: data.broadcasts,
+    })
+}
+
+fn resolve_portal_invite_url(raw_invite_url: &str, invite_code: &str) -> String {
+    let trimmed_url = raw_invite_url.trim();
+    if !trimmed_url.is_empty() {
+        return trimmed_url.to_string();
+    }
+    let trimmed_code = invite_code.trim();
+    if trimmed_code.is_empty() {
+        return String::new();
+    }
+    match Url::parse(DEFAULT_OIOI_HOME_ORIGIN) {
+        Ok(mut url) => {
+            url.set_path("/");
+            url.query_pairs_mut().append_pair("ref", trimmed_code);
+            url.to_string()
+        }
+        Err(_) => String::new(),
+    }
+}
+
+pub async fn get_portal_invites() -> Result<OiOiPortalInvitesView, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/portal/invites", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("读取邀请信息与返利记录失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err("服务端尚未开放客户端邀请信息接口，请升级服务端后重试".to_string());
+    }
+    let data: OiOiPortalInvitesResponse = parse_oioi_response(resp).await?;
+    let invite_code = data.invite_code.trim().to_string();
+    let invite_url = resolve_portal_invite_url(&data.invite_url, &invite_code);
+    Ok(OiOiPortalInvitesView {
+        origin: session.origin,
+        invite_code,
+        invite_url,
+        commission_rate_bps: data.commission_rate_bps,
+        commission_recharge_limit: data.commission_recharge_limit,
+        invitee_count: data.invitee_count,
+        rebate_balance_fen: data.rebate_balance_fen,
+        total_earned_fen: data.total_earned_fen,
+        cash_payout_ratio_bps: data.cash_payout_ratio_bps,
+        cash_payout_preview_fen: data.cash_payout_preview_fen,
+        records: data.records,
     })
 }
 
@@ -6317,6 +6429,86 @@ mod tests {
         assert_eq!(inbox.tickets[0].category, "billing");
         assert!(inbox.tickets[0].user_unread);
         assert!(inbox.broadcasts[0].unread);
+    }
+
+    #[test]
+    fn parses_portal_invites_envelope_and_resolves_fallback_url() {
+        let invites_json = r#"{
+            "success": true,
+            "data": {
+                "inviteCode": "CDX-888",
+                "inviteUrl": "",
+                "commissionRateBps": 500,
+                "commissionRechargeLimit": 3,
+                "exchangeRate": 100,
+                "cashPayoutRatioBps": 5000,
+                "inviteeCount": 4,
+                "rewardPoints": 648000,
+                "totalEarnedPoints": 648000,
+                "rebateBalanceFen": 6480,
+                "totalEarnedFen": 6480,
+                "cashPayoutPreviewFen": 3240,
+                "activeClaim": { "claimNo": "CLM-1" },
+                "recentClaims": [],
+                "records": [
+                    {
+                        "kind": "codex_subscription",
+                        "username": "alice",
+                        "planName": "黑金月卡",
+                        "rewardPoints": 199000,
+                        "rechargeFen": 39800,
+                        "rebateFen": 1990,
+                        "rateBps": 500,
+                        "createdAt": "2026-12-20T10:00:00Z"
+                    },
+                    {
+                        "kind": "recharge",
+                        "username": "bob",
+                        "rechargePoints": 100000,
+                        "rewardPoints": 5000,
+                        "rechargeFen": 10000,
+                        "rebateFen": 500,
+                        "rateBps": 500,
+                        "createdAt": "2026-12-19T08:00:00Z"
+                    },
+                    {
+                        "kind": "register",
+                        "username": "carol",
+                        "createdAt": "2026-12-18T06:00:00Z"
+                    }
+                ]
+            }
+        }"#;
+        let parsed: OiOiPortalInvitesResponse =
+            parse_oioi_envelope_str_with_error(reqwest::StatusCode::OK, invites_json)
+                .expect("portal invites envelope");
+        assert_eq!(parsed.invite_code, "CDX-888");
+        assert_eq!(parsed.commission_rate_bps, 500);
+        assert_eq!(parsed.commission_recharge_limit, 3);
+        assert_eq!(parsed.invitee_count, 4);
+        assert_eq!(parsed.rebate_balance_fen, 6480);
+        assert_eq!(parsed.total_earned_fen, 6480);
+        assert_eq!(parsed.cash_payout_ratio_bps, 5000);
+        assert_eq!(parsed.cash_payout_preview_fen, 3240);
+        assert_eq!(parsed.records.len(), 3);
+        assert_eq!(parsed.records[0].kind, "codex_subscription");
+        assert_eq!(parsed.records[0].plan_name.as_deref(), Some("黑金月卡"));
+        assert_eq!(parsed.records[0].rebate_fen, 1990);
+        assert_eq!(parsed.records[1].kind, "recharge");
+        assert_eq!(parsed.records[1].recharge_fen, 10000);
+        assert_eq!(parsed.records[2].kind, "register");
+        assert_eq!(parsed.records[2].plan_name, None);
+        assert_eq!(parsed.records[2].rebate_fen, 0);
+
+        assert_eq!(
+            resolve_portal_invite_url("https://www.oioiai.net/?ref=CUSTOM", "CDX-888"),
+            "https://www.oioiai.net/?ref=CUSTOM"
+        );
+        assert_eq!(
+            resolve_portal_invite_url("   ", "A&B=1 2"),
+            "https://oioibot.com/?ref=A%26B%3D1+2"
+        );
+        assert_eq!(resolve_portal_invite_url("", "  "), "");
     }
 
     #[test]
