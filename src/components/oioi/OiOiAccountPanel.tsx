@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
+  Archive,
   ArrowRight,
   BookOpen,
   Check,
@@ -14,11 +15,14 @@ import {
   Lock,
   LogIn,
   LogOut,
-  Play,
-  Plus,
+  Pencil,
+  Plug,
   RefreshCw,
+  Share2,
   Sparkles,
   Terminal,
+  Play,
+  X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
@@ -56,10 +60,12 @@ import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiLowBalanceDialog } from "@/components/oioi/OiOiLowBalanceDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
 import { OiOiQuickGuideDialog } from "@/components/oioi/OiOiQuickGuideDialog";
+import { OiOiHeroLaunchButton } from "@/components/oioi/OiOiHeroLaunchButton";
 import {
   OiOiQuotaWaterLayer,
   QUOTA_WATER_BOTTOM_TEXT_IN_LIQUID_PCT,
   QUOTA_WATER_TOP_TEXT_IN_LIQUID_PCT,
+  type QuotaWaterBurstRequest,
 } from "@/components/oioi/OiOiQuotaWaterLayer";
 import { OiOiRedeemDialog } from "@/components/oioi/OiOiRedeemDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
@@ -98,6 +104,8 @@ interface OiOiAccountPanelProps {
   onOpenTerminal?: () => void;
   loginRequestNonce?: number;
   modeTabsSlotRef?: (node: HTMLDivElement | null) => void;
+  onToggleExtendedMode?: (enabled: boolean) => void | Promise<void>;
+  extendedModePending?: boolean;
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -197,7 +205,9 @@ export function OiOiAccountPanel({
   onOpenTickets,
   onOpenTerminal,
   loginRequestNonce = 0,
-  modeTabsSlotRef,
+  modeTabsSlotRef: _modeTabsSlotRef,
+  onToggleExtendedMode,
+  extendedModePending = false,
 }: OiOiAccountPanelProps) {
   const { t, i18n } = useTranslation();
   const uiLang = resolveUiLang(i18n.language);
@@ -251,12 +261,84 @@ export function OiOiAccountPanel({
     Record<number, OiOiCodexPlan>
   >({});
   const [selectedSubId, setSelectedSubId] = useState<number | null>(null);
+  const [previewingExhaustedId, setPreviewingExhaustedId] = useState<
+    number | null
+  >(null);
+  const [stowedPopoverOpen, setStowedPopoverOpen] = useState(false);
+  const [launchProject, setLaunchProject] = useState<"codex" | "workbuddy">(
+    "codex",
+  );
   const [refillAmountUsd, setRefillAmountUsd] = useState<number | null>(null);
   const [waterAnimCycle, setWaterAnimCycle] = useState(1);
+  const [waterBurstByBar, setWaterBurstByBar] = useState<{
+    weekly: QuotaWaterBurstRequest | null;
+    total: QuotaWaterBurstRequest | null;
+  }>({ weekly: null, total: null });
 
   const triggerWaterRiseAnimation = useCallback(() => {
     setWaterAnimCycle((cycle) => cycle + 1);
   }, []);
+
+  const burstNonceRef = useRef(0);
+  const stowedPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  const triggerBarBubbleBurst = useCallback(
+    (barId: "weekly" | "total", originLeftPct = 50, count = 4) => {
+      const nonce = ++burstNonceRef.current;
+      setWaterBurstByBar((prev) => ({
+        ...prev,
+        [barId]: { nonce, originLeftPct, count },
+      }));
+    },
+    [],
+  );
+
+  const triggerAllBarsBubbleBurst = useCallback((count = 5) => {
+    const weeklyNonce = ++burstNonceRef.current;
+    const totalNonce = ++burstNonceRef.current;
+    setWaterBurstByBar({
+      weekly: { nonce: weeklyNonce, originLeftPct: 50, count },
+      total: { nonce: totalNonce, originLeftPct: 50, count },
+    });
+  }, []);
+
+  const handleWaterTankClick = useCallback(
+    (
+      event: React.MouseEvent<HTMLDivElement>,
+      barId: "weekly" | "total",
+      availablePct: number,
+    ) => {
+      if (availablePct <= 0) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("button")) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const clickX =
+        rect.width > 0 ? ((event.clientX - rect.left) / rect.width) * 100 : 50;
+      triggerBarBubbleBurst(barId, clickX, 4);
+    },
+    [triggerBarBubbleBurst],
+  );
+
+  useEffect(() => {
+    if (!stowedPopoverOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      const container = stowedPopoverRef.current;
+      if (container && !container.contains(event.target as Node)) {
+        setStowedPopoverOpen(false);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setStowedPopoverOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [stowedPopoverOpen]);
 
   const copyTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
@@ -732,8 +814,35 @@ export function OiOiAccountPanel({
               },
             ]
         : [];
+
+    const isExhaustedItem = (item: OiOiActiveSubscriptionItem): boolean => {
+      const itemPlan =
+        item.planId > 0 ? plansByNewapiId[item.planId] : undefined;
+      const quota = resolveSubscriptionQuota(item, itemPlan, nowUnixSeconds);
+      const unexpired = item.endTime <= 0 || item.endTime > nowUnixSeconds;
+      return (
+        unexpired &&
+        !quota.unlimitedTotal &&
+        quota.totalCapUsd > 0 &&
+        quota.totalRemainingUsd <= 0.0001
+      );
+    };
+
+    const availableSubs = activeSubs.filter((item) => !isExhaustedItem(item));
+    const exhaustedSubs = activeSubs.filter(isExhaustedItem);
+
+    const previewedExhausted =
+      previewingExhaustedId !== null
+        ? exhaustedSubs.find((item) => item.id === previewingExhaustedId)
+        : undefined;
     const activeItem =
-      activeSubs.find((item) => item.id === selectedSubId) ?? activeSubs[0];
+      previewedExhausted ??
+      availableSubs.find((item) => item.id === selectedSubId) ??
+      availableSubs[0] ??
+      exhaustedSubs[0];
+    const isViewingExhausted = Boolean(
+      activeItem && exhaustedSubs.some((item) => item.id === activeItem.id),
+    );
     const matchedPlan =
       activeItem && activeItem.planId > 0
         ? plansByNewapiId[activeItem.planId]
@@ -756,19 +865,24 @@ export function OiOiAccountPanel({
       );
     };
 
+    const lowBalancePool =
+      availableSubs.length > 0 ? availableSubs : activeSubs;
     const lowBalanceCandidate =
       (activeItem && isLowQuotaItem(activeItem)
         ? activeItem
-        : activeSubs.find(isLowQuotaItem)) ?? null;
+        : lowBalancePool.find(isLowQuotaItem)) ?? null;
     const allActiveSubsLow =
-      activeSubs.length > 0 && activeSubs.every(isLowQuotaItem);
+      lowBalancePool.length > 0 && lowBalancePool.every(isLowQuotaItem);
 
     return {
       sub,
       hasSub,
       subUnavailable,
       activeSubs,
+      availableSubs,
+      exhaustedSubs,
       activeItem,
+      isViewingExhausted,
       resolved,
       lowBalanceTargetSubId: lowBalanceCandidate
         ? lowBalanceCandidate.id
@@ -779,6 +893,7 @@ export function OiOiAccountPanel({
     bootstrap?.subscription,
     nowUnixSeconds,
     plansByNewapiId,
+    previewingExhaustedId,
     selectedSubId,
     t,
   ]);
@@ -837,6 +952,9 @@ export function OiOiAccountPanel({
   ]);
 
   const handleQuickGuideOpenChange = useCallback((nextOpen: boolean) => {
+    if (nextOpen) {
+      setLaunchProject("codex");
+    }
     setQuickGuideOpen(nextOpen);
     markQuickGuideSeen();
   }, []);
@@ -1124,6 +1242,9 @@ export function OiOiAccountPanel({
       setBootstrap(null);
       setPlansByNewapiId({});
       setSelectedSubId(null);
+      setPreviewingExhaustedId(null);
+      setStowedPopoverOpen(false);
+      setLaunchProject("codex");
       setLowBalanceOpen(false);
       setLowBalanceHighlight(false);
       setQuickGuideOpen(false);
@@ -1316,16 +1437,22 @@ export function OiOiAccountPanel({
     }
   };
 
+  const isWorkbuddyMode = launchProject === "workbuddy";
+  const isExtendedMode = codexAppMode !== "direct";
+
   return (
     <section className={PANEL_SHELL_CLASS}>
-      {/* 1. Top Row: Account Identity, Mode Switcher & Quiet Secondary Toolbar */}
+      {/* 1. Top Row: Account Identity, Codex / WorkBuddy Mode Switcher & Secondary Toolbar */}
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-black/[0.06] px-5 py-4 dark:border-white/[0.08] sm:px-6 sm:py-5">
         <div className="flex min-w-0 items-center gap-3">
           <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1d1d1f] text-sm font-semibold text-white shadow-xs dark:bg-white dark:text-[#1d1d1f]">
             {initialChar}
             <span
               aria-hidden="true"
-              className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-[#10b981] dark:border-[#161619]"
+              className={cn(
+                "absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-[#161619]",
+                isWorkbuddyMode ? "bg-indigo-500" : "bg-[#10b981]",
+              )}
             />
           </div>
           <div className="min-w-0 space-y-0.5">
@@ -1333,15 +1460,22 @@ export function OiOiAccountPanel({
               <span className="truncate text-[15px] font-bold tracking-tight text-[#111111] dark:text-white">
                 {displayName}
               </span>
-              <HoverTip content={readyTip || t("oioiAccount.codexReady")}>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                  <Check
-                    className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
-                    strokeWidth={2.4}
-                  />
-                  <span>{t("oioiAccount.codexReady")}</span>
+              {isWorkbuddyMode ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200/70 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-500/25 dark:bg-indigo-500/15 dark:text-indigo-300">
+                  <Sparkles className="h-3 w-3" strokeWidth={2.1} />
+                  <span>{t("oioiAccount.workbuddyReadyBadge")}</span>
                 </span>
-              </HoverTip>
+              ) : (
+                <HoverTip content={readyTip || t("oioiAccount.codexReady")}>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    <Check
+                      className="h-3 w-3 text-emerald-600 dark:text-emerald-400"
+                      strokeWidth={2.4}
+                    />
+                    <span>{t("oioiAccount.codexReady")}</span>
+                  </span>
+                </HoverTip>
+              )}
             </div>
             {newapiUserId > 0 || newapiUsername ? (
               <div className="flex min-w-0 items-center">
@@ -1371,13 +1505,73 @@ export function OiOiAccountPanel({
           </div>
         </div>
 
-        {modeTabsSlotRef ? (
+        {/* Center: 2-Mode Capsule Switcher (Codex / WorkBuddy) */}
+        <div
+          data-tour="oioi-mode-tabs"
+          className="order-3 flex w-full items-center justify-center lg:order-2 lg:w-auto"
+        >
           <div
-            ref={modeTabsSlotRef}
-            data-tour="oioi-mode-tabs"
-            className="order-3 flex w-full flex-wrap items-center justify-center gap-1.5 empty:hidden lg:order-2 lg:w-auto"
-          />
-        ) : null}
+            role="group"
+            aria-label={t("oioiAccount.accessModeTabsLabel")}
+            className="apple-pill-track inline-flex flex-nowrap items-center gap-1 rounded-full p-1"
+          >
+            <button
+              type="button"
+              aria-pressed={!isWorkbuddyMode}
+              onClick={() => setLaunchProject("codex")}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs transition-all",
+                !isWorkbuddyMode
+                  ? "bg-white font-semibold text-[#1d1d1f] shadow-sm dark:bg-white/15 dark:text-white"
+                  : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
+              )}
+            >
+              <Plug
+                className={cn(
+                  "h-3.5 w-3.5 shrink-0",
+                  !isWorkbuddyMode && "text-emerald-600 dark:text-emerald-400",
+                )}
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+              <span>{t("oioiAccount.codexAccessMode")}</span>
+              {!isWorkbuddyMode ? (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                />
+              ) : null}
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isWorkbuddyMode}
+              onClick={() => setLaunchProject("workbuddy")}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs transition-all",
+                isWorkbuddyMode
+                  ? "bg-white font-semibold text-[#1d1d1f] shadow-sm dark:bg-white/15 dark:text-white"
+                  : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
+              )}
+            >
+              <Sparkles
+                className={cn(
+                  "h-3.5 w-3.5 shrink-0",
+                  isWorkbuddyMode && "text-indigo-600 dark:text-indigo-400",
+                )}
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+              <span>{t("oioiAccount.workbuddyAccessMode")}</span>
+              {isWorkbuddyMode ? (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500"
+                />
+              ) : null}
+            </button>
+          </div>
+        </div>
 
         <div className="order-2 flex flex-wrap items-center gap-1 lg:order-3">
           {!IS_AGENT_EDITION ? (
@@ -1465,13 +1659,15 @@ export function OiOiAccountPanel({
               sub,
               hasSub,
               subUnavailable,
-              activeSubs,
+              availableSubs,
+              exhaustedSubs,
               activeItem,
+              isViewingExhausted,
               resolved,
             } = subscriptionView;
 
             const titleCounts = new Map<string, number>();
-            for (const item of activeSubs) {
+            for (const item of availableSubs) {
               titleCounts.set(
                 item.planTitle,
                 (titleCounts.get(item.planTitle) ?? 0) + 1,
@@ -1571,14 +1767,17 @@ export function OiOiAccountPanel({
                   lowBalanceHighlight && "quota-card-highlight",
                 )}
               >
-                {/* Card Header: Plan Title + Left-aligned Multi-Plan Switcher + Right Refresh */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
+                {/* Card Header: Plan Title + Available Switcher + Stowed Exhausted Drawer + Right Refresh */}
+                <div
+                  ref={stowedPopoverRef}
+                  className="relative flex shrink-0 flex-wrap items-center justify-between gap-2.5"
+                >
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
                         className={cn(
                           "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-                          hasSub
+                          hasSub && !isViewingExhausted
                             ? "bg-amber-400/15 text-amber-500"
                             : "bg-zinc-200/70 text-zinc-500 dark:bg-white/10 dark:text-zinc-400",
                         )}
@@ -1594,24 +1793,31 @@ export function OiOiAccountPanel({
                               ? t("oioiAccount.subscriptionUnavailable")
                               : t("oioiAccount.currentSubscription")}
                         </span>
-                        {hasSub && activeSubs.length > 1 ? (
+                        {hasSub &&
+                        (availableSubs.length > 1 ||
+                          exhaustedSubs.length > 0) ? (
                           <span className="shrink-0 rounded-full bg-black/[0.04] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#a1a1a6]">
                             {t("oioiAccount.activePlanCount", {
-                              count: activeSubs.length,
+                              count: availableSubs.length,
                             })}
                           </span>
                         ) : null}
                       </div>
                     </div>
 
-                    {hasSub && activeSubs.length > 1 && activeItem ? (
+                    {hasSub &&
+                    (availableSubs.length > 1 ||
+                      (availableSubs.length >= 1 &&
+                        exhaustedSubs.length > 0)) &&
+                    activeItem ? (
                       <div
                         role="tablist"
                         aria-label={t("oioiAccount.activePlansTabList")}
                         className="apple-pill-track inline-flex shrink-0 flex-wrap items-center gap-0.5 self-start rounded-full p-1"
                       >
-                        {activeSubs.map((item) => {
-                          const selected = item.id === activeItem.id;
+                        {availableSubs.map((item) => {
+                          const selected =
+                            !isViewingExhausted && item.id === activeItem.id;
                           const count = titleCounts.get(item.planTitle) ?? 0;
                           let tabLabel = item.planTitle;
                           if (count > 1) {
@@ -1626,7 +1832,12 @@ export function OiOiAccountPanel({
                               type="button"
                               role="tab"
                               aria-selected={selected}
-                              onClick={() => setSelectedSubId(item.id)}
+                              onClick={() => {
+                                setPreviewingExhaustedId(null);
+                                setSelectedSubId(item.id);
+                                setStowedPopoverOpen(false);
+                                triggerAllBarsBubbleBurst(5);
+                              }}
                               className={cn(
                                 "max-w-[140px] cursor-pointer truncate rounded-full px-2.5 py-1 text-xs transition-all duration-150",
                                 selected
@@ -1639,6 +1850,33 @@ export function OiOiAccountPanel({
                           );
                         })}
                       </div>
+                    ) : null}
+
+                    {hasSub && exhaustedSubs.length > 0 ? (
+                      <button
+                        type="button"
+                        aria-expanded={stowedPopoverOpen}
+                        onClick={() => setStowedPopoverOpen((open) => !open)}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-black/[0.06] bg-[#f3f4f6] px-2.5 py-1 text-[11px] font-medium text-[#52525b] transition-all hover:bg-[#e5e7eb]/80 dark:border-white/[0.08] dark:bg-white/[0.07] dark:text-gray-300 dark:hover:bg-white/[0.12]"
+                      >
+                        <Archive
+                          className="h-3.5 w-3.5 text-[#6b7280] dark:text-gray-400"
+                          strokeWidth={1.9}
+                          aria-hidden="true"
+                        />
+                        <span>{t("oioiAccount.stowedExhaustedButton")}</span>
+                        <span className="rounded-full bg-black/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-[#374151] dark:bg-white/15 dark:text-white">
+                          {exhaustedSubs.length}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "h-3 w-3 text-gray-400 transition-transform duration-200",
+                            stowedPopoverOpen && "rotate-180",
+                          )}
+                          strokeWidth={2.2}
+                          aria-hidden="true"
+                        />
+                      </button>
                     ) : null}
                   </div>
 
@@ -1658,6 +1896,120 @@ export function OiOiAccountPanel({
                     />
                     <span>{t("oioiAccount.resync")}</span>
                   </button>
+
+                  {hasSub && exhaustedSubs.length > 0 && stowedPopoverOpen ? (
+                    <div
+                      data-testid="stowed-plans-popover"
+                      className="stowed-popover-animate absolute right-0 top-full z-40 mt-2 w-full max-w-full overflow-hidden rounded-[20px] border border-black/[0.08] bg-white/95 shadow-[0_18px_46px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1a1f2c]/95 sm:w-[350px]"
+                    >
+                      <div className="flex items-start justify-between gap-2 border-b border-black/[0.05] px-4 py-3 dark:border-white/[0.07]">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-[#111827] dark:text-white">
+                              {t("oioiAccount.stowedExhaustedTitle")}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-white/10 dark:text-gray-300">
+                              {t("oioiAccount.stowedUnexpiredTag")}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] leading-snug text-[#6e6e73] dark:text-gray-400">
+                            {t("oioiAccount.stowedExhaustedDesc")}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={t("common.close")}
+                          onClick={() => setStowedPopoverOpen(false)}
+                          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-black/[0.06] hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-white"
+                        >
+                          <X className="h-3.5 w-3.5" strokeWidth={2} />
+                        </button>
+                      </div>
+
+                      <div className="max-h-[240px] space-y-2 overflow-y-auto p-3">
+                        {exhaustedSubs.map((item) => {
+                          const itemPlan =
+                            item.planId > 0
+                              ? plansByNewapiId[item.planId]
+                              : undefined;
+                          const q = resolveSubscriptionQuota(
+                            item,
+                            itemPlan,
+                            nowUnixSeconds,
+                          );
+                          const isPreviewing = activeItem?.id === item.id;
+                          return (
+                            <div
+                              key={item.id}
+                              className={cn(
+                                "rounded-2xl border p-3 transition-colors",
+                                isPreviewing
+                                  ? "border-slate-300 bg-slate-100/90 dark:border-white/20 dark:bg-white/[0.08]"
+                                  : "border-black/[0.05] bg-[#f8f9fc] dark:border-white/[0.08] dark:bg-[#131722]",
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" />
+                                  <span className="truncate text-xs font-bold text-[#1f2937] dark:text-white">
+                                    {item.planTitle}
+                                  </span>
+                                </div>
+                                <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-[#64748b] dark:text-slate-400">
+                                  {formatRemainingDays(
+                                    item.endTime,
+                                    nowUnixSeconds,
+                                    uiLang,
+                                  )}
+                                </span>
+                              </div>
+                              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
+                                <div className="h-full w-full rounded-full bg-slate-400/70 dark:bg-slate-500/70" />
+                              </div>
+                              <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-mono text-[#64748b] dark:text-slate-400">
+                                  {formatShortQuotaUsd(q.totalCapUsd)} /{" "}
+                                  {formatShortQuotaUsd(q.totalCapUsd)}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPreviewingExhaustedId(item.id);
+                                      setStowedPopoverOpen(false);
+                                    }}
+                                    className="cursor-pointer rounded-lg border border-black/[0.08] bg-white px-2 py-0.5 font-semibold text-[#374151] hover:bg-gray-50 dark:border-white/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
+                                  >
+                                    {isPreviewing
+                                      ? t("oioiAccount.stowedPreviewing")
+                                      : t("oioiAccount.stowedPreview")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setStowedPopoverOpen(false);
+                                      setTopUpOpen(true);
+                                    }}
+                                    className="cursor-pointer rounded-lg bg-[#141417] px-2 py-0.5 font-bold text-white hover:opacity-90 dark:bg-white dark:text-[#141417]"
+                                  >
+                                    {IS_AGENT_EDITION
+                                      ? t("oioiAccount.redeemCodeButton")
+                                      : t("oioiAccount.stowedRenew")}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f7f8fb] px-3.5 py-2.5 text-[11px] dark:border-white/[0.07] dark:bg-[#131722]/90">
+                        <span className="text-[#8e8e93] dark:text-gray-400">
+                          {t("oioiAccount.stowedExhaustedFooterHint")}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Inner Quota Display Area */}
@@ -1667,10 +2019,14 @@ export function OiOiAccountPanel({
                       data-quota-layout="dual"
                       className="mt-4 grid flex-1 grid-cols-1 gap-3.5 sm:grid-cols-2"
                     >
-                      {/* 周限额：毛玻璃白底 + 蓝紫流光星光水位（低于 20% 自动变红） */}
+                      {/* 周限额：毛玻璃白底 + 蓝紫极简扁平气泡水位（低于 20% 自动变红） */}
                       <div
+                        onClick={(event) =>
+                          handleWaterTankClick(event, "weekly", weeklyAvailPct)
+                        }
                         className={cn(
-                          "apple-inner-card relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5",
+                          "apple-inner-card relative flex min-h-[158px] select-none flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5",
+                          weeklyAvailPct > 0 && "cursor-pointer",
                           refillAmountUsd !== null && "quota-refill-glow",
                         )}
                       >
@@ -1681,6 +2037,7 @@ export function OiOiAccountPanel({
                           barId="weekly"
                           refilling={refillAmountUsd !== null}
                           animationCycle={waterAnimCycle}
+                          burstRequest={waterBurstByBar.weekly}
                         />
                         <div className="relative z-10 flex h-full flex-col justify-between gap-4">
                           <div className="flex items-center justify-between gap-2">
@@ -1780,10 +2137,14 @@ export function OiOiAccountPanel({
                         </div>
                       </div>
 
-                      {/* 总额度：毛玻璃白底 + 青绿流光星光水位（低于 20% 自动变红） */}
+                      {/* 总额度：毛玻璃白底 + 青绿极简扁平气泡水位（低于 20% 自动变红） */}
                       <div
+                        onClick={(event) =>
+                          handleWaterTankClick(event, "total", totalAvailPct)
+                        }
                         className={cn(
-                          "apple-inner-card relative flex min-h-[158px] flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5",
+                          "apple-inner-card relative flex min-h-[158px] select-none flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5",
+                          totalAvailPct > 0 && "cursor-pointer",
                           refillAmountUsd !== null && "quota-refill-glow",
                         )}
                       >
@@ -1794,6 +2155,7 @@ export function OiOiAccountPanel({
                           barId="total"
                           refilling={refillAmountUsd !== null}
                           animationCycle={waterAnimCycle}
+                          burstRequest={waterBurstByBar.total}
                         />
                         {refillAmountUsd !== null ? (
                           <span className="refill-float-badge pointer-events-none absolute right-4 top-3.5 z-20 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 shadow-xs dark:bg-emerald-400/20 dark:text-emerald-200">
@@ -1906,13 +2268,17 @@ export function OiOiAccountPanel({
                   ) : resolved.unlimitedTotal ? (
                     <div
                       data-quota-layout="unlimited"
-                      className="apple-inner-card relative mt-4 flex min-h-[168px] flex-1 flex-col justify-between overflow-hidden rounded-2xl p-5 sm:p-6"
+                      onClick={(event) =>
+                        handleWaterTankClick(event, "total", 100)
+                      }
+                      className="apple-inner-card relative mt-4 flex min-h-[168px] flex-1 cursor-pointer select-none flex-col justify-between overflow-hidden rounded-2xl p-5 sm:p-6"
                     >
                       <OiOiQuotaWaterLayer
                         availablePct={100}
                         theme="emerald"
                         barId="total"
                         animationCycle={waterAnimCycle}
+                        burstRequest={waterBurstByBar.total}
                       />
                       <div className="relative z-10 flex h-full flex-col justify-between gap-6">
                         <div className="flex items-center justify-between gap-2">
@@ -1938,8 +2304,12 @@ export function OiOiAccountPanel({
                   ) : (
                     <div
                       data-quota-layout="single"
+                      onClick={(event) =>
+                        handleWaterTankClick(event, "total", singleRemainPct)
+                      }
                       className={cn(
-                        "apple-inner-card relative mt-4 flex min-h-[168px] flex-1 flex-col justify-between overflow-hidden rounded-2xl p-5 transition-all sm:p-6",
+                        "apple-inner-card relative mt-4 flex min-h-[168px] flex-1 select-none flex-col justify-between overflow-hidden rounded-2xl p-5 transition-all sm:p-6",
+                        singleRemainPct > 0 && "cursor-pointer",
                         refillAmountUsd !== null && "quota-refill-glow",
                       )}
                     >
@@ -1949,7 +2319,41 @@ export function OiOiAccountPanel({
                         barId="total"
                         refilling={refillAmountUsd !== null}
                         animationCycle={waterAnimCycle}
+                        burstRequest={waterBurstByBar.total}
                       />
+                      {singleRemainPct <= 0 ? (
+                        <div className="empty-tank-pattern pointer-events-none absolute inset-0 z-[15] flex items-center justify-center px-4">
+                          <div className="pointer-events-auto -mt-1 flex flex-col items-center gap-2.5 text-center">
+                            <span className="rounded-full border border-black/[0.06] bg-white/85 px-3 py-1 text-[11px] font-medium text-[#475569] shadow-sm backdrop-blur-sm dark:border-white/10 dark:bg-[#1e2432]/85 dark:text-slate-300">
+                              {t("oioiAccount.emptyTankDepletedHint")}
+                            </span>
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                              {availableSubs.length > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewingExhaustedId(null);
+                                    setSelectedSubId(availableSubs[0].id);
+                                    triggerAllBarsBubbleBurst(5);
+                                  }}
+                                  className="cursor-pointer rounded-full border border-black/10 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#1f2937] shadow-sm transition-colors hover:bg-gray-50 dark:border-white/15 dark:bg-white/15 dark:text-white dark:hover:bg-white/20"
+                                >
+                                  {t("oioiAccount.emptyTankReturnAvailable")}
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => setTopUpOpen(true)}
+                                className="cursor-pointer rounded-full bg-[#141417] px-3.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition-opacity hover:opacity-90 dark:bg-white dark:text-[#141417]"
+                              >
+                                {IS_AGENT_EDITION
+                                  ? t("oioiAccount.redeemCodeButton")
+                                  : t("oioiAccount.emptyTankRenewCta")}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
                       {refillAmountUsd !== null ? (
                         <span className="refill-float-badge pointer-events-none absolute right-4 top-3.5 z-20 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-700 shadow-xs dark:bg-emerald-400/20 dark:text-emerald-200">
                           +{formatShortQuotaUsd(refillAmountUsd)}
@@ -2182,7 +2586,7 @@ export function OiOiAccountPanel({
             );
           })()}
 
-          {/* Right Column (5 cols): Unified Codex Launchpad Card */}
+          {/* Right Column (5 cols): Unified Codex / WorkBuddy Launchpad Card */}
           <div
             className={cn(
               BENTO_CARD_CLASS,
@@ -2191,14 +2595,28 @@ export function OiOiAccountPanel({
           >
             {/* Launchpad Header: Title + Quiet Quick Guide / Terminal Utility Controls */}
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-[#10b981] shadow-[0_0_8px_rgba(16,185,129,0.65)]" />
-                <h3 className="m-0 text-[15px] font-semibold tracking-[-0.015em] text-[#1d1d1f] dark:text-white">
-                  {t("oioiAccount.launchpadTitle")}
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={cn(
+                    "h-2 w-2 shrink-0 rounded-full",
+                    isWorkbuddyMode
+                      ? "bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.6)]"
+                      : "bg-[#10b981] shadow-[0_0_8px_rgba(16,185,129,0.65)]",
+                  )}
+                />
+                <h3 className="m-0 truncate text-[15px] font-semibold tracking-[-0.015em] text-[#1d1d1f] dark:text-white">
+                  {isWorkbuddyMode
+                    ? t("oioiAccount.workbuddyLaunchpadTitle")
+                    : t("oioiAccount.launchpadTitle")}
                 </h3>
+                {isWorkbuddyMode ? (
+                  <span className="shrink-0 rounded-full border border-indigo-200/70 bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-500/25 dark:bg-indigo-500/15 dark:text-indigo-300">
+                    {t("oioiAccount.comingSoonTag")}
+                  </span>
+                ) : null}
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => handleQuickGuideOpenChange(true)}
@@ -2226,124 +2644,247 @@ export function OiOiAccountPanel({
               </div>
             </div>
 
-            {/* Middle Config Group: Full-Width Model Selector + Inline Feature Switches */}
-            <div className="my-auto space-y-3">
-              {/* 1. Full-Width Model Selector */}
-              <div data-tour="oioi-model-selector" className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span
-                    title={t("oioiAccount.modelConfigLabel")}
-                    className="truncate text-[11px] font-medium text-[#6e6e73] dark:text-[#a1a1a6]"
-                  >
-                    {t("oioiAccount.defaultModelShort")}
-                  </span>
-                  <span className="shrink-0 font-mono text-[11px] text-[#86868b]">
-                    {configuredCatalogCount > 0
-                      ? t("oioiAccount.modelConfigCount", {
-                          count: configuredCatalogCount,
-                        })
-                      : t("oioiAccount.modelConfigDefaultBadge")}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setModelConfigOpen(true)}
-                  className="apple-inner-card flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 text-left transition-all hover:border-blue-500/50 dark:hover:border-blue-400/50"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <ChevronDown
-                      className="h-3.5 w-3.5 shrink-0 text-[#86868b]"
-                      strokeWidth={2}
-                    />
-                    <span className="truncate font-mono text-[13px] font-semibold text-[#1d1d1f] dark:text-white">
-                      {effectiveCurrentModel ||
-                        t("oioiAccount.defaultModelPlaceholder")}
+            {/* Middle Config Group: Codex or WorkBuddy Preview */}
+            {isWorkbuddyMode ? (
+              <div className="my-auto space-y-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="truncate text-[11px] font-medium text-[#6e6e73] dark:text-[#a1a1a6]">
+                      {t("oioiAccount.workbuddyModelLabel")}
                     </span>
-                  </span>
-                  {codexAppMode !== "direct" ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500/10 dark:text-blue-400">
-                      <Plus className="h-3 w-3 shrink-0" strokeWidth={2.4} />
-                      <span>{t("oioiAccount.modelConfigAddPill")}</span>
+                    <span className="shrink-0 text-[11px] text-[#86868b]">
+                      {t("oioiAccount.comingSoonTag")}
                     </span>
-                  ) : null}
-                </button>
-              </div>
-
-              {/* 2. Quiet Inline Feature Switch & Tutorial Entry */}
-              <div
-                data-tour="oioi-feature-switches"
-                className="apple-inner-card grid grid-cols-1 gap-2.5 rounded-xl px-3.5 py-2.5 sm:grid-cols-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <HoverTip content={t("oioiAccount.zhLaunchTooltip")}>
-                    <span className="cursor-default whitespace-nowrap text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
-                      {t("oioiAccount.zhLaunchLabel")}
-                    </span>
-                  </HoverTip>
-                  {isDesktopZhLocked ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => setDesktopZhUnlockOpen(true)}
-                      disabled={launchingApp}
-                      className="h-6 shrink-0 gap-1 rounded-full bg-[#1d1d1f] px-2.5 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-[#1d1d1f] dark:hover:bg-zinc-200"
-                    >
-                      <Lock className="h-2.5 w-2.5" strokeWidth={2.2} />
-                      <span>
-                        {t("oioiAccount.zhLaunchUnlockButton", {
-                          price: compactZhUnlockPrice,
-                        })}
-                      </span>
-                    </Button>
-                  ) : (
-                    <Switch
-                      size="sm"
-                      checked={zhLaunchEnabled}
-                      disabled={savingZhLaunch || launchingApp}
-                      onCheckedChange={(checked) =>
-                        void handleToggleZhLaunch(checked)
-                      }
-                      aria-label={t("oioiAccount.zhLaunchLabel")}
-                      className="data-[state=checked]:bg-emerald-500"
-                    />
-                  )}
-                </div>
-
-                <div className="flex items-center sm:border-l sm:border-black/[0.06] sm:pl-2.5 sm:dark:border-white/[0.08]">
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setCodexTutorialOpen(true)}
-                    className="group flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg text-left transition-colors"
+                    onClick={() =>
+                      toast.info(t("oioiAccount.workbuddyComingSoonToast"))
+                    }
+                    className="apple-inner-card flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left transition-colors hover:border-indigo-400/50 dark:hover:border-indigo-400/40"
                   >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 transition-transform group-hover:scale-105 dark:bg-emerald-500/20 dark:text-emerald-300">
-                        <Play className="h-2.5 w-2.5 fill-current" />
-                      </span>
-                      <span className="whitespace-nowrap text-xs font-medium text-[#3a3a3c] group-hover:text-[#1d1d1f] dark:text-[#d2d2d7] dark:group-hover:text-white">
-                        {t("oioiAccount.codexTutorialButton")}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Sparkles
+                        className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate text-xs font-medium text-[#52525b] dark:text-gray-300">
+                        {t("oioiAccount.workbuddyModelPlaceholder")}
                       </span>
                     </span>
-                    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors group-hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300">
-                      {t("oioiAccount.codexTutorialWatchTag")}
+                    <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                      {t("oioiAccount.comingSoonShort")}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toast.info(t("oioiAccount.workbuddyComingSoonToast"))
+                    }
+                    className="apple-inner-card flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors hover:border-indigo-400/50 dark:hover:border-indigo-400/40"
+                  >
+                    <span className="truncate text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
+                      {t("oioiAccount.workbuddyFeatureGateway")}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-black/[0.04] px-2 py-0.5 text-[10px] font-medium text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#a1a1a6]">
+                      {t("oioiAccount.comingSoonShort")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toast.info(t("oioiAccount.workbuddyComingSoonToast"))
+                    }
+                    className="apple-inner-card flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors hover:border-indigo-400/50 dark:hover:border-indigo-400/40"
+                  >
+                    <span className="truncate text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
+                      {t("oioiAccount.workbuddyFeatureMcp")}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-black/[0.04] px-2 py-0.5 text-[10px] font-medium text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#a1a1a6]">
+                      {t("oioiAccount.comingSoonShort")}
                     </span>
                   </button>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="my-auto space-y-3">
+                {/* 1. Full-Width Model Selector + Edit Model (Extended Only) + Inline Extended Mode Toggle */}
+                <div data-tour="oioi-model-selector" className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span
+                      title={t("oioiAccount.modelConfigLabel")}
+                      className="truncate text-[11px] font-medium text-[#6e6e73] dark:text-[#a1a1a6]"
+                    >
+                      {t("oioiAccount.defaultModelShort")}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] text-[#86868b]">
+                      {configuredCatalogCount > 0
+                        ? t("oioiAccount.modelConfigCount", {
+                            count: configuredCatalogCount,
+                          })
+                        : t("oioiAccount.modelConfigDefaultBadge")}
+                    </span>
+                  </div>
 
-            {/* Hero Action Row: Metallic Gold Recharge/Redeem + Obsidian-Gold Launch CTA */}
+                  <div className="apple-inner-card flex min-h-[44px] w-full items-center justify-between gap-1.5 rounded-xl px-3 py-2 sm:gap-2 sm:px-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setModelConfigOpen(true)}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                    >
+                      <ChevronDown
+                        className="h-3.5 w-3.5 shrink-0 text-[#86868b]"
+                        strokeWidth={2}
+                      />
+                      <span className="truncate font-mono text-[13px] font-semibold text-[#1d1d1f] dark:text-white">
+                        {effectiveCurrentModel ||
+                          t("oioiAccount.defaultModelPlaceholder")}
+                      </span>
+                    </button>
+
+                    {isExtendedMode ? (
+                      <button
+                        type="button"
+                        onClick={() => setModelConfigOpen(true)}
+                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500/10 dark:text-blue-400 sm:px-2 sm:text-xs"
+                      >
+                        <Pencil
+                          className="h-3 w-3 shrink-0"
+                          strokeWidth={2.2}
+                        />
+                        <span>{t("oioiAccount.modelConfigAddPill")}</span>
+                      </button>
+                    ) : null}
+
+                    <span
+                      aria-hidden="true"
+                      className="h-5 w-px shrink-0 bg-black/[0.07] dark:bg-white/10"
+                    />
+
+                    <HoverTip content={t("oioiAccount.extendedModeToggleTip")}>
+                      <button
+                        type="button"
+                        data-testid="codex-extended-mode-toggle"
+                        aria-pressed={isExtendedMode}
+                        disabled={extendedModePending || !onToggleExtendedMode}
+                        onClick={() =>
+                          void onToggleExtendedMode?.(!isExtendedMode)
+                        }
+                        className={cn(
+                          "inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border py-1 pl-2 pr-1.5 text-xs transition-all disabled:pointer-events-none disabled:opacity-55 sm:pl-2.5",
+                          isExtendedMode
+                            ? "border-emerald-200/80 bg-emerald-50/85 font-semibold text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+                            : "border-black/[0.08] bg-[#f3f4f6] font-medium text-[#52525b] hover:bg-[#e9ebef] dark:border-white/10 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/10",
+                        )}
+                      >
+                        <Share2
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            isExtendedMode
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-gray-400",
+                          )}
+                          strokeWidth={1.9}
+                          aria-hidden="true"
+                        />
+                        <span>{t("oioiAccount.extendedModeShort")}</span>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "relative h-4 w-7 shrink-0 rounded-full transition-colors",
+                            isExtendedMode
+                              ? "bg-emerald-500"
+                              : "bg-[#d1d5db] dark:bg-[#3f3f46]",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-200",
+                              isExtendedMode
+                                ? "translate-x-3"
+                                : "translate-x-0",
+                            )}
+                          />
+                        </span>
+                      </button>
+                    </HoverTip>
+                  </div>
+                </div>
+
+                {/* 2. Quiet Inline Feature Switch & Tutorial Entry */}
+                <div
+                  data-tour="oioi-feature-switches"
+                  className="apple-inner-card grid grid-cols-1 gap-2.5 rounded-xl px-3.5 py-2.5 sm:grid-cols-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <HoverTip content={t("oioiAccount.zhLaunchTooltip")}>
+                      <span className="cursor-default whitespace-nowrap text-xs font-medium text-[#3a3a3c] dark:text-[#d2d2d7]">
+                        {t("oioiAccount.zhLaunchLabel")}
+                      </span>
+                    </HoverTip>
+                    {isDesktopZhLocked ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setDesktopZhUnlockOpen(true)}
+                        disabled={launchingApp}
+                        className="h-6 shrink-0 gap-1 rounded-full bg-[#1d1d1f] px-2.5 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-[#1d1d1f] dark:hover:bg-zinc-200"
+                      >
+                        <Lock className="h-2.5 w-2.5" strokeWidth={2.2} />
+                        <span>
+                          {t("oioiAccount.zhLaunchUnlockButton", {
+                            price: compactZhUnlockPrice,
+                          })}
+                        </span>
+                      </Button>
+                    ) : (
+                      <Switch
+                        size="sm"
+                        checked={zhLaunchEnabled}
+                        disabled={savingZhLaunch || launchingApp}
+                        onCheckedChange={(checked) =>
+                          void handleToggleZhLaunch(checked)
+                        }
+                        aria-label={t("oioiAccount.zhLaunchLabel")}
+                        className="data-[state=checked]:bg-emerald-500"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex items-center sm:border-l sm:border-black/[0.06] sm:pl-2.5 sm:dark:border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => setCodexTutorialOpen(true)}
+                      className="group flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg text-left transition-colors"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 transition-transform group-hover:scale-105 dark:bg-emerald-500/20 dark:text-emerald-300">
+                          <Play className="h-2.5 w-2.5 fill-current" />
+                        </span>
+                        <span className="whitespace-nowrap text-xs font-medium text-[#3a3a3c] group-hover:text-[#1d1d1f] dark:text-[#d2d2d7] dark:group-hover:text-white">
+                          {t("oioiAccount.codexTutorialButton")}
+                        </span>
+                      </span>
+                      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors group-hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300">
+                        {t("oioiAccount.codexTutorialWatchTag")}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Hero Action Row: Metallic Gold Recharge/Redeem + Dynamic Obsidian Launch CTA */}
             <div data-tour="oioi-launch-actions" className="space-y-2.5 pt-1">
-              <div className="grid grid-cols-12 items-center gap-3">
+              <div className="flex items-stretch gap-2.5">
                 <button
                   type="button"
                   onClick={() => setTopUpOpen(true)}
-                  className={cn(
-                    "gold-recharge-btn inline-flex h-[50px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-2.5 text-[13px] font-bold tracking-wide transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]",
-                    IS_AGENT_EDITION
-                      ? "col-span-5 sm:col-span-4"
-                      : "col-span-4 sm:col-span-3",
-                  )}
+                  className="gold-recharge-btn inline-flex h-[50px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-3.5 text-[13px] font-bold tracking-wide transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] sm:px-5 sm:text-sm"
                 >
                   <Crown
                     className="h-4 w-4 shrink-0 text-[#5c3709]"
@@ -2356,59 +2897,39 @@ export function OiOiAccountPanel({
                   </span>
                 </button>
 
-                <div
-                  className={cn(
-                    "relative",
-                    IS_AGENT_EDITION
-                      ? "col-span-7 sm:col-span-8"
-                      : "col-span-8 sm:col-span-9",
-                  )}
-                >
-                  <span aria-hidden="true" className="hero-ambient-aura" />
-                  <span aria-hidden="true" className="hero-ripple-ring" />
-                  <span
-                    aria-hidden="true"
-                    className="hero-ripple-ring hero-ripple-ring-delay"
-                  />
-
-                  <HoverTip content={t("oioiAccount.launchCodexClientTip")}>
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenDesktopApp()}
-                      disabled={launchingApp || syncing}
-                      className="hero-launch-btn group relative z-10 inline-flex h-[50px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl px-5 text-white transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50"
+                <div className="min-w-0 flex-1">
+                  {isWorkbuddyMode ? (
+                    <HoverTip
+                      content={t("oioiAccount.workbuddyComingSoonToast")}
                     >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-amber-300/30 bg-amber-400/15">
-                        {launchingApp ? (
-                          <RefreshCw
-                            className="h-3.5 w-3.5 animate-spin text-[#f7d57c]"
-                            strokeWidth={2}
-                          />
-                        ) : (
-                          <Play
-                            className="h-3.5 w-3.5 fill-current text-[#f7d57c]"
-                            strokeWidth={2}
-                          />
-                        )}
-                      </span>
-                      <span className="text-[15px] font-semibold tracking-wide text-[#fef9ec]">
-                        {launchingApp
-                          ? t("oioiAccount.launchingApp")
-                          : t("oioiAccount.launchNow")}
-                      </span>
-                      {!launchingApp ? (
-                        <ArrowRight
-                          className="h-4 w-4 text-[#f3ca65] transition-transform group-hover:translate-x-1"
-                          strokeWidth={2.2}
-                        />
-                      ) : null}
-                    </button>
-                  </HoverTip>
+                      <OiOiHeroLaunchButton
+                        theme="workbuddy-green"
+                        label={t("oioiAccount.launchWorkbuddyClient")}
+                        onClick={() =>
+                          toast.info(t("oioiAccount.workbuddyComingSoonToast"))
+                        }
+                      />
+                    </HoverTip>
+                  ) : (
+                    <HoverTip content={t("oioiAccount.launchCodexClientTip")}>
+                      <OiOiHeroLaunchButton
+                        theme="oioi-blue"
+                        loading={launchingApp}
+                        disabled={launchingApp || syncing}
+                        label={
+                          launchingApp
+                            ? t("oioiAccount.launchingApp")
+                            : t("oioiAccount.launchNow")
+                        }
+                        onClick={() => void handleOpenDesktopApp()}
+                      />
+                    </HoverTip>
+                  )}
                 </div>
               </div>
 
               {/* Quiet Bottom Status Bar */}
-              <div className="flex items-center justify-between px-0.5 text-[11px] text-[#86868b]">
+              <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] text-[#86868b]">
                 <button
                   type="button"
                   onClick={() => setEnvCheckOpen(true)}
@@ -2426,7 +2947,11 @@ export function OiOiAccountPanel({
                     {t("oioiAccount.envReadyShort")}
                   </span>
                 </button>
-                <span>{t("oioiAccount.modelRestartHintShort")}</span>
+                <span className="truncate">
+                  {isWorkbuddyMode
+                    ? t("oioiAccount.workbuddyQuotaShareHint")
+                    : t("oioiAccount.modelRestartHintShort")}
+                </span>
               </div>
             </div>
           </div>

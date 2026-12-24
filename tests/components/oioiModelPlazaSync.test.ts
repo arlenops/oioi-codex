@@ -194,10 +194,12 @@ describe("oioiModelPlazaSync", () => {
         model: "gpt-6-sol",
         displayName: "Sol Flagship",
         contextWindow: "300000",
+        reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"],
       },
       {
         model: "gpt-6.3-astra",
         displayName: "gpt-6.3-astra",
+        reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"],
       },
     ]);
   });
@@ -261,11 +263,83 @@ describe("oioiModelPlazaSync", () => {
     });
   });
 
+  it("upgrades legacy Codex entries missing ultra once and skips subsequent syncs", async () => {
+    const ultraLevels = ["low", "medium", "high", "xhigh", "max", "ultra"];
+    mocks.getAllProviders.mockResolvedValueOnce({
+      "oioi-managed": makeManagedProvider({
+        model: "gpt-6-sol",
+        catalogModels: [
+          {
+            model: "gpt-6-sol",
+            reasoningLevels: ["low", "medium", "high", "xhigh", "max"],
+          } as { model: string; displayName?: string; contextWindow?: string },
+          { model: "claude-opus-4" },
+        ],
+      }),
+    });
+    mocks.listModelPricing.mockResolvedValue(
+      makePricing([
+        makePricingModel("gpt-6-sol"),
+        makePricingModel("claude-opus-4"),
+      ]),
+    );
+
+    const upgraded = await syncManagedCodexModelsFromPlaza({ mode: "route" });
+    expect(upgraded).toMatchObject({
+      synced: true,
+      changed: true,
+      currentModel: "gpt-6-sol",
+    });
+    expect(mocks.saveModelConfig).toHaveBeenCalledTimes(1);
+    expect(mocks.saveModelConfig.mock.calls[0][0].catalogModels).toEqual([
+      {
+        model: "gpt-6-sol",
+        displayName: "gpt-6-sol",
+        reasoningLevels: ultraLevels,
+      },
+      {
+        model: "claude-opus-4",
+        displayName: "claude-opus-4",
+      },
+    ]);
+
+    mocks.saveModelConfig.mockClear();
+    mocks.getAllProviders.mockResolvedValueOnce({
+      "oioi-managed": makeManagedProvider({
+        model: "gpt-6-sol",
+        catalogModels: [
+          {
+            model: "gpt-6-sol",
+            reasoningLevels: ultraLevels,
+          } as { model: string; displayName?: string; contextWindow?: string },
+          { model: "claude-opus-4" },
+        ],
+      }),
+    });
+
+    const second = await syncManagedCodexModelsFromPlaza({ mode: "route" });
+    expect(second).toMatchObject({
+      synced: true,
+      changed: false,
+      currentModel: "gpt-6-sol",
+    });
+    expect(mocks.saveModelConfig).not.toHaveBeenCalled();
+  });
+
   it("skips saveModelConfig when existing catalog and default model already match", async () => {
     mocks.getAllProviders.mockResolvedValue({
       "oioi-managed": makeManagedProvider({
         model: "gpt-6-sol",
-        catalogModels: [{ model: "gpt-6-sol" }, { model: "gpt-6.3-astra" }],
+        catalogModels: [
+          {
+            model: "gpt-6-sol",
+            reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+          } as { model: string; displayName?: string; contextWindow?: string },
+          {
+            model: "gpt-6.3-astra",
+            reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+          } as { model: string; displayName?: string; contextWindow?: string },
+        ],
       }),
     });
     mocks.listModelPricing.mockResolvedValue(

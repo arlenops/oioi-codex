@@ -1,6 +1,7 @@
 import {
   buildCatalogEntriesForSave,
   getCachedModelsDev,
+  hasCatalogReasoningUpgrade,
   resolvePlazaSyncedModels,
   sameModelIdSet,
 } from "@/components/oioi/modelConfigUtils";
@@ -195,12 +196,26 @@ export async function syncManagedCodexModelsFromPlaza(
   ).length;
   const removedCount = existingIds.filter((id) => !targetSet.has(id)).length;
 
+  const entries = buildCatalogEntriesForSave({
+    selectedIds: target.modelIds,
+    defaultModel: target.defaultModel,
+    existingEntries,
+    baseUrl,
+    modelsDev,
+    bootstrapModels,
+  });
+  const reasoningUpgraded = hasCatalogReasoningUpgrade(
+    existingEntries,
+    entries,
+  );
+
   const sameSet =
     existingIds.length > 0 && sameModelIdSet(existingIds, target.modelIds);
   if (
     !options?.force &&
     sameSet &&
-    effectiveCurrentModel === target.defaultModel
+    effectiveCurrentModel === target.defaultModel &&
+    !reasoningUpgraded
   ) {
     return {
       synced: true,
@@ -219,14 +234,6 @@ export async function syncManagedCodexModelsFromPlaza(
       skippedReason: "superseded",
     };
   }
-
-  const entries = buildCatalogEntriesForSave({
-    selectedIds: target.modelIds,
-    defaultModel: target.defaultModel,
-    existingEntries,
-    baseUrl,
-    modelsDev,
-  });
 
   try {
     const saved = await oioiAccountApi.saveModelConfig({

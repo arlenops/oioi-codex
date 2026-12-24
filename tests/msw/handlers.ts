@@ -705,6 +705,16 @@ export const handlers = [
   ),
   http.post(`${TAURI_ENDPOINT}/oioi_account_cancel_login`, () => success(true)),
   http.post(`${TAURI_ENDPOINT}/oioi_account_reopen_login`, () => success(true)),
+  http.post(`${TAURI_ENDPOINT}/oioi_account_get_portal_inbox`, () =>
+    success({
+      origin: "https://oioiart.com",
+      unreadCount: 0,
+      email: "",
+      emailVerified: false,
+      tickets: [],
+      broadcasts: [],
+    }),
+  ),
   http.post(`${TAURI_ENDPOINT}/codebuddy_account_live`, () =>
     success({
       state: "none",

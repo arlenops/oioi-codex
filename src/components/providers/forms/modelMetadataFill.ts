@@ -1,7 +1,7 @@
 // 从拉取列表选中模型后，把查到的已知参数换成各应用的字段格式补进这一行。
 // 统一规则：只补空着的字段，用户填过的值一律不动；布尔和模态只往「支持」方向补。
 
-import type { KnownModelMetadata } from "@/lib/modelMetadata";
+import { isGptModelId, type KnownModelMetadata } from "@/lib/modelMetadata";
 import type {
   CodexCatalogModel,
   OpenClawModel,
@@ -19,6 +19,88 @@ import {
   PI_THINKING_LEVELS,
   type PiThinkingLevelMap,
 } from "@/config/piThinkingProfiles";
+
+export const CODEX_REASONING_LEVELS = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+] as const;
+
+export const DEFAULT_CODEX_ULTRA_REASONING_LEVELS = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultra",
+] as const;
+
+const CODEX_ULTRA_EXTENDED_FAMILY_PATTERN =
+  /^(?:claude|gemini|gemma|deepseek|qwen|qwq|glm|chatglm|kimi|moonshot|minimax|grok|llama|mistral|mixtral|codestral|devstral|mimo|doubao|seed|hunyuan|ernie|yi|step|command|sonar|nova|amazon|cohere|jamba)(?:$|[-_.0-9])/;
+const CODEX_ULTRA_NON_CHAT_PATTERN =
+  /(?:^|[-_.])(?:images?|dall-e|dalle|flux|midjourney|mj|ideogram|imagen|recraft|sdxl|stable-diffusion|seedream|kolors|wanx|cogview|banana|nanobanana|embeddings?|embed|bge|tts|whisper|transcribe|transcription|speech|realtime|suno|udio|audio|moderation|rerank|reranker|sora|veo|kling|runway|video|luma|pika|hailuo|vidu)(?:$|[-_.0-9])/;
+const CODEX_ULTRA_SERIES_HINT_PATTERN = /(?:^|[-_.])codex(?:$|[-_.0-9])/;
+const CODEX_ULTRA_O_SERIES_PATTERN = /^o[134](?:$|-)/;
+
+function stripModelVendorPrefix(modelId: string): string {
+  const trimmed = modelId.trim().toLowerCase();
+  const slash = trimmed.lastIndexOf("/");
+  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+}
+
+/**
+ * 判断模型是否为默认应当包含 `ultra` 思考深度的 Codex 系列对话模型。
+ */
+export function isCodexUltraDefaultModel(modelId: string): boolean {
+  const trimmed = modelId.trim();
+  if (!trimmed) return false;
+  const base = stripModelVendorPrefix(trimmed);
+  if (!base) return false;
+  if (
+    CODEX_ULTRA_EXTENDED_FAMILY_PATTERN.test(base) ||
+    CODEX_ULTRA_NON_CHAT_PATTERN.test(base)
+  ) {
+    return false;
+  }
+  return (
+    isGptModelId(trimmed) ||
+    CODEX_ULTRA_SERIES_HINT_PATTERN.test(base) ||
+    CODEX_ULTRA_O_SERIES_PATTERN.test(base)
+  );
+}
+
+/**
+ * 确保 Codex 推理档位集合按规范顺序包含 `ultra`：
+ * - `knownLevels` 不含 `ultra` 时原样返回；
+ * - 为空或无有效档位时返回 `DEFAULT_CODEX_ULTRA_REASONING_LEVELS`（经 `knownLevels` 过滤）；
+ * - 明确仅支持 `["none"]` 时保留原值不强加 `ultra`。
+ */
+export function ensureCodexUltraReasoningLevels(
+  levels: readonly string[] | undefined,
+  knownLevels: readonly string[],
+): string[] | undefined {
+  if (!knownLevels.includes("ultra")) {
+    return levels ? [...levels] : undefined;
+  }
+  const filtered = (levels ?? []).filter((level) =>
+    knownLevels.includes(level),
+  );
+  if (filtered.length === 0) {
+    return DEFAULT_CODEX_ULTRA_REASONING_LEVELS.filter((level) =>
+      knownLevels.includes(level),
+    );
+  }
+  if (filtered.length === 1 && filtered[0] === "none") {
+    return ["none"];
+  }
+  const picked = new Set([...filtered, "ultra"]);
+  return knownLevels.filter((level) => picked.has(level));
+}
 
 /** 补全前后是否不同：没补上任何字段时不提示用户。 */
 export const metadataFilledAnything = (before: unknown, after: unknown) =>
@@ -44,12 +126,27 @@ export function fillCodexCatalogModel<T extends CodexCatalogModel>(
   if (isBlank(row.contextWindow) && metadata.contextWindow) {
     next.contextWindow = String(metadata.contextWindow);
   }
-  if (!row.reasoningLevels?.length && metadata.reasoningEfforts) {
-    // 按 Codex 的档位顺序排，丢掉它不认识的值。
-    const levels = knownLevels.filter((level) =>
-      metadata.reasoningEfforts?.includes(level),
-    );
-    if (levels.length > 0) next.reasoningLevels = levels;
+  if (!row.reasoningLevels?.length) {
+    const shouldIncludeUltra =
+      isCodexUltraDefaultModel(row.model) &&
+      metadata.reasoning !== false &&
+      knownLevels.includes("ultra");
+    const levels = metadata.reasoningEfforts
+      ? knownLevels.filter((level) =>
+          metadata.reasoningEfforts?.includes(level),
+        )
+      : [];
+    if (levels.length > 0) {
+      // 按 Codex 的档位顺序排，丢掉它不认识的值；Codex 系列默认补齐 ultra。
+      next.reasoningLevels = shouldIncludeUltra
+        ? ensureCodexUltraReasoningLevels(levels, knownLevels)
+        : levels;
+    } else if (shouldIncludeUltra && !metadata.reasoningEfforts?.length) {
+      next.reasoningLevels = ensureCodexUltraReasoningLevels(
+        undefined,
+        knownLevels,
+      );
+    }
   }
   // 只补「支持图片」：没写时后端按注册表判断、认不出就当支持；查到只收文字就写
   // ["text"] 会关掉 Codex 的图片入口，而编辑界面又没有改回来的地方（#8682）。

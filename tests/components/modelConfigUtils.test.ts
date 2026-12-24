@@ -282,12 +282,12 @@ describe("modelConfigUtils", () => {
       reasoningLevels: ["low", "medium", "high"],
       inputModalities: ["text", "image"],
     });
-    // 保留用户已填写的 displayName 和 contextWindow，仅补全空着的 reasoningLevels/inputModalities
+    // 保留用户已填写的 displayName 和 contextWindow，仅补全空着的 reasoningLevels/inputModalities（Codex 系列保留 models.dev 档位并默认补齐 ultra）
     expect(entries[1]).toEqual({
       model: "gpt-6-astra",
       displayName: "Custom Astra",
       contextWindow: "300000",
-      reasoningLevels: ["low", "medium", "high", "max"],
+      reasoningLevels: ["low", "medium", "high", "max", "ultra"],
       inputModalities: ["text", "image"],
     });
 
@@ -295,6 +295,80 @@ describe("modelConfigUtils", () => {
       true,
     );
     expect(sameModelIdSet(["gpt-6-sol"], ["gpt-6-astra"])).toBe(false);
+  });
+
+  it("ensures ultra for Codex models without modelsDev, upgrades legacy entries, respects bootstrap aliases and reasoning=false", () => {
+    const modelsDev: ModelsDevResponse = {
+      openai: {
+        id: "openai",
+        api: "https://api.openai.com/v1",
+        models: {
+          "gpt-4o": {
+            id: "gpt-4o",
+            reasoning: false,
+            limit: { context: 128000 },
+          },
+        },
+      },
+      openrouter: {
+        id: "openrouter",
+        api: "https://openrouter.ai/api/v1",
+        models: {
+          "openai/gpt-4o": {
+            id: "openai/gpt-4o",
+            canonical_model_id: "openai/gpt-4o",
+          },
+        },
+      },
+    };
+
+    const entries = buildCatalogEntriesForSave({
+      selectedIds: [
+        "gpt-6.3-astra",
+        "gpt-6-sol",
+        "sol-6-fast",
+        "gpt-4o",
+        "claude-opus-5-5",
+      ],
+      defaultModel: "gpt-6.3-astra",
+      existingEntries: [
+        {
+          model: "gpt-6-sol",
+          displayName: "gpt-6-sol",
+          reasoningLevels: ["low", "medium", "high", "xhigh", "max"],
+        },
+      ],
+      baseUrl: "https://api.oioibot.com/v1",
+      modelsDev,
+      bootstrapModels: ["sol-6-fast"],
+    });
+
+    expect(entries).toEqual([
+      {
+        model: "gpt-6.3-astra",
+        displayName: "gpt-6.3-astra",
+        reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      },
+      {
+        model: "gpt-6-sol",
+        displayName: "gpt-6-sol",
+        reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      },
+      {
+        model: "sol-6-fast",
+        displayName: "sol-6-fast",
+        reasoningLevels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      },
+      {
+        model: "gpt-4o",
+        displayName: "gpt-4o",
+        contextWindow: "128000",
+      },
+      {
+        model: "claude-opus-5-5",
+        displayName: "claude-opus-5-5",
+      },
+    ]);
   });
 
   it("identifies GPT image models and hides non-GPT incompatible models in OiOi views", () => {

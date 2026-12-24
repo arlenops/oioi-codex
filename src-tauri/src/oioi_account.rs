@@ -2523,6 +2523,167 @@ fn validate_codex_model_name(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+const DEFAULT_CODEX_ULTRA_REASONING_LEVELS: &[&str] =
+    &["low", "medium", "high", "xhigh", "max", "ultra"];
+
+fn has_token_boundary_prefix(text: &str, prefixes: &[&str]) -> bool {
+    prefixes.iter().any(|prefix| {
+        text.strip_prefix(prefix).is_some_and(|rest| {
+            rest.is_empty()
+                || rest
+                    .as_bytes()
+                    .first()
+                    .is_some_and(|b| matches!(b, b'-' | b'_' | b'.' | b'0'..=b'9'))
+        })
+    })
+}
+
+fn contains_token_segment(text: &str, tokens: &[&str]) -> bool {
+    let is_sep = |b: u8| matches!(b, b'-' | b'_' | b'.');
+    let bytes = text.as_bytes();
+    tokens.iter().any(|token| {
+        let mut start = 0;
+        while let Some(rel) = text[start..].find(token) {
+            let idx = start + rel;
+            let end = idx + token.len();
+            let left_ok = idx == 0 || is_sep(bytes[idx - 1]);
+            let right_ok = end == bytes.len() || is_sep(bytes[end]) || bytes[end].is_ascii_digit();
+            if left_ok && right_ok {
+                return true;
+            }
+            start = idx + 1;
+        }
+        false
+    })
+}
+
+fn is_gpt_model_id_ascii(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = text[start..].find("gpt-") {
+        let idx = start + rel;
+        let left_ok = idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric();
+        if left_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+fn is_codex_ultra_default_model(model: &str) -> bool {
+    const EXTENDED_FAMILIES: &[&str] = &[
+        "claude",
+        "gemini",
+        "gemma",
+        "deepseek",
+        "qwen",
+        "qwq",
+        "glm",
+        "chatglm",
+        "kimi",
+        "moonshot",
+        "minimax",
+        "grok",
+        "llama",
+        "mistral",
+        "mixtral",
+        "codestral",
+        "devstral",
+        "mimo",
+        "doubao",
+        "seed",
+        "hunyuan",
+        "ernie",
+        "yi",
+        "step",
+        "command",
+        "sonar",
+        "nova",
+        "amazon",
+        "cohere",
+        "jamba",
+    ];
+    const NON_CHAT_TOKENS: &[&str] = &[
+        "image",
+        "images",
+        "dall-e",
+        "dalle",
+        "flux",
+        "midjourney",
+        "mj",
+        "ideogram",
+        "imagen",
+        "recraft",
+        "sdxl",
+        "stable-diffusion",
+        "seedream",
+        "kolors",
+        "wanx",
+        "cogview",
+        "banana",
+        "nanobanana",
+        "embedding",
+        "embeddings",
+        "embed",
+        "bge",
+        "tts",
+        "whisper",
+        "transcribe",
+        "transcription",
+        "speech",
+        "realtime",
+        "suno",
+        "udio",
+        "audio",
+        "moderation",
+        "rerank",
+        "reranker",
+        "sora",
+        "veo",
+        "kling",
+        "runway",
+        "video",
+        "luma",
+        "pika",
+        "hailuo",
+        "vidu",
+    ];
+
+    let trimmed = model.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let base = trimmed.rsplit('/').next().unwrap_or(trimmed.as_str());
+    if base.is_empty() {
+        return false;
+    }
+    if has_token_boundary_prefix(base, EXTENDED_FAMILIES)
+        || contains_token_segment(base, NON_CHAT_TOKENS)
+    {
+        return false;
+    }
+    let is_o_series = ["o1", "o3", "o4"]
+        .iter()
+        .any(|prefix| base == *prefix || base.starts_with(&format!("{prefix}-")));
+    is_gpt_model_id_ascii(base) || contains_token_segment(base, &["codex"]) || is_o_series
+}
+
+fn build_default_catalog_entry(model: &str) -> Value {
+    if is_codex_ultra_default_model(model) {
+        json!({
+            "model": model,
+            "displayName": model,
+            "reasoningLevels": DEFAULT_CODEX_ULTRA_REASONING_LEVELS,
+        })
+    } else {
+        json!({
+            "model": model,
+            "displayName": model,
+        })
+    }
+}
+
 fn set_model_core(state: &AppState, target: &str) -> Result<(String, bool), String> {
     let existing = state
         .db
@@ -2554,10 +2715,7 @@ fn set_model_core(state: &AppState, target: &str) -> Result<(String, bool), Stri
     let is_proxy = crate::mode::current::mode_state(&AppType::Codex).is_proxy();
     let catalog_input = match existing_models {
         Some(models) if !models.is_empty() => Some(models),
-        _ if is_proxy => Some(vec![json!({
-            "model": chosen_model,
-            "displayName": chosen_model,
-        })]),
+        _ if is_proxy => Some(vec![build_default_catalog_entry(&chosen_model)]),
         _ => None,
     };
     if let Some(items) = catalog_input {
@@ -2736,13 +2894,7 @@ fn apply_model_catalog_to_settings(
             sanitized_items.insert(0, entry);
         }
     } else {
-        sanitized_items.insert(
-            0,
-            json!({
-                "model": default_model,
-                "displayName": default_model,
-            }),
-        );
+        sanitized_items.insert(0, build_default_catalog_entry(default_model));
     }
 
     let model_ids: Vec<String> = sanitized_items
@@ -6610,6 +6762,36 @@ mod tests {
         .expect("apply catalog with missing default");
         assert!(changed);
         assert_eq!(ids, vec!["claude-opus-5-5", "gpt-6-astra"]);
+        assert!(settings["modelCatalog"]["models"][0]
+            .get("reasoningLevels")
+            .is_none());
+
+        let mut codex_settings = json!({});
+        let (codex_ids, codex_changed) = apply_model_catalog_to_settings(
+            &mut codex_settings,
+            "gpt-6.3-astra",
+            Some(vec![json!({ "model": "claude-opus-5-5" })]),
+        )
+        .expect("apply codex catalog with missing default");
+        assert!(codex_changed);
+        assert_eq!(codex_ids, vec!["gpt-6.3-astra", "claude-opus-5-5"]);
+        assert_eq!(
+            codex_settings["modelCatalog"]["models"][0]["reasoningLevels"],
+            json!(["low", "medium", "high", "xhigh", "max", "ultra"])
+        );
+    }
+
+    #[test]
+    fn is_codex_ultra_default_model_classifies_codex_vs_non_codex() {
+        assert!(is_codex_ultra_default_model("gpt-6.3-astra"));
+        assert!(is_codex_ultra_default_model("openai/gpt-5.4"));
+        assert!(is_codex_ultra_default_model("gpt-5.3-codex"));
+        assert!(is_codex_ultra_default_model("o3"));
+        assert!(is_codex_ultra_default_model("o4-mini"));
+        assert!(!is_codex_ultra_default_model("gpt-image-1"));
+        assert!(!is_codex_ultra_default_model("claude-opus-5-5"));
+        assert!(!is_codex_ultra_default_model("gemini-4-carbon"));
+        assert!(!is_codex_ultra_default_model("deepseek-v4-pro"));
     }
 
     #[test]

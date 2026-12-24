@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CODEX_REASONING_LEVELS,
+  DEFAULT_CODEX_ULTRA_REASONING_LEVELS,
+  ensureCodexUltraReasoningLevels,
   fillCodebuddyModel,
   fillCodexCatalogModel,
   fillHermesModel,
@@ -8,6 +11,7 @@ import {
   fillOpenClawModel,
   fillOpenCodeModel,
   fillWorkBuddyModel,
+  isCodexUltraDefaultModel,
   piPresetThinkingFor,
   piSendsReasoningEffort,
   piThinkingLevelMapFromEfforts,
@@ -63,6 +67,90 @@ describe("fillCodexCatalogModel", () => {
       model: "deepseek-v4.1-flash-1017",
       contextWindow: "1000000",
     });
+  });
+
+  it("adds ultra by default for Codex series models while respecting exclusions and manual choices", () => {
+    expect(isCodexUltraDefaultModel("gpt-6-astra")).toBe(true);
+    expect(isCodexUltraDefaultModel("openai/gpt-5.4")).toBe(true);
+    expect(isCodexUltraDefaultModel("gpt-5.3-codex")).toBe(true);
+    expect(isCodexUltraDefaultModel("o3")).toBe(true);
+    expect(isCodexUltraDefaultModel("o4-mini")).toBe(true);
+    expect(isCodexUltraDefaultModel("gpt-image-1")).toBe(false);
+    expect(isCodexUltraDefaultModel("claude-opus-5-5")).toBe(false);
+    expect(isCodexUltraDefaultModel("gemini-4-carbon")).toBe(false);
+
+    // 命中 models.dev 且档位只到 max 时，Codex 系列自动补 ultra
+    expect(
+      fillCodexCatalogModel(
+        { model: "gpt-6-astra", contextWindow: "" },
+        {
+          contextWindow: 1_000_000,
+          reasoningEfforts: ["low", "medium", "high", "max"],
+          inputModalities: ["text", "image"],
+        },
+        CODEX_REASONING_LEVELS,
+      ),
+    ).toEqual({
+      model: "gpt-6-astra",
+      contextWindow: "1000000",
+      reasoningLevels: ["low", "medium", "high", "max", "ultra"],
+      inputModalities: ["text", "image"],
+    });
+
+    // 元数据未提供 reasoningEfforts 时兜底 low -> ultra
+    expect(
+      fillCodexCatalogModel(
+        { model: "gpt-6.3-astra", contextWindow: "" },
+        { contextWindow: 272_000 },
+        CODEX_REASONING_LEVELS,
+      ),
+    ).toEqual({
+      model: "gpt-6.3-astra",
+      contextWindow: "272000",
+      reasoningLevels: [...DEFAULT_CODEX_ULTRA_REASONING_LEVELS],
+    });
+
+    // reasoning: false 或仅 ["none"] 不强塞 ultra
+    expect(
+      fillCodexCatalogModel(
+        { model: "gpt-4o", contextWindow: "" },
+        { contextWindow: 128_000, reasoning: false },
+        CODEX_REASONING_LEVELS,
+      ),
+    ).toEqual({
+      model: "gpt-4o",
+      contextWindow: "128000",
+    });
+    expect(
+      ensureCodexUltraReasoningLevels(["none"], CODEX_REASONING_LEVELS),
+    ).toEqual(["none"]);
+
+    // 第三方模型不强加 ultra
+    expect(
+      fillCodexCatalogModel(
+        { model: "gemini-4-carbon", contextWindow: "" },
+        { reasoningEfforts: ["low", "medium", "high"] },
+        CODEX_REASONING_LEVELS,
+      ),
+    ).toEqual({
+      model: "gemini-4-carbon",
+      contextWindow: "",
+      reasoningLevels: ["low", "medium", "high"],
+    });
+
+    // 已有用户配置不被覆盖
+    const manualRow = {
+      model: "gpt-6-astra",
+      contextWindow: "272000",
+      reasoningLevels: ["low", "high"],
+    };
+    expect(
+      fillCodexCatalogModel(
+        manualRow,
+        { reasoningEfforts: ["low", "medium", "high", "max"] },
+        CODEX_REASONING_LEVELS,
+      ),
+    ).toEqual(manualRow);
   });
 });
 

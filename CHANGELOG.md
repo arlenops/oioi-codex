@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.49] - 2026-12-24
+
+### Added
+
+- **One-time client announcement popup**: Added [oioiAnnouncement.ts](src/lib/oioiAnnouncement.ts) and [OiOiAnnouncementDialog.tsx](src/components/oioi/OiOiAnnouncementDialog.tsx) (wired in [App.tsx](src/App.tsx) and [TicketsPage.tsx](src/components/oioi/TicketsPage.tsx)) to check for new model or pricing announcements and display them only once per local cache key.
+- **WorkBuddy mode entry & dynamic hero launch button**: Upgraded the header switcher in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) to **Codex / WorkBuddy** (WorkBuddy ships as a placeholder launchpad preview), moved the **Extended Mode** toggle inline inside the Codex model bar (`onToggleExtendedMode` in [App.tsx](src/App.tsx)), and added [OiOiHeroLaunchButton.tsx](src/components/oioi/OiOiHeroLaunchButton.tsx) with obsidian-to-royal-blue (Codex) / emerald (WorkBuddy) hover fill, sheen sweep, sparkle burst, and peeking mascot animations.
+- **Exhausted unexpired plan drawer**: Stowed unexpired zero-remaining-quota plans into a frosted **Exhausted** popover drawer in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) with empty-tank pattern preview and quick return to available plans.
+
+### Changed
+
+- **Default `ultra` reasoning depth for Codex models**: Enabled `ultra` reasoning effort by default across [modelMetadataFill.ts](src/components/providers/forms/modelMetadataFill.ts), [modelConfigUtils.ts](src/components/oioi/modelConfigUtils.ts), [oioiModelPlazaSync.ts](src/components/oioi/oioiModelPlazaSync.ts), [OiOiModelConfigDialog.tsx](src/components/oioi/OiOiModelConfigDialog.tsx), [useModelMetadataFill.ts](src/hooks/useModelMetadataFill.ts), [CodexFormFields.tsx](src/components/providers/forms/CodexFormFields.tsx), and [oioi_account.rs](src-tauri/src/oioi_account.rs), with unit tests in [CodexFormFields.ultra.test.tsx](tests/components/CodexFormFields.ultra.test.tsx).
+- **Minimalist flat quota tank bubbles & copy polish**: Upgraded [OiOiQuotaWaterLayer.tsx](src/components/oioi/OiOiQuotaWaterLayer.tsx) and [index.css](src/index.css) with persistent flat underwater bubbles, click/refresh burst bubbles, and waterline ripple rings; updated launchpad labels to **编辑模型 / Codex拓展模式 / 启动GPT客户端** in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json).
+
 ## [0.4.48] - 2026-12-21
 
 ### Fixed

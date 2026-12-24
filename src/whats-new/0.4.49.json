@@ -1,0 +1,25 @@
+{
+  "version": "0.4.49",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增客户端公告弹窗，有新公告更新时仅自动提醒一次",
+      "en": "Added one-time client announcement popup for new model or pricing updates"
+    },
+    {
+      "type": "improve",
+      "zh": "Codex 模型默认支持 ultra 思考深度，新增模型同步补全",
+      "en": "Enabled ultra reasoning effort by default across Codex model sync and config"
+    },
+    {
+      "type": "new",
+      "zh": "顶部新增 WorkBuddy 入口，模型栏内置拓展模式开关并升级启动按钮动效",
+      "en": "Added WorkBuddy mode entry, inline Extended Mode switch, and dynamic hover launch CTA"
+    },
+    {
+      "type": "improve",
+      "zh": "升级水位极简扁平气泡与点击涟漪特效，支持收纳未到期已耗尽套餐",
+      "en": "Upgraded quota tank with flat bubbles, click surface ripples, and exhausted plan drawer"
+    }
+  ]
+}

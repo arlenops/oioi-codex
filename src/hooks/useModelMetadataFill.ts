@@ -103,6 +103,8 @@ export function useModelMetadataFill({
         /** 这一行实际请求的地址（模型级覆盖时传入），默认用表单的地址。 */
         baseUrl?: string;
         silent?: boolean;
+        /** 预设与 models.dev 均未命中该模型（或拉取失败且无命中）时的回调。 */
+        onMissing?: () => void;
       },
     ): void => {
       const resolve = (modelsDev?: ModelsDevResponse) =>
@@ -111,20 +113,32 @@ export function useModelMetadataFill({
           presets: presetsRef.current(),
           modelsDev,
         });
+      let resolved = false;
       const run = (metadata: ResolvedModelMetadata | null) => {
-        if (metadata && apply(metadata) && !options?.silent) {
+        if (!metadata) return;
+        resolved = true;
+        if (apply(metadata) && !options?.silent) {
           notify(modelId, metadata.sources);
         }
       };
 
       const cached = queryClient.getQueryData(modelsDevQueryOptions.queryKey);
-      run(resolve(cached));
-      if (cached) return;
+      const initial = resolve(cached);
+      run(initial);
+      if (cached) {
+        if (!initial) options?.onMissing?.();
+        return;
+      }
       queryClient
         .fetchQuery(modelsDevQueryOptions)
-        .then((data) => run(resolve(data)))
+        .then((data) => {
+          const next = resolve(data);
+          run(next);
+          if (!next && !resolved) options?.onMissing?.();
+        })
         .catch(() => {
-          // 离线或 models.dev 不可用：保持预设值补过的样子。
+          // 离线或 models.dev 不可用：保持预设值补过的样子；无命中时触发兜底回调。
+          if (!resolved) options?.onMissing?.();
         });
     },
     [baseUrlRef, notify, presetsRef, queryClient],

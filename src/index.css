@@ -885,8 +885,9 @@ html[data-density="comfortable"] .auth-quota-refresh {
   .aurora-orb-3,
   .liquid-gradient-flow,
   .liquid-aurora-sheen,
-  .liquid-star-dot,
-  .liquid-star-cross,
+  .underwater-bubble,
+  .surface-pop-ring,
+  .stowed-popover-animate,
   .water-tank-refilling,
   .water-tank-rising,
   .water-refill-bubble,
@@ -895,9 +896,11 @@ html[data-density="comfortable"] .auth-quota-refresh {
   .codex-blob,
   .codex-silk-wave,
   .codex-silk-wave-2,
-  .hero-ripple-ring,
-  .hero-ambient-aura,
-  .hero-launch-btn::after,
+  .start-btn-sheen,
+  .spark-glow,
+  .spark-rays,
+  .spark-star,
+  .spark-mote,
   .tour-spotlight-ring {
     animation: none !important;
   }
@@ -1664,140 +1667,634 @@ html[data-density="comfortable"] .auth-quota-refresh {
     inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
-@keyframes launchAutoSweep {
-  0%,
-  72% {
-    transform: translateX(-125%);
+/* Minimalist Flat Underwater Bubbles: Clean translucent dots & thin outlined rings */
+.underwater-bubble {
+  position: absolute;
+  bottom: -12px;
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: bottom, transform, opacity;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1.25px solid rgba(255, 255, 255, 0.34);
+}
+
+.underwater-bubble.bubble-micro {
+  border-width: 0;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@keyframes bubbleRiseSwayA {
+  0% {
+    bottom: -10%;
+    opacity: 0;
+    transform: translateX(0) scale(0.92);
+  }
+  14% {
+    opacity: var(--b-opacity, 0.55);
+  }
+  50% {
+    transform: translateX(var(--b-sway, 5px)) scale(1);
+    opacity: var(--b-opacity, 0.55);
+  }
+  84% {
+    opacity: calc(var(--b-opacity, 0.55) * 0.7);
   }
   100% {
-    transform: translateX(125%);
+    bottom: 102%;
+    opacity: 0;
+    transform: translateX(calc(var(--b-sway, 5px) * -0.4)) scale(1.04);
   }
 }
 
-.hero-launch-btn {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(135deg, #2b2b31 0%, #151519 52%, #070709 100%);
-  box-shadow:
-    0 14px 28px -10px rgba(9, 9, 11, 0.58),
-    0 6px 14px -6px rgba(212, 150, 26, 0.24),
-    0 0 0 1px rgba(234, 179, 8, 0.26),
-    inset 0 1px 0 rgba(253, 230, 138, 0.28),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+@keyframes bubbleRiseSwayB {
+  0% {
+    bottom: -10%;
+    opacity: 0;
+    transform: translateX(0) scale(0.92);
+  }
+  16% {
+    opacity: var(--b-opacity, 0.5);
+  }
+  52% {
+    transform: translateX(calc(var(--b-sway, 5px) * -0.85)) scale(1);
+    opacity: var(--b-opacity, 0.5);
+  }
+  86% {
+    opacity: calc(var(--b-opacity, 0.5) * 0.65);
+  }
+  100% {
+    bottom: 102%;
+    opacity: 0;
+    transform: translateX(calc(var(--b-sway, 5px) * 0.45)) scale(1.04);
+  }
 }
 
-.hero-launch-btn::after {
-  content: "";
+@keyframes surfacePop {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.55;
+  }
+  75% {
+    transform: scale(1.45);
+    opacity: 0.22;
+  }
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.surface-pop-ring {
   position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    110deg,
-    transparent 20%,
-    rgba(253, 230, 138, 0.24) 48%,
-    transparent 74%
-  );
-  transform: translateX(-115%);
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
-  animation: launchAutoSweep 4.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  top: -2px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  animation: surfacePop 1.25s ease-out forwards;
   pointer-events: none;
 }
 
-.hero-launch-btn:hover {
-  background: linear-gradient(135deg, #32323a 0%, #19191f 52%, #0a0a0d 100%);
-  box-shadow:
-    0 18px 34px -10px rgba(9, 9, 11, 0.66),
-    0 8px 20px -6px rgba(234, 179, 8, 0.36),
-    0 0 0 1px rgba(245, 194, 73, 0.48),
-    inset 0 1px 0 rgba(254, 243, 199, 0.38);
+@keyframes stowedPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
-.hero-launch-btn:hover::after {
-  animation: none;
-  transform: translateX(115%);
+.stowed-popover-animate {
+  animation: stowedPopoverIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.empty-tank-pattern {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.08) 0px,
+    rgba(148, 163, 184, 0.08) 6px,
+    transparent 6px,
+    transparent 14px
+  );
+}
+
+.dark .empty-tank-pattern {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.03) 0px,
+    rgba(255, 255, 255, 0.03) 6px,
+    transparent 6px,
+    transparent 14px
+  );
+}
+
+/* Obsidian resting state morphing dynamically on hover (Codex: OiOi Blue | WorkBuddy: Emerald Green) */
+.hero-launch-btn {
+  position: relative;
+  overflow: visible;
+  isolation: isolate;
+  border-radius: 1rem;
+  background: linear-gradient(180deg, #25262b 0%, #141417 55%, #09090b 100%);
+  box-shadow:
+    0 0 0 4px rgba(235, 206, 137, 0.28),
+    0 10px 24px rgba(15, 23, 42, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark .hero-launch-btn {
-  background: linear-gradient(135deg, #1b1b21 0%, #0e0e12 52%, #050507 100%);
+  background: linear-gradient(180deg, #1f2026 0%, #111216 55%, #070709 100%);
   box-shadow:
-    0 16px 34px -10px rgba(0, 0, 0, 0.85),
-    0 0 0 1px rgba(245, 194, 73, 0.45),
-    inset 0 1px 0 rgba(253, 230, 138, 0.34);
+    0 0 0 4px rgba(245, 194, 73, 0.22),
+    0 12px 28px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-.dark .hero-launch-btn:hover {
-  background: linear-gradient(135deg, #222229 0%, #121217 52%, #070709 100%);
+/* Default & Codex hover glow: original OiOi vibrant royal blue */
+.hero-launch-btn:not(:disabled):hover,
+.hero-launch-btn:not(:disabled):focus-visible {
+  outline: none;
+  border-radius: 26px;
+  transform: translateY(-1px);
   box-shadow:
-    0 20px 40px -8px rgba(0, 0, 0, 0.9),
-    0 6px 22px -6px rgba(245, 194, 73, 0.38),
-    0 0 0 1px rgba(253, 230, 138, 0.65),
-    inset 0 1px 0 rgba(254, 243, 199, 0.45);
+    0 0 0 4px rgba(37, 99, 235, 0.18),
+    0 12px 28px rgba(29, 78, 216, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-@keyframes launchRippleDiffuse {
-  0% {
-    inset: 0px;
-    border-radius: 16px;
-    opacity: 0.72;
-    box-shadow:
-      0 0 0 1.5px rgba(234, 179, 8, 0.62),
-      0 0 14px rgba(217, 155, 30, 0.34);
-  }
-  55% {
-    opacity: 0.34;
-  }
-  100% {
-    inset: -11px;
-    border-radius: 25px;
-    opacity: 0;
-    box-shadow:
-      0 0 0 1px rgba(253, 230, 138, 0.25),
-      0 0 24px rgba(234, 179, 8, 0);
-  }
+/* WorkBuddy hover glow: original emerald green */
+.hero-launch-btn[data-hover-theme="workbuddy-green"]:not(:disabled):hover,
+.hero-launch-btn[data-hover-theme="workbuddy-green"]:not(
+    :disabled
+  ):focus-visible {
+  box-shadow:
+    0 0 0 4px rgba(0, 198, 152, 0.16),
+    0 12px 28px rgba(0, 184, 142, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
-@keyframes launchAmbientBreath {
-  0%,
-  100% {
-    opacity: 0.3;
-    transform: scale(0.98);
-  }
-  50% {
-    opacity: 0.58;
-    transform: scale(1.03);
-  }
+.hero-launch-btn:not(:disabled):active {
+  transform: translateY(0) scale(0.985);
 }
 
-.hero-ripple-ring {
+/* Clipped inner container for dynamic liquid fill, sheen & peeking mascot */
+.start-btn-clip {
   position: absolute;
   inset: 0;
-  border-radius: 16px;
+  border-radius: inherit;
+  overflow: hidden;
   pointer-events: none;
-  animation: launchRippleDiffuse 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  z-index: 0;
 }
 
-.hero-ripple-ring-delay {
-  animation-delay: 1.4s;
-}
-
-.hero-ambient-aura {
+/* Dynamic liquid fill (defaults to OiOi logo royal blue) */
+.start-btn-fill {
   position: absolute;
-  inset: -3px;
-  border-radius: 20px;
-  background: linear-gradient(
-    135deg,
-    rgba(245, 194, 73, 0.42),
-    rgba(212, 150, 26, 0.28),
-    rgba(24, 24, 27, 0.42)
-  );
-  filter: blur(14px);
-  pointer-events: none;
-  animation: launchAmbientBreath 3.2s ease-in-out infinite;
+  inset: 0;
+  background:
+    radial-gradient(
+      circle at 84% 78%,
+      rgba(114, 169, 255, 0.34),
+      transparent 48%
+    ),
+    linear-gradient(120deg, #2b75ff 0%, #1d62ff 56%, #144cf0 100%);
+  opacity: 0;
+  clip-path: circle(0% at 14% 50%);
+  transition:
+    clip-path 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.32s ease;
 }
 
-.dark .hero-ripple-ring {
-  box-shadow:
-    0 0 0 1.5px rgba(250, 204, 21, 0.72),
-    0 0 16px rgba(234, 179, 8, 0.38);
+/* WorkBuddy keeps the original emerald gradient wash */
+.hero-launch-btn[data-hover-theme="workbuddy-green"] .start-btn-fill {
+  background:
+    radial-gradient(
+      circle at 86% 80%,
+      rgba(167, 255, 229, 0.28),
+      transparent 46%
+    ),
+    linear-gradient(120deg, #00c497 0%, #00b88f 58%, #03a681 100%);
+}
+
+.hero-launch-btn:not(:disabled):hover .start-btn-fill,
+.hero-launch-btn:not(:disabled):focus-visible .start-btn-fill {
+  opacity: 1;
+  clip-path: circle(150% at 50% 50%);
+}
+
+/* Soft diagonal light sheen sweeping once across on hover */
+.start-btn-sheen {
+  position: absolute;
+  top: -20%;
+  left: -45%;
+  width: 34%;
+  height: 140%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.26) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg) translateX(0);
+  opacity: 0;
+}
+
+.hero-launch-btn:not(:disabled):hover .start-btn-sheen {
+  opacity: 1;
+  animation: startBtnSheenSweep 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes startBtnSheenSweep {
+  0% {
+    transform: skewX(-18deg) translateX(0);
+    opacity: 0.75;
+  }
+  100% {
+    transform: skewX(-18deg) translateX(480%);
+    opacity: 0;
+  }
+}
+
+/* Shared peeking mascot base transition */
+.start-btn-mascot {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) 0.05s,
+    opacity 0.28s ease 0.05s;
+}
+
+/* Codex / Default: OiOi cloud & big-eyed logo mascot */
+.start-btn-mascot.mascot-oioi {
+  right: 2px;
+  bottom: -7px;
+  width: 74px;
+  height: 50px;
+  transform: translate(20px, 28px) rotate(6deg) scale(0.82);
+}
+
+.hero-launch-btn[data-hover-theme="oioi-blue"]:not(:disabled):hover
+  .start-btn-mascot.mascot-oioi,
+.hero-launch-btn[data-hover-theme="oioi-blue"]:not(:disabled):focus-visible
+  .start-btn-mascot.mascot-oioi,
+.hero-launch-btn:not([data-hover-theme="workbuddy-green"]):not(:disabled):hover
+  .start-btn-mascot.mascot-oioi,
+.hero-launch-btn:not([data-hover-theme="workbuddy-green"]):not(
+    :disabled
+  ):focus-visible
+  .start-btn-mascot.mascot-oioi {
+  opacity: 0.98;
+  transform: translate(0, 0) rotate(-9deg) scale(1);
+}
+
+/* WorkBuddy: original cute white cat-ear robot silhouette */
+.start-btn-mascot.mascot-workbuddy {
+  right: -2px;
+  bottom: -11px;
+  width: 66px;
+  height: 54px;
+  transform: translate(18px, 30px) rotate(4deg) scale(0.82);
+}
+
+.hero-launch-btn[data-hover-theme="workbuddy-green"]:not(:disabled):hover
+  .start-btn-mascot.mascot-workbuddy,
+.hero-launch-btn[data-hover-theme="workbuddy-green"]:not(
+    :disabled
+  ):focus-visible
+  .start-btn-mascot.mascot-workbuddy {
+  opacity: 0.94;
+  transform: translate(0, 0) rotate(-18deg) scale(1);
+}
+
+/* Subtle pop-in delay for the two sparkle dashes above the big O eye */
+.start-btn-mascot .oioi-spark-dashes {
+  transform-box: view-box;
+  transform-origin: 22px 28px;
+  opacity: 0;
+  transform: scale(0.6) translate(4px, 4px);
+  transition:
+    transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) 0.16s,
+    opacity 0.22s ease 0.16s;
+}
+
+.hero-launch-btn:not([data-hover-theme="workbuddy-green"]):not(:disabled):hover
+  .start-btn-mascot.mascot-oioi
+  .oioi-spark-dashes,
+.hero-launch-btn:not([data-hover-theme="workbuddy-green"]):not(
+    :disabled
+  ):focus-visible
+  .start-btn-mascot.mascot-oioi
+  .oioi-spark-dashes {
+  opacity: 1;
+  transform: scale(1) translate(0, 0);
+}
+
+/* Golden inspiration sparkle burst popping off the top-right corner */
+.start-btn-sparkles {
+  position: absolute;
+  top: -18px;
+  right: -18px;
+  width: 64px;
+  height: 38px;
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-6px, 8px) scale(0.5);
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.55));
+  transition:
+    transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.22s ease;
+}
+
+.hero-launch-btn:not(:disabled):hover .start-btn-sparkles,
+.hero-launch-btn:not(:disabled):focus-visible .start-btn-sparkles {
+  opacity: 1;
+  transform: translate(0, 0) scale(1);
+}
+
+/* Warm radial glow halo centered behind the main spark */
+.spark-glow {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 44px;
+  height: 34px;
+  border-radius: 9999px;
+  transform: translate(-50%, -50%) scale(0.3);
+  background: radial-gradient(
+    circle,
+    rgba(254, 249, 195, 0.92) 0%,
+    rgba(250, 204, 21, 0.48) 44%,
+    transparent 74%
+  );
+  opacity: 0;
+}
+
+.hero-launch-btn:not(:disabled):hover .spark-glow,
+.hero-launch-btn:not(:disabled):focus-visible .spark-glow {
+  animation:
+    sparkGlowBurst 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    sparkGlowPulse 1.9s ease-in-out 0.5s infinite;
+}
+
+/* Subtle illuminated golden sheen hugging the curved top-right corner */
+.spark-rim-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  width: 40px;
+  height: 8px;
+  border-radius: 9999px;
+  transform: translateX(-50%) rotate(22deg) scaleX(0.3);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(254, 249, 195, 0.95) 0%,
+    rgba(250, 204, 21, 0.36) 56%,
+    transparent 78%
+  );
+  opacity: 0;
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease;
+}
+
+.hero-launch-btn:not(:disabled):hover .spark-rim-glow,
+.hero-launch-btn:not(:disabled):focus-visible .spark-rim-glow {
+  opacity: 1;
+  transform: translateX(-50%) rotate(22deg) scaleX(1);
+}
+
+/* Bursting golden light rays expanding from center of main star */
+.spark-rays {
+  transform-box: view-box;
+  transform-origin: 32px 20px;
+  opacity: 0;
+  transform: scale(0.25);
+}
+
+.hero-launch-btn:not(:disabled):hover .spark-rays,
+.hero-launch-btn:not(:disabled):focus-visible .spark-rays {
+  animation: sparkRayBurst 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.03s forwards;
+}
+
+/* Four-point golden stars */
+.spark-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  transform: scale(0) rotate(-18deg);
+}
+
+.hero-launch-btn:not(:disabled):hover .spark-main,
+.hero-launch-btn:not(:disabled):focus-visible .spark-main {
+  animation:
+    sparkPopMain 0.44s cubic-bezier(0.34, 1.56, 0.64, 1) 0.02s forwards,
+    sparkTwinkleMain 1.85s ease-in-out 0.48s infinite;
+}
+
+.hero-launch-btn:not(:disabled):hover .spark-sub-left,
+.hero-launch-btn:not(:disabled):focus-visible .spark-sub-left {
+  animation:
+    sparkPopSub 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) 0.1s forwards,
+    sparkTwinkleSub 1.7s ease-in-out 0.55s infinite;
+}
+
+.hero-launch-btn:not(:disabled):hover .spark-sub-right,
+.hero-launch-btn:not(:disabled):focus-visible .spark-sub-right {
+  animation:
+    sparkPopSub 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) 0.16s forwards,
+    sparkTwinkleSub 2.1s ease-in-out 0.62s infinite;
+}
+
+/* Tiny floating golden light specks */
+.spark-mote {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  transform: scale(0);
+}
+
+.hero-launch-btn:not(:disabled):hover .mote-1,
+.hero-launch-btn:not(:disabled):focus-visible .mote-1 {
+  animation: sparkMoteFloatA 1.5s ease-out 0.08s infinite;
+}
+
+.hero-launch-btn:not(:disabled):hover .mote-2,
+.hero-launch-btn:not(:disabled):focus-visible .mote-2 {
+  animation: sparkMoteFloatB 1.65s ease-out 0.22s infinite;
+}
+
+.hero-launch-btn:not(:disabled):hover .mote-3,
+.hero-launch-btn:not(:disabled):focus-visible .mote-3 {
+  animation: sparkMoteFloatA 1.8s ease-out 0.36s infinite;
+}
+
+.hero-launch-btn:not(:disabled):hover .mote-4,
+.hero-launch-btn:not(:disabled):focus-visible .mote-4 {
+  animation: sparkMoteFloatB 1.55s ease-out 0.16s infinite;
+}
+
+@keyframes sparkGlowBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  55% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+  100% {
+    opacity: 0.78;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+}
+
+@keyframes sparkGlowPulse {
+  0%,
+  100% {
+    opacity: 0.68;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(1.14);
+  }
+}
+
+@keyframes sparkRayBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.28);
+  }
+  32% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+}
+
+@keyframes sparkPopMain {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(-26deg);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.18) rotate(6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes sparkTwinkleMain {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.86;
+    transform: scale(0.84) rotate(8deg);
+  }
+}
+
+@keyframes sparkPopSub {
+  0% {
+    opacity: 0;
+    transform: scale(0) rotate(20deg);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1.22) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes sparkTwinkleSub {
+  0%,
+  100% {
+    opacity: 0.96;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.55) rotate(-10deg);
+  }
+}
+
+@keyframes sparkMoteFloatA {
+  0% {
+    opacity: 0;
+    transform: translate(0, 5px) scale(0.4);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(-2px, -1px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-5px, -10px) scale(0.25);
+  }
+}
+
+@keyframes sparkMoteFloatB {
+  0% {
+    opacity: 0;
+    transform: translate(0, 5px) scale(0.4);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(2px, -1px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(5px, -9px) scale(0.25);
+  }
+}
+
+/* Play icon box & arrow color transitions matching hover state */
+.start-btn-play-badge {
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(252, 211, 77, 0.35);
+  color: #f7d47a;
+  transition:
+    background-color 0.32s ease,
+    border-color 0.32s ease,
+    color 0.32s ease,
+    transform 0.32s ease;
+}
+
+.hero-launch-btn:not(:disabled):hover .start-btn-play-badge,
+.hero-launch-btn:not(:disabled):focus-visible .start-btn-play-badge {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.48);
+  color: #ffffff;
+  transform: scale(1.04);
+}
+
+.start-btn-arrow {
+  color: #f7d47a;
+  transition:
+    color 0.32s ease,
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-launch-btn:not(:disabled):hover .start-btn-arrow,
+.hero-launch-btn:not(:disabled):focus-visible .start-btn-arrow {
+  color: #ffffff;
+  transform: translateX(3px);
 }
 
 .quota-refill-glow {

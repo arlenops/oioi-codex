@@ -1,4 +1,9 @@
-import { fillCodexCatalogModel } from "@/components/providers/forms/modelMetadataFill";
+import {
+  CODEX_REASONING_LEVELS,
+  DEFAULT_CODEX_ULTRA_REASONING_LEVELS,
+  ensureCodexUltraReasoningLevels,
+  fillCodexCatalogModel,
+} from "@/components/providers/forms/modelMetadataFill";
 import { codexPresetModelSources } from "@/config/presetModelMetadata";
 import type {
   OiOiModelPricingView,
@@ -9,16 +14,11 @@ import { fetchModelsDev, type ModelsDevResponse } from "@/lib/modelsDev";
 import type { CodexCatalogModel } from "@/types";
 import type { AppMode } from "@/types/proxy";
 
-export const CODEX_REASONING_LEVELS = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-  "ultra",
-] as const;
+export {
+  CODEX_REASONING_LEVELS,
+  DEFAULT_CODEX_ULTRA_REASONING_LEVELS,
+  ensureCodexUltraReasoningLevels,
+};
 
 const MODELS_DEV_TTL_MS = 60 * 60 * 1000;
 const FALLBACK_BASE_URL = "https://api.oioibot.com/v1";
@@ -224,18 +224,53 @@ export function sameModelIdSet(
   return true;
 }
 
+export function catalogReasoningLevelsEqual(
+  a?: readonly string[],
+  b?: readonly string[],
+): boolean {
+  const listA = a ?? [];
+  const listB = b ?? [];
+  if (listA.length !== listB.length) return false;
+  return listA.every((item, idx) => item === listB[idx]);
+}
+
+export function hasCatalogReasoningUpgrade(
+  existingEntries: readonly CodexCatalogModel[],
+  nextEntries: readonly CodexCatalogModel[],
+): boolean {
+  const existingById = new Map<string, CodexCatalogModel>();
+  for (const entry of existingEntries) {
+    const id = entry.model?.trim();
+    if (id && !existingById.has(id)) {
+      existingById.set(id, entry);
+    }
+  }
+  return nextEntries.some((next) => {
+    const id = next.model?.trim();
+    if (!id) return false;
+    const prev = existingById.get(id);
+    if (!prev) return true;
+    return !catalogReasoningLevelsEqual(
+      prev.reasoningLevels,
+      next.reasoningLevels,
+    );
+  });
+}
+
 export function buildCatalogEntriesForSave({
   selectedIds,
   defaultModel,
   existingEntries,
   baseUrl,
   modelsDev,
+  bootstrapModels,
 }: {
   selectedIds: readonly string[];
   defaultModel: string;
   existingEntries?: readonly CodexCatalogModel[];
   baseUrl?: string;
   modelsDev?: ModelsDevResponse;
+  bootstrapModels?: readonly string[];
 }): CodexCatalogModel[] {
   const existingById = new Map<string, CodexCatalogModel>();
   for (const entry of existingEntries ?? []) {
@@ -276,10 +311,28 @@ export function buildCatalogEntriesForSave({
       presets,
       modelsDev,
     });
-    if (!metadata) {
-      return baseRow;
+    const row = metadata
+      ? fillCodexCatalogModel(baseRow, metadata, CODEX_REASONING_LEVELS)
+      : baseRow;
+
+    if (
+      isCodexSeriesModel(id, bootstrapModels) &&
+      !isUnsupportedCodexModel(id) &&
+      metadata?.reasoning !== false
+    ) {
+      const upgradedLevels = ensureCodexUltraReasoningLevels(
+        row.reasoningLevels,
+        CODEX_REASONING_LEVELS,
+      );
+      if (upgradedLevels && upgradedLevels.length > 0) {
+        return {
+          ...row,
+          reasoningLevels: upgradedLevels,
+        };
+      }
     }
-    return fillCodexCatalogModel(baseRow, metadata, CODEX_REASONING_LEVELS);
+
+    return row;
   });
 }
 

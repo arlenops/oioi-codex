@@ -110,7 +110,10 @@ import { useCommittableRef } from "@/hooks/useLatestRef";
 import { useModelMetadataFill } from "@/hooks/useModelMetadataFill";
 import { codexPresetModelSources } from "@/config/presetModelMetadata";
 import {
+  CODEX_REASONING_LEVELS,
+  DEFAULT_CODEX_ULTRA_REASONING_LEVELS,
   fillCodexCatalogModel,
+  isCodexUltraDefaultModel,
   metadataFilledAnything,
 } from "./modelMetadataFill";
 import { normalizeEnabledCodexChatEffortParam } from "./helpers/codexChatReasoning";
@@ -422,19 +425,6 @@ function catalogRowsMatchModels(
     );
   });
 }
-
-// Reasoning effort levels Codex understands, in ascending depth order. The
-// backend drops unknown values, so the UI only offers canonical ones.
-const CODEX_REASONING_LEVELS = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-  "ultra",
-] as const;
 
 // Select value standing for "don't write the effort key" (Radix Select items
 // can't use an empty string). Shared by the main and subagent effort pickers.
@@ -1151,7 +1141,32 @@ export function CodexFormFields({
           );
           return true;
         },
-        { silent },
+        {
+          silent,
+          onMissing: () => {
+            if (!isCodexUltraDefaultModel(modelId)) return;
+            const rows = catalogRowsRef.current;
+            const current = rows.find((row) => row.rowId === rowId);
+            if (
+              current?.model.trim() !== modelId ||
+              current.reasoningLevels?.length
+            ) {
+              return;
+            }
+            commitCatalogRows(
+              rows.map((row) =>
+                row.rowId === rowId
+                  ? {
+                      ...row,
+                      reasoningLevels: [
+                        ...DEFAULT_CODEX_ULTRA_REASONING_LEVELS,
+                      ],
+                    }
+                  : row,
+              ),
+            );
+          },
+        },
       ),
     [catalogRowsRef, commitCatalogRows, fillModelMetadata],
   );
@@ -1907,6 +1922,16 @@ export function CodexFormFields({
                           model: event.target.value,
                         })
                       }
+                      onBlur={(event) => {
+                        const trimmed = event.target.value.trim();
+                        if (
+                          trimmed &&
+                          !row.reasoningLevels?.length &&
+                          isCodexUltraDefaultModel(trimmed)
+                        ) {
+                          fillCatalogRowMetadata(row.rowId, trimmed, true);
+                        }
+                      }}
                       placeholder={t("codexConfig.catalogModelPlaceholder", {
                         defaultValue: "例如: deepseek-v4-flash",
                       })}

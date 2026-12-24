@@ -609,10 +609,18 @@ describe("OiOiAccountPanel", () => {
     );
     const guideDialog = screen.getByTestId("oioi-quick-guide-dialog");
     expect(guideDialog).toBeInTheDocument();
-    expect(guideDialog).toHaveAttribute("data-tour-step", "quota-card");
+    expect(guideDialog).toHaveAttribute("data-tour-step", "mode-tabs");
     expect(
       screen.getByText("oioiAccount.quickGuideTitle:OiOi-Codex"),
     ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.quickGuideNext" }),
+    );
+    expect(screen.getByTestId("oioi-quick-guide-dialog")).toHaveAttribute(
+      "data-tour-step",
+      "quota-card",
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "oioiAccount.quickGuideNext" }),
@@ -2006,5 +2014,242 @@ describe("OiOiAccountPanel", () => {
       ),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/new[- ]?api/i);
+  });
+
+  it("switches between Codex and WorkBuddy access modes with placeholder launchpad and themed CTA", async () => {
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const codexTab = screen.getByRole("button", {
+      name: "oioiAccount.codexAccessMode",
+    });
+    const wbTab = screen.getByRole("button", {
+      name: "oioiAccount.workbuddyAccessMode",
+    });
+    expect(codexTab).toHaveAttribute("aria-pressed", "true");
+    expect(wbTab).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("button", { name: "oioiAccount.launchNow" }),
+    ).toHaveAttribute("data-hover-theme", "oioi-blue");
+
+    fireEvent.click(wbTab);
+    expect(wbTab).toHaveAttribute("aria-pressed", "true");
+    expect(codexTab).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByText("oioiAccount.workbuddyLaunchpadTitle"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.workbuddyReadyBadge"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.workbuddyQuotaShareHint"),
+    ).toBeInTheDocument();
+
+    const wbLaunchBtn = screen.getByRole("button", {
+      name: "oioiAccount.launchWorkbuddyClient",
+    });
+    expect(wbLaunchBtn).toHaveAttribute("data-hover-theme", "workbuddy-green");
+    fireEvent.click(wbLaunchBtn);
+    expect(mocks.openDesktopApp).not.toHaveBeenCalled();
+    expect(mocks.toastInfo).toHaveBeenCalledWith(
+      "oioiAccount.workbuddyComingSoonToast",
+    );
+
+    fireEvent.click(codexTab);
+    expect(codexTab).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("oioiAccount.launchpadTitle")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "oioiAccount.launchNow" }),
+    ).toHaveAttribute("data-hover-theme", "oioi-blue");
+  });
+
+  it("toggles Codex extended mode inline inside the model bar and shows Edit models only when active", async () => {
+    const onToggleExtendedMode = vi.fn();
+    const { rerender } = render(
+      <OiOiAccountPanel
+        codexAppMode="direct"
+        onToggleExtendedMode={onToggleExtendedMode}
+      />,
+    );
+    await flushTimers();
+
+    const toggle = screen.getByTestId("codex-extended-mode-toggle");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.queryByText("oioiAccount.modelConfigAddPill"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(onToggleExtendedMode).toHaveBeenCalledWith(true);
+
+    rerender(
+      <OiOiAccountPanel
+        codexAppMode="route"
+        onToggleExtendedMode={onToggleExtendedMode}
+      />,
+    );
+    expect(screen.getByTestId("codex-extended-mode-toggle")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.getByText("oioiAccount.modelConfigAddPill"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("codex-extended-mode-toggle"));
+    expect(onToggleExtendedMode).toHaveBeenLastCalledWith(false);
+  });
+
+  it("renders persistent flat underwater bubbles, bursts bubbles on tank click, pops surface ripples, and cleans up", async () => {
+    const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    try {
+      const { container } = render(<OiOiAccountPanel />);
+      await flushTimers();
+
+      const persistentLayer = container.querySelector(
+        '[data-underwater-bubbles="persistent"]',
+      );
+      const burstLayer = container.querySelector(
+        '[data-underwater-bubbles="burst"]',
+      );
+      const ripplesLayer = container.querySelector("[data-underwater-ripples]");
+      expect(
+        persistentLayer?.querySelectorAll(".underwater-bubble"),
+      ).toHaveLength(8);
+      expect(burstLayer?.querySelectorAll(".underwater-bubble")).toHaveLength(
+        0,
+      );
+
+      const tank = container.querySelector('[data-quota-layout="single"]');
+      expect(tank).not.toBeNull();
+      fireEvent.click(tank!, { clientX: 120 });
+      expect(
+        burstLayer?.querySelectorAll(".underwater-bubble").length,
+      ).toBeGreaterThanOrEqual(2);
+
+      // With Math.random() = 0.5, duration = 4.15s, i=1 delay = 0.14s -> ripple spawns at ~3518ms
+      await flushTimers(3800);
+      expect(
+        ripplesLayer?.querySelectorAll(".surface-pop-ring").length,
+      ).toBeGreaterThanOrEqual(1);
+
+      // Advance past bubble + ripple cleanup timeouts
+      await flushTimers(4000);
+      expect(burstLayer?.querySelectorAll(".underwater-bubble")).toHaveLength(
+        0,
+      );
+      expect(ripplesLayer?.querySelectorAll(".surface-pop-ring")).toHaveLength(
+        0,
+      );
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
+
+  it("stows exhausted unexpired plans in a floating drawer while keeping available plans active", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const availableSub: OiOiActiveSubscriptionItem = {
+      id: 501,
+      planId: 50,
+      planTitle: "体验周卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 5_000_000,
+      amountUsedUnits: 500_000,
+      amountRemainUnits: 4_500_000,
+      totalUsd: 10,
+      usedUsd: 1,
+      remainingUsd: 9,
+      startTime: nowSec - 86400,
+      endTime: nowSec + 6 * 86400,
+      lastResetTime: 0,
+      nextResetTime: 0,
+      durationUnit: "day",
+      durationValue: 7,
+      quotaResetPeriod: "never",
+      allowWalletOverflow: false,
+    };
+    const exhaustedSub: OiOiActiveSubscriptionItem = {
+      id: 502,
+      planId: 51,
+      planTitle: "旧体验卡",
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: 5_000_000,
+      amountUsedUnits: 5_000_000,
+      amountRemainUnits: 0,
+      totalUsd: 10,
+      usedUsd: 10,
+      remainingUsd: 0,
+      startTime: nowSec - 5 * 86400,
+      endTime: nowSec + 2 * 86400,
+      lastResetTime: 0,
+      nextResetTime: 0,
+      durationUnit: "day",
+      durationValue: 7,
+      quotaResetPeriod: "never",
+      allowWalletOverflow: false,
+    };
+
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 2,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 20,
+          usedUsd: 11,
+          remainingUsd: 9,
+          totalQuotaUnits: 10_000_000,
+          usedQuotaUnits: 5_500_000,
+          remainQuotaUnits: 4_500_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "体验周卡",
+          primaryEndTime: availableSub.endTime,
+          activeSubscriptions: [availableSub, exhaustedSub],
+        },
+      }),
+    );
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    // Available count badge reflects 1 available plan, and exhausted plan is stowed
+    expect(
+      screen.getByText("oioiAccount.activePlanCount:1"),
+    ).toBeInTheDocument();
+    const stowedTrigger = screen.getByRole("button", {
+      name: /oioiAccount\.stowedExhaustedButton/,
+    });
+    expect(stowedTrigger).toHaveTextContent("1");
+    expect(screen.getByRole("tab", { name: "体验周卡" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: "旧体验卡" }),
+    ).not.toBeInTheDocument();
+
+    // Open drawer and preview exhausted plan
+    fireEvent.click(stowedTrigger);
+    expect(screen.getByTestId("stowed-plans-popover")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.stowedPreview" }),
+    );
+    expect(
+      screen.queryByTestId("stowed-plans-popover"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.emptyTankDepletedHint"),
+    ).toBeInTheDocument();
+
+    // Return to available plan from empty tank overlay
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "oioiAccount.emptyTankReturnAvailable",
+      }),
+    );
+    expect(
+      screen.queryByText("oioiAccount.emptyTankDepletedHint"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("$9.00")).toBeInTheDocument();
   });
 });

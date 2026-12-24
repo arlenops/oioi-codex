@@ -1,4 +1,10 @@
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+
+export interface QuotaWaterBurstRequest {
+  nonce: number;
+  originLeftPct?: number;
+  count?: number;
+}
 
 export interface OiOiQuotaWaterLayerProps {
   availablePct: number;
@@ -7,6 +13,7 @@ export interface OiOiQuotaWaterLayerProps {
   barId: "weekly" | "total";
   refilling?: boolean;
   animationCycle?: number;
+  burstRequest?: QuotaWaterBurstRequest | null;
 }
 
 export const QUOTA_WATER_FULL_THRESHOLD_PCT = 99.5;
@@ -53,56 +60,146 @@ const LIQUID_PALETTE = {
       "linear-gradient(125deg, #059669 0%, #10b981 36%, #14b8a6 70%, #06b6d4 100%)",
     waveStops: ["#10b981", "#14b8a6", "#2dd4bf"],
     waveBackFill: "rgba(20, 184, 166, 0.36)",
-    starGlow: "rgba(167, 243, 208, 0.92)",
   },
   blue: {
     liquidGradient:
       "linear-gradient(125deg, #2563eb 0%, #3b82f6 38%, #6366f1 74%, #7c3aed 100%)",
     waveStops: ["#3b82f6", "#6366f1", "#818cf8"],
     waveBackFill: "rgba(99, 102, 241, 0.34)",
-    starGlow: "rgba(199, 210, 254, 0.92)",
   },
   red: {
     liquidGradient:
       "linear-gradient(125deg, #dc2626 0%, #ef4444 45%, #f97316 100%)",
     waveStops: ["#ef4444", "#f43f5e", "#fb923c"],
     waveBackFill: "rgba(239, 68, 68, 0.34)",
-    starGlow: "rgba(254, 202, 202, 0.9)",
   },
 } as const;
 
-const COMPACT_STAR_SEEDS = [
-  { l: 14, b: 18, s: 2.5, d: 2.8, dl: 0.1 },
-  { l: 28, b: 48, s: 3.5, d: 3.4, dl: 0.9 },
-  { l: 44, b: 26, s: 2.2, d: 2.5, dl: 0.4 },
-  { l: 58, b: 60, s: 3.0, d: 3.9, dl: 1.4 },
-  { l: 74, b: 32, s: 2.6, d: 3.1, dl: 0.6 },
-  { l: 86, b: 54, s: 3.2, d: 3.6, dl: 1.8 },
-] as const;
+interface FlatBubblePreset {
+  left: number;
+  size: number;
+  duration: number;
+  delay: number;
+  sway: number;
+  opacity: number;
+  micro: boolean;
+  anim: "bubbleRiseSwayA" | "bubbleRiseSwayB";
+}
 
-const WIDE_STAR_SEEDS = [
-  { l: 10, b: 22, s: 2.6, d: 2.9, dl: 0.2 },
-  { l: 21, b: 56, s: 3.8, d: 3.6, dl: 0.8 },
-  { l: 33, b: 30, s: 2.2, d: 2.5, dl: 1.3 },
-  { l: 46, b: 64, s: 3.2, d: 3.8, dl: 0.5 },
-  { l: 57, b: 24, s: 2.8, d: 3.0, dl: 1.7 },
-  { l: 69, b: 52, s: 3.6, d: 3.5, dl: 0.3 },
-  { l: 81, b: 36, s: 2.4, d: 2.7, dl: 1.1 },
-  { l: 90, b: 60, s: 3.2, d: 3.4, dl: 1.9 },
-] as const;
+// 8 calm persistent bubbles matching the minimalist flat prototype:
+// 3 solid translucent micro dots + 5 thin outlined rings
+const FLAT_BUBBLE_PRESETS: readonly FlatBubblePreset[] = [
+  {
+    left: 10,
+    size: 5,
+    duration: 13.6,
+    delay: -2.4,
+    sway: 4,
+    opacity: 0.44,
+    micro: true,
+    anim: "bubbleRiseSwayA",
+  },
+  {
+    left: 22,
+    size: 9,
+    duration: 15.2,
+    delay: -8.6,
+    sway: 5,
+    opacity: 0.46,
+    micro: false,
+    anim: "bubbleRiseSwayB",
+  },
+  {
+    left: 36,
+    size: 6,
+    duration: 11.8,
+    delay: -4.1,
+    sway: 4,
+    opacity: 0.42,
+    micro: true,
+    anim: "bubbleRiseSwayA",
+  },
+  {
+    left: 49,
+    size: 11,
+    duration: 14.8,
+    delay: -10.3,
+    sway: 6,
+    opacity: 0.4,
+    micro: false,
+    anim: "bubbleRiseSwayB",
+  },
+  {
+    left: 62,
+    size: 7,
+    duration: 12.6,
+    delay: -1.5,
+    sway: 4,
+    opacity: 0.48,
+    micro: false,
+    anim: "bubbleRiseSwayA",
+  },
+  {
+    left: 74,
+    size: 5,
+    duration: 10.4,
+    delay: -6.8,
+    sway: 3,
+    opacity: 0.44,
+    micro: true,
+    anim: "bubbleRiseSwayB",
+  },
+  {
+    left: 84,
+    size: 10,
+    duration: 15.6,
+    delay: -12.0,
+    sway: 5,
+    opacity: 0.38,
+    micro: false,
+    anim: "bubbleRiseSwayA",
+  },
+  {
+    left: 93,
+    size: 7,
+    duration: 13.2,
+    delay: -5.2,
+    sway: 4,
+    opacity: 0.42,
+    micro: false,
+    anim: "bubbleRiseSwayB",
+  },
+];
 
-const COMPACT_CROSS_SEEDS = [
-  { l: 36, b: 56, s: 9, d: 3.6, dl: 0.6 },
-  { l: 78, b: 44, s: 8, d: 4.1, dl: 1.5 },
-] as const;
-
-const WIDE_CROSS_SEEDS = [
-  { l: 27, b: 44, s: 10, d: 3.5, dl: 0.4 },
-  { l: 63, b: 62, s: 9, d: 4.0, dl: 1.2 },
-  { l: 85, b: 28, s: 8, d: 3.3, dl: 1.8 },
-] as const;
+// Evenly spaced 6 bubbles for compact dual-tank cards
+const COMPACT_FLAT_BUBBLE_PRESETS: readonly FlatBubblePreset[] = [
+  FLAT_BUBBLE_PRESETS[0],
+  FLAT_BUBBLE_PRESETS[1],
+  FLAT_BUBBLE_PRESETS[3],
+  FLAT_BUBBLE_PRESETS[4],
+  FLAT_BUBBLE_PRESETS[5],
+  FLAT_BUBBLE_PRESETS[6],
+];
 
 const REFILL_BUBBLE_LEFTS = [16, 28, 42, 55, 68, 80] as const;
+
+interface BurstBubble {
+  id: number;
+  leftPct: number;
+  size: number;
+  duration: number;
+  delay: number;
+  sway: number;
+  opacity: number;
+  micro: boolean;
+  anim: "bubbleRiseSwayA" | "bubbleRiseSwayB";
+}
+
+interface SurfaceRipple {
+  id: number;
+  leftPct: number;
+  size: number;
+}
 
 export function OiOiQuotaWaterLayer({
   availablePct,
@@ -111,11 +208,95 @@ export function OiOiQuotaWaterLayer({
   barId,
   refilling = false,
   animationCycle = 0,
+  burstRequest = null,
 }: OiOiQuotaWaterLayerProps) {
   const gradUid = useId().replace(/:/g, "");
   const { clampedPct, isEmpty, isFull, visualHeightPct } =
     computeQuotaWaterMetrics(availablePct);
   const [rising, setRising] = useState(false);
+  const [burstBubbles, setBurstBubbles] = useState<BurstBubble[]>([]);
+  const [surfaceRipples, setSurfaceRipples] = useState<SurfaceRipple[]>([]);
+
+  const timersRef = useRef<Set<number>>(new Set());
+  const nextIdRef = useRef(1);
+  const prevCycleRef = useRef(animationCycle);
+  const prevRefillingRef = useRef(refilling);
+  const lastBurstNonceRef = useRef(0);
+
+  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current.delete(id);
+      fn();
+    }, ms);
+    timersRef.current.add(id);
+    return id;
+  }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const id of timers) {
+        window.clearTimeout(id);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const spawnBubbleBurst = useCallback(
+    (count = 4, originLeftPct = 50) => {
+      if (isEmpty) return;
+      const total = Math.max(2, Math.min(6, Math.round(count)));
+      const created: BurstBubble[] = [];
+      for (let i = 0; i < total; i++) {
+        const isMicro = i % 2 === 0;
+        const spread = (Math.random() - 0.5) * 20;
+        const leftPct = Math.max(6, Math.min(94, originLeftPct + spread));
+        const size = isMicro ? 4 + Math.random() * 2.5 : 7 + Math.random() * 4;
+        const duration = 3.2 + Math.random() * 1.9;
+        const delay = i * 0.14;
+        const sway = Number((3 + Math.random() * 4).toFixed(1));
+        const id = nextIdRef.current++;
+
+        created.push({
+          id,
+          leftPct: Number(leftPct.toFixed(1)),
+          size: Number(size.toFixed(1)),
+          duration: Number(duration.toFixed(2)),
+          delay: Number(delay.toFixed(2)),
+          sway,
+          opacity: isMicro ? 0.52 : 0.48,
+          micro: isMicro,
+          anim: i % 2 === 0 ? "bubbleRiseSwayA" : "bubbleRiseSwayB",
+        });
+
+        if (i === 1 || i === total - 1) {
+          const rippleDelayMs = Math.round((duration + delay) * 820);
+          const rippleSize = isMicro ? 10 : 14;
+          const clampedLeft = Math.max(4, Math.min(96, leftPct));
+          scheduleTimeout(() => {
+            const rippleId = nextIdRef.current++;
+            setSurfaceRipples((prev) => [
+              ...prev,
+              { id: rippleId, leftPct: clampedLeft, size: rippleSize },
+            ]);
+            scheduleTimeout(() => {
+              setSurfaceRipples((prev) =>
+                prev.filter((r) => r.id !== rippleId),
+              );
+            }, 1350);
+          }, rippleDelayMs);
+        }
+
+        const removeDelayMs = Math.round((duration + delay) * 1000) + 300;
+        scheduleTimeout(() => {
+          setBurstBubbles((prev) => prev.filter((b) => b.id !== id));
+        }, removeDelayMs);
+      }
+
+      setBurstBubbles((prev) => [...prev, ...created]);
+    },
+    [isEmpty, scheduleTimeout],
+  );
 
   useEffect(() => {
     if (animationCycle <= 0 || isEmpty) {
@@ -131,6 +312,34 @@ export function OiOiQuotaWaterLayer({
     };
   }, [animationCycle, isEmpty]);
 
+  useEffect(() => {
+    const prevCycle = prevCycleRef.current;
+    prevCycleRef.current = animationCycle;
+    if (!isEmpty && animationCycle > 1 && animationCycle !== prevCycle) {
+      spawnBubbleBurst(5, 50);
+    }
+  }, [animationCycle, isEmpty, spawnBubbleBurst]);
+
+  useEffect(() => {
+    const prevRefilling = prevRefillingRef.current;
+    prevRefillingRef.current = refilling;
+    if (!isEmpty && refilling && !prevRefilling) {
+      spawnBubbleBurst(5, 50);
+    }
+  }, [isEmpty, refilling, spawnBubbleBurst]);
+
+  useEffect(() => {
+    if (!burstRequest || burstRequest.nonce <= 0) return;
+    if (burstRequest.nonce === lastBurstNonceRef.current) return;
+    lastBurstNonceRef.current = burstRequest.nonce;
+    if (!isEmpty) {
+      spawnBubbleBurst(
+        burstRequest.count ?? 4,
+        burstRequest.originLeftPct ?? 50,
+      );
+    }
+  }, [burstRequest, isEmpty, spawnBubbleBurst]);
+
   const effectiveTheme: "emerald" | "blue" | "red" =
     clampedPct < 20 ? "red" : theme;
   const palette = LIQUID_PALETTE[effectiveTheme];
@@ -142,8 +351,9 @@ export function OiOiQuotaWaterLayer({
     : isFull
       ? "calc(100% + 30px)"
       : `calc(${visualHeightPct.toFixed(1)}% + 28px)`;
-  const starSeeds = compact ? COMPACT_STAR_SEEDS : WIDE_STAR_SEEDS;
-  const crossSeeds = compact ? COMPACT_CROSS_SEEDS : WIDE_CROSS_SEEDS;
+  const persistentBubbles = compact
+    ? COMPACT_FLAT_BUBBLE_PRESETS
+    : FLAT_BUBBLE_PRESETS;
 
   return (
     <div
@@ -209,43 +419,61 @@ export function OiOiQuotaWaterLayer({
           style={{ backgroundImage: palette.liquidGradient }}
         >
           <div className="liquid-aurora-sheen pointer-events-none absolute inset-y-0 -inset-x-1/4 bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+          {/* Subtle bottom gradient tint for crisp white numeral legibility */}
           {!isEmpty ? (
-            <div className="pointer-events-none absolute inset-0 overflow-hidden">
-              {starSeeds.map((st, idx) => (
-                <span
-                  key={idx}
-                  className="liquid-star-dot"
-                  style={{
-                    left: `${st.l}%`,
-                    bottom: `${st.b}%`,
-                    width: `${st.s}px`,
-                    height: `${st.s}px`,
-                    boxShadow: `0 0 ${st.s * 2.6}px ${palette.starGlow}`,
-                    animationDuration: `${st.d}s`,
-                    animationDelay: `${st.dl}s`,
-                  }}
-                />
-              ))}
-              {crossSeeds.map((cr, idx) => (
-                <svg
-                  key={idx}
-                  className="liquid-star-cross"
-                  style={{
-                    left: `${cr.l}%`,
-                    bottom: `${cr.b}%`,
-                    width: `${cr.s}px`,
-                    height: `${cr.s}px`,
-                    filter: `drop-shadow(0 0 4px ${palette.starGlow})`,
-                    animationDuration: `${cr.d}s`,
-                    animationDelay: `${cr.dl}s`,
-                  }}
-                  viewBox="0 0 16 16"
-                  fill="currentColor"
-                >
-                  <path d="M8 0L9.5 6.5L16 8L9.5 9.5L8 16L6.5 9.5L0 8L6.5 6.5L8 0Z" />
-                </svg>
-              ))}
-            </div>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/15 to-transparent" />
+          ) : null}
+
+          {!isEmpty ? (
+            <>
+              <div
+                data-underwater-bubbles="persistent"
+                className="pointer-events-none absolute inset-0 overflow-hidden"
+              >
+                {persistentBubbles.map((b, idx) => (
+                  <span
+                    key={idx}
+                    className={
+                      b.micro
+                        ? "underwater-bubble bubble-micro"
+                        : "underwater-bubble"
+                    }
+                    style={{
+                      left: `${b.left}%`,
+                      width: `${b.size}px`,
+                      height: `${b.size}px`,
+                      ["--b-sway" as string]: `${b.sway}px`,
+                      ["--b-opacity" as string]: String(b.opacity),
+                      animation: `${b.anim} ${b.duration}s ease-in-out ${b.delay}s infinite`,
+                    }}
+                  />
+                ))}
+              </div>
+
+              <div
+                data-underwater-bubbles="burst"
+                className="pointer-events-none absolute inset-0 overflow-hidden"
+              >
+                {burstBubbles.map((b) => (
+                  <span
+                    key={b.id}
+                    className={
+                      b.micro
+                        ? "underwater-bubble bubble-micro"
+                        : "underwater-bubble"
+                    }
+                    style={{
+                      left: `${b.leftPct}%`,
+                      width: `${b.size}px`,
+                      height: `${b.size}px`,
+                      ["--b-sway" as string]: `${b.sway}px`,
+                      ["--b-opacity" as string]: String(b.opacity),
+                      animation: `${b.anim} ${b.duration}s ease-out ${b.delay}s forwards`,
+                    }}
+                  />
+                ))}
+              </div>
+            </>
           ) : null}
 
           {(rising || refilling) && !isEmpty ? (
@@ -266,6 +494,26 @@ export function OiOiQuotaWaterLayer({
             </div>
           ) : null}
         </div>
+
+        {/* Waterline ripple rings when larger burst bubbles pop */}
+        {!isEmpty ? (
+          <div
+            data-underwater-ripples=""
+            className="pointer-events-none absolute inset-x-0 top-0 h-2"
+          >
+            {surfaceRipples.map((ring) => (
+              <span
+                key={ring.id}
+                className="surface-pop-ring"
+                style={{
+                  left: `calc(${ring.leftPct}% - ${ring.size / 2}px)`,
+                  width: `${ring.size}px`,
+                  height: `${Math.round(ring.size * 0.45)}px`,
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

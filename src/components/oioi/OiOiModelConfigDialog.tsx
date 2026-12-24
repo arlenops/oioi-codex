@@ -590,6 +590,7 @@ export function OiOiModelConfigDialog({
         existingEntries: managedCatalogEntries,
         baseUrl: managedBaseUrl,
         modelsDev: modelsDevRef.current,
+        bootstrapModels,
       });
 
       const res = await oioiAccountApi.saveModelConfig({
@@ -765,6 +766,7 @@ export function OiOiModelConfigDialog({
               existingEntries: managedCatalogEntries,
               baseUrl: managedBaseUrl,
               modelsDev: modelsDevRef.current,
+              bootstrapModels,
             })
           : null;
 

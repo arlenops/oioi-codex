@@ -34,6 +34,9 @@ export interface TicketsPageProps {
   authenticated: boolean;
   initialCategory?: OiOiPortalTicketCategory;
   categoryNonce?: number;
+  initialTab?: "submit" | "inbox";
+  initialInboxFilter?: "all" | "tickets" | "broadcasts";
+  navigationNonce?: number;
   onRequestLogin: () => void;
   onAuthStateChange?: (authenticated: boolean) => void;
   onUnreadCountChange?: (count: number) => void;
@@ -76,6 +79,9 @@ export function TicketsPage({
   authenticated,
   initialCategory = "agent",
   categoryNonce = 0,
+  initialTab = "submit",
+  initialInboxFilter = "all",
+  navigationNonce = 0,
   onRequestLogin,
   onAuthStateChange,
   onUnreadCountChange,
@@ -90,10 +96,10 @@ export function TicketsPage({
   const [loadingInbox, setLoadingInbox] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"submit" | "inbox">("submit");
+  const [activeTab, setActiveTab] = useState<"submit" | "inbox">(initialTab);
   const [inboxFilter, setInboxFilter] = useState<
     "all" | "tickets" | "broadcasts"
-  >("all");
+  >(initialInboxFilter);
   const [category, setCategory] =
     useState<OiOiPortalTicketCategory>(initialCategory);
   const [content, setContent] = useState("");
@@ -103,6 +109,7 @@ export function TicketsPage({
 
   const markingReadRef = useRef(false);
   const handledNonceRef = useRef(categoryNonce);
+  const handledNavNonceRef = useRef(navigationNonce);
 
   useEffect(() => {
     if (categoryNonce > 0 && categoryNonce !== handledNonceRef.current) {
@@ -141,6 +148,23 @@ export function TicketsPage({
     },
     [onAuthStateChange, onUnreadCountChange, t],
   );
+
+  useEffect(() => {
+    if (navigationNonce > 0 && navigationNonce !== handledNavNonceRef.current) {
+      handledNavNonceRef.current = navigationNonce;
+      setActiveTab(initialTab);
+      setInboxFilter(initialInboxFilter);
+      if (initialTab === "inbox" && sessionReady) {
+        void loadInbox(true);
+      }
+    }
+  }, [
+    navigationNonce,
+    initialTab,
+    initialInboxFilter,
+    sessionReady,
+    loadInbox,
+  ]);
 
   useEffect(() => {
     let cancelled = false;

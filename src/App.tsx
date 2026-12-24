@@ -52,6 +52,7 @@ import {
   showCodexUnifyMigrationFinished,
   type CodexUnifyMigrationFinished,
 } from "@/utils/codexHistorySplitHint";
+import { useModeActions } from "@/hooks/useModeActions";
 import { useLastValidValue } from "@/hooks/useLastValidValue";
 import {
   extractErrorMessage,
@@ -92,7 +93,9 @@ import { ProviderList } from "@/components/providers/ProviderList";
 import {
   CodexModeIcon,
   OIOI_MANAGED_PROVIDER_ID,
+  resolveCodexModeDisplay,
 } from "@/components/providers/codexModeDisplay";
+import { blockedFromRouting } from "@/components/providers/presentation";
 import {
   extractCodexBaseUrl,
   extractCodexModelName,
@@ -108,6 +111,7 @@ import { RefreshAllQuotaButton } from "@/components/settings/auth/RefreshAllQuot
 import { checkToolUpdatesInBackground } from "@/components/apps/useToolManagement";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { OiOiAccountPanel } from "@/components/oioi/OiOiAccountPanel";
+import { OiOiAnnouncementNotice } from "@/components/oioi/OiOiAnnouncementDialog";
 import { OiOiAuthGateScreen } from "@/components/oioi/OiOiAuthGateScreen";
 import { restartCodexDesktop } from "@/components/oioi/desktopLaunchFeedback";
 import {
@@ -310,10 +314,16 @@ function App() {
   const [ticketInitialCategory, setTicketInitialCategory] =
     useState<OiOiPortalTicketCategory>("agent");
   const [ticketCategoryNonce, setTicketCategoryNonce] = useState(0);
+  const [ticketInitialTab, setTicketInitialTab] = useState<"submit" | "inbox">(
+    "submit",
+  );
+  const [ticketInitialInboxFilter, setTicketInitialInboxFilter] = useState<
+    "all" | "tickets" | "broadcasts"
+  >("all");
+  const [ticketNavigationNonce, setTicketNavigationNonce] = useState(0);
   const [connectionStatusSlot, setConnectionStatusSlot] =
     useState<HTMLDivElement | null>(null);
-  const [oioiModeTabsSlot, setOioiModeTabsSlot] =
-    useState<HTMLDivElement | null>(null);
+  const codexModeActions = useModeActions("codex");
   useEffect(() => {
     setProviderSearchOpen(false);
     setProviderSearchTerm("");
@@ -1107,10 +1117,20 @@ function App() {
   };
 
   const openTicketsPage = (category?: OiOiPortalTicketCategory) => {
+    setTicketInitialTab("submit");
+    setTicketInitialInboxFilter("all");
+    setTicketNavigationNonce((n) => n + 1);
     if (category) {
       setTicketInitialCategory(category);
       setTicketCategoryNonce((n) => n + 1);
     }
+    openPage("tickets");
+  };
+
+  const openAnnouncementsPage = () => {
+    setTicketInitialTab("inbox");
+    setTicketInitialInboxFilter("broadcasts");
+    setTicketNavigationNonce((n) => n + 1);
     openPage("tickets");
   };
 
@@ -1840,6 +1860,74 @@ function App() {
       </article>
     ) : undefined;
 
+  const oioiDefaultRouteId = useMemo(() => {
+    if (activeApp !== "codex") return null;
+    const managed = providers[OIOI_MANAGED_PROVIDER_ID];
+    if (managed && !blockedFromRouting("codex", managed)) {
+      return OIOI_MANAGED_PROVIDER_ID;
+    }
+    const providerList = Object.values(providers);
+    const eligible = providerList.filter(
+      (provider) => !blockedFromRouting("codex", provider),
+    );
+    const firstNonOfficial = eligible.find(
+      (candidate) => !isOfficialAccount("codex", candidate),
+    );
+    return firstNonOfficial?.id ?? eligible[0]?.id ?? null;
+  }, [activeApp, providers]);
+
+  const handleToggleCodexExtendedMode = useCallback(
+    async (enabled: boolean) => {
+      if (codexModeActions.pending) return;
+      if (enabled) {
+        const pick = oioiDefaultRouteId;
+        if (!pick) {
+          toast.error(t("mode.toast.failed", { detail: t("mode.noProvider") }));
+          return;
+        }
+        const target = providers[pick];
+        const routeName = target
+          ? resolveCodexModeDisplay(target, t).displayName
+          : t("mode.noProvider");
+        try {
+          await codexModeActions.enter("route", pick, routeName);
+        } catch (error) {
+          toast.error(
+            t("mode.toast.failed", {
+              detail: extractErrorMessage(error) || t("common.unknown"),
+            }),
+          );
+        }
+        return;
+      }
+
+      const directId = codexAppModeView?.directProviderId ?? null;
+      const directTarget = directId ? providers[directId] : undefined;
+      const directName = directTarget
+        ? resolveCodexModeDisplay(directTarget, t).displayName
+        : t("mode.noProvider");
+      try {
+        await codexModeActions.exitToDirect({
+          directProviderId: directId,
+          providerName: directName,
+        });
+      } catch (error) {
+        toast.error(
+          t("mode.toast.failed", {
+            detail: extractErrorMessage(error) || t("common.unknown"),
+          }),
+        );
+      }
+    },
+    [
+      codexAppModeView?.directProviderId,
+      codexModeActions,
+      oioiDefaultRouteId,
+      providers,
+      t,
+    ],
+  );
+
   const renderProviderList = () => {
     if (modeAppId) {
       const startupFailure = startupFailures.find(
@@ -1850,7 +1938,7 @@ function App() {
           key={modeAppId}
           app={modeAppId}
           statusSlot={connectionStatusSlot}
-          modeTabsSlot={modeAppId === "codex" ? oioiModeTabsSlot : null}
+          modeTabsSlot={null}
           preferInlineModeTabs={modeAppId === "codex"}
           oioiVisual={modeAppId === "codex"}
           showModeTabs={showAdvancedModes}
@@ -1878,7 +1966,8 @@ function App() {
                     : undefined
                 }
                 loginRequestNonce={oioiLoginRequestNonce}
-                modeTabsSlotRef={setOioiModeTabsSlot}
+                onToggleExtendedMode={handleToggleCodexExtendedMode}
+                extendedModePending={codexModeActions.pending}
               />
             ) : undefined
           }
@@ -1930,6 +2019,8 @@ function App() {
                   : undefined
               }
               loginRequestNonce={oioiLoginRequestNonce}
+              onToggleExtendedMode={handleToggleCodexExtendedMode}
+              extendedModePending={codexModeActions.pending}
             />
           ) : null}
           <ProviderList
@@ -2146,6 +2237,9 @@ function App() {
             authenticated={oioiAuthenticated === true}
             initialCategory={ticketInitialCategory}
             categoryNonce={ticketCategoryNonce}
+            initialTab={ticketInitialTab}
+            initialInboxFilter={ticketInitialInboxFilter}
+            navigationNonce={ticketNavigationNonce}
             onRequestLogin={handleTicketsRequestLogin}
             onAuthStateChange={handleOiOiAuthStateChange}
             onUnreadCountChange={setUnreadPortalCount}
@@ -2367,6 +2461,13 @@ function App() {
       <FirstRunNoticeDialog />
       <NewLayoutDialog />
       <WhatsNewNotice />
+      <OiOiAnnouncementNotice
+        enabled={oioiAuthenticated === true}
+        originHint={oioiInitialOrigin}
+        unreadPortalCount={unreadPortalCount}
+        onUnreadPortalCountChange={setUnreadPortalCount}
+        onViewAllAnnouncements={openAnnouncementsPage}
+      />
     </WindowControlsContext.Provider>
   );
 }
