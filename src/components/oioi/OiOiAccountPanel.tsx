@@ -264,7 +264,9 @@ export function OiOiAccountPanel({
     string | null
   >(null);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [copiedUserId, setCopiedUserId] = useState(false);
+  const [copiedHeaderField, setCopiedHeaderField] = useState<
+    "userId" | "managedUsername" | null
+  >(null);
   const [nowUnixSeconds, setNowUnixSeconds] = useState(() =>
     Math.floor(Date.now() / 1000),
   );
@@ -1522,23 +1524,42 @@ export function OiOiAccountPanel({
     (session.user?.id && session.user.id > 0 ? session.user.id : 0);
   const loginUsername =
     bootstrap?.user?.username?.trim() || session.user?.username?.trim() || "";
+  const newapiUsername = bootstrap?.account.newapiUsername?.trim() || "";
+
+  const resetCopiedHeaderTimer = () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedHeaderField(null);
+      copyTimerRef.current = null;
+    }, 2000);
+  };
 
   const handleCopyUserId = async () => {
     const userIdCopyValue = oioiUserId > 0 ? String(oioiUserId) : loginUsername;
     if (!userIdCopyValue) return;
     try {
       await copyText(userIdCopyValue);
-      setCopiedUserId(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedUserId(false);
-        copyTimerRef.current = null;
-      }, 2000);
+      setCopiedHeaderField("userId");
+      resetCopiedHeaderTimer();
       toast.success(t("oioiAccount.userIdCopied", { value: userIdCopyValue }));
     } catch {
       toast.error(t("oioiAccount.copyUserIdFailed"));
+    }
+  };
+
+  const handleCopyManagedUsername = async () => {
+    if (!newapiUsername) return;
+    try {
+      await copyText(newapiUsername);
+      setCopiedHeaderField("managedUsername");
+      resetCopiedHeaderTimer();
+      toast.success(
+        t("oioiAccount.managedUsernameCopied", { value: newapiUsername }),
+      );
+    } catch {
+      toast.error(t("oioiAccount.copyManagedUsernameFailed"));
     }
   };
 
@@ -1582,26 +1603,49 @@ export function OiOiAccountPanel({
                 </HoverTip>
               )}
             </div>
-            {oioiUserId > 0 || loginUsername ? (
-              <div className="flex min-w-0 items-center">
-                <HoverTip content={t("oioiAccount.copyUserIdTip")}>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyUserId()}
-                    className="group inline-flex max-w-full items-center gap-1.5 rounded-md font-mono text-[11px] text-[#86868b] transition-colors hover:text-[#1d1d1f] dark:hover:text-white"
-                  >
-                    <span className="truncate">
-                      {oioiUserId > 0
-                        ? t("oioiAccount.userIdLabel", { id: oioiUserId })
-                        : loginUsername}
-                    </span>
-                    {copiedUserId ? (
-                      <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
-                    )}
-                  </button>
-                </HoverTip>
+            {oioiUserId > 0 || loginUsername || newapiUsername ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#86868b]">
+                {oioiUserId > 0 || loginUsername ? (
+                  <HoverTip content={t("oioiAccount.copyUserIdTip")}>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyUserId()}
+                      className="group inline-flex max-w-full items-center gap-1 rounded-md transition-colors hover:text-[#1d1d1f] dark:hover:text-white"
+                    >
+                      <span className="truncate">
+                        {oioiUserId > 0
+                          ? t("oioiAccount.userIdLabel", { id: oioiUserId })
+                          : loginUsername}
+                      </span>
+                      {copiedHeaderField === "userId" ? (
+                        <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
+                      )}
+                    </button>
+                  </HoverTip>
+                ) : null}
+                {(oioiUserId > 0 || loginUsername) && newapiUsername ? (
+                  <span aria-hidden="true" className="select-none opacity-60">
+                    ·
+                  </span>
+                ) : null}
+                {newapiUsername ? (
+                  <HoverTip content={t("oioiAccount.copyManagedUsernameTip")}>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyManagedUsername()}
+                      className="group inline-flex max-w-full items-center gap-1 rounded-md transition-colors hover:text-[#1d1d1f] dark:hover:text-white"
+                    >
+                      <span className="truncate">{newapiUsername}</span>
+                      {copiedHeaderField === "managedUsername" ? (
+                        <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
+                      )}
+                    </button>
+                  </HoverTip>
+                ) : null}
               </div>
             ) : null}
           </div>

@@ -481,7 +481,7 @@ describe("OiOiAccountPanel", () => {
     vi.clearAllMocks();
   });
 
-  it("displays OiOi user ID under the username instead of New API user ID and copies OiOi ID on click", async () => {
+  it("displays OiOi user ID and managed username separately with independent copy actions", async () => {
     const base = makeBootstrap();
     mocks.getSession.mockResolvedValue({
       authenticated: true,
@@ -519,6 +519,11 @@ describe("OiOiAccountPanel", () => {
     expect(userIdButton).not.toHaveTextContent("123");
     expect(userIdButton).not.toHaveTextContent("cdx_u69");
 
+    const managedUsernameButton = screen.getByRole("button", {
+      name: "cdx_u69",
+    });
+    expect(managedUsernameButton).toBeInTheDocument();
+
     await act(async () => {
       fireEvent.click(userIdButton);
       await Promise.resolve();
@@ -527,6 +532,16 @@ describe("OiOiAccountPanel", () => {
     expect(mocks.copyText).toHaveBeenCalledWith("69");
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "oioiAccount.userIdCopied:69",
+    );
+
+    await act(async () => {
+      fireEvent.click(managedUsernameButton);
+      await Promise.resolve();
+    });
+
+    expect(mocks.copyText).toHaveBeenCalledWith("cdx_u69");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.managedUsernameCopied:cdx_u69",
     );
   });
 
@@ -564,6 +579,7 @@ describe("OiOiAccountPanel", () => {
           ...base.account,
           oioiUserId: 0,
           newapiUserId: 0,
+          newapiUsername: "",
         },
       }),
     );
@@ -579,12 +595,13 @@ describe("OiOiAccountPanel", () => {
     expect(mocks.status).toHaveBeenCalledTimes(1);
     expect(screen.getByText("$295.00")).toBeInTheDocument();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
-    // status() 返回 oioiUserId: 0 / newapiUserId: 0 时仍应保留首次 bootstrap 的 oioiUserId
+    // status() 返回 oioiUserId: 0 / newapiUserId: 0 时仍应保留首次 bootstrap 的 oioiUserId 与托管账号名
     const userIdButton = screen.getByRole("button", {
       name: /oioiAccount\.userIdLabel:69/,
     });
     expect(userIdButton).toBeInTheDocument();
     expect(userIdButton).not.toHaveTextContent("123");
+    expect(screen.getByRole("button", { name: "cdx_u69" })).toBeInTheDocument();
   });
 
   it("skips interval refresh when page is hidden and refreshes when returning visible after 5 minutes", async () => {

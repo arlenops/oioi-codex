@@ -1,0 +1,10 @@
+{
+  "version": "0.4.55",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "首页左上角恢复显示托管账号名，并与真实用户 ID 支持各自独立一键复制",
+      "en": "Restored managed username next to real OiOi User ID on Home with independent one-click copy"
+    }
+  ]
+}

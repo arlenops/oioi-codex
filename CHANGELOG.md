@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.55] - 2026-12-25
+
+### Improved
+
+- **Restore managed username beside real OiOi User ID on Home**: Updated [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) to keep the managed username (`newapiUsername`, e.g. `cdx_u1`) visible next to the real OiOi platform User ID (`oioiUserId`), rendered as two side-by-side independent one-click copy buttons separated by `·` so users can copy their numeric User ID for group-buy invites or their managed username for manual plan provisioning without confusion. Added copy tips/toasts in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json), and updated unit tests in [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx).
+
 ## [0.4.54] - 2026-12-25
 
 ### Fixed
