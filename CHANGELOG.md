@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.54] - 2026-12-25
+
+### Fixed
+
+- **Group-buy invite ID mismatch on Home header**: Updated [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) to display and one-click copy the real OiOi platform user ID (`oioiUserId`, with `bootstrap.user.id` and `session.user.id` fallbacks) instead of the upstream sub-account ID (`newapiUserId`), removing the misleading `· cdx_u...` suffix from the copyable ID button while keeping `newapiUsername` in the ready-badge hover tooltip and preserving `oioiUserId` across silent `/api/codex/status` refreshes.
+
+### Improved
+
+- **Clearer group-buy user lookup prompts**: Updated `copyUserIdTip`, `groupInviteInputTitle`, and `groupLookupPlaceholder` in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json) to guide users to enter the partner's homepage top-left User ID or login username, and updated regression tests in [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx).
+
 ## [0.4.53] - 2026-12-25
 
 ### Added

@@ -1514,12 +1514,17 @@ export function OiOiAccountPanel({
     .filter(Boolean)
     .join(" · ");
 
-  const newapiUserId = bootstrap?.account.newapiUserId ?? 0;
-  const newapiUsername = bootstrap?.account.newapiUsername?.trim() || "";
+  const oioiUserId =
+    (bootstrap?.account.oioiUserId && bootstrap.account.oioiUserId > 0
+      ? bootstrap.account.oioiUserId
+      : 0) ||
+    (bootstrap?.user?.id && bootstrap.user.id > 0 ? bootstrap.user.id : 0) ||
+    (session.user?.id && session.user.id > 0 ? session.user.id : 0);
+  const loginUsername =
+    bootstrap?.user?.username?.trim() || session.user?.username?.trim() || "";
 
   const handleCopyUserId = async () => {
-    const userIdCopyValue =
-      newapiUserId > 0 ? String(newapiUserId) : newapiUsername;
+    const userIdCopyValue = oioiUserId > 0 ? String(oioiUserId) : loginUsername;
     if (!userIdCopyValue) return;
     try {
       await copyText(userIdCopyValue);
@@ -1577,7 +1582,7 @@ export function OiOiAccountPanel({
                 </HoverTip>
               )}
             </div>
-            {newapiUserId > 0 || newapiUsername ? (
+            {oioiUserId > 0 || loginUsername ? (
               <div className="flex min-w-0 items-center">
                 <HoverTip content={t("oioiAccount.copyUserIdTip")}>
                   <button
@@ -1586,12 +1591,9 @@ export function OiOiAccountPanel({
                     className="group inline-flex max-w-full items-center gap-1.5 rounded-md font-mono text-[11px] text-[#86868b] transition-colors hover:text-[#1d1d1f] dark:hover:text-white"
                   >
                     <span className="truncate">
-                      {newapiUserId > 0
-                        ? t("oioiAccount.userIdLabel", { id: newapiUserId })
-                        : newapiUsername}
-                      {newapiUserId > 0 && newapiUsername
-                        ? ` · ${newapiUsername}`
-                        : ""}
+                      {oioiUserId > 0
+                        ? t("oioiAccount.userIdLabel", { id: oioiUserId })
+                        : loginUsername}
                     </span>
                     {copiedUserId ? (
                       <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />

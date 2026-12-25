@@ -349,7 +349,8 @@ function makeStatus(overrides: Partial<OiOiStatusView> = {}): OiOiStatusView {
     origin: base.origin,
     account: {
       ...base.account,
-      // 模拟 /api/codex/status 不返回 newapiUserId（Rust #[serde(default)] 为 0）
+      // 模拟 /api/codex/status 不返回 oioiUserId / newapiUserId（Rust #[serde(default)] 为 0）
+      oioiUserId: 0,
       newapiUserId: 0,
     },
     balance: base.balance,
@@ -480,27 +481,93 @@ describe("OiOiAccountPanel", () => {
     vi.clearAllMocks();
   });
 
-  it("displays New API user ID under the username and copies ID on click", async () => {
+  it("displays OiOi user ID under the username instead of New API user ID and copies OiOi ID on click", async () => {
+    const base = makeBootstrap();
+    mocks.getSession.mockResolvedValue({
+      authenticated: true,
+      origin: "https://oioiart.com",
+      user: {
+        id: 69,
+        username: "friend69",
+        displayName: "好友69",
+        role: "user",
+      },
+    });
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        user: {
+          id: 69,
+          username: "friend69",
+          displayName: "好友69",
+          role: "user",
+        },
+        account: {
+          ...base.account,
+          oioiUserId: 69,
+          newapiUserId: 123,
+          newapiUsername: "cdx_u69",
+        },
+      }),
+    );
+
     render(<OiOiAccountPanel />);
     await flushTimers();
 
     const userIdButton = screen.getByRole("button", {
-      name: /oioiAccount\.userIdLabel:123/,
+      name: /oioiAccount\.userIdLabel:69/,
     });
-    expect(userIdButton).toHaveTextContent("cdx_u7");
+    expect(userIdButton).not.toHaveTextContent("123");
+    expect(userIdButton).not.toHaveTextContent("cdx_u69");
 
     await act(async () => {
       fireEvent.click(userIdButton);
       await Promise.resolve();
     });
 
-    expect(mocks.copyText).toHaveBeenCalledWith("123");
+    expect(mocks.copyText).toHaveBeenCalledWith("69");
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      "oioiAccount.userIdCopied:123",
+      "oioiAccount.userIdCopied:69",
     );
   });
 
-  it("auto-refreshes quota every 5 minutes silently while preserving newapiUserId", async () => {
+  it("auto-refreshes quota every 5 minutes silently while preserving oioiUserId", async () => {
+    const base = makeBootstrap();
+    mocks.getSession.mockResolvedValue({
+      authenticated: true,
+      origin: "https://oioiart.com",
+      user: {
+        id: 0,
+        username: "admin",
+        displayName: "管理员",
+        role: "admin",
+      },
+    });
+    mocks.bootstrap.mockResolvedValue(
+      makeBootstrap({
+        user: {
+          id: 0,
+          username: "admin",
+          displayName: "管理员",
+          role: "admin",
+        },
+        account: {
+          ...base.account,
+          oioiUserId: 69,
+          newapiUserId: 123,
+          newapiUsername: "cdx_u69",
+        },
+      }),
+    );
+    mocks.status.mockResolvedValue(
+      makeStatus({
+        account: {
+          ...base.account,
+          oioiUserId: 0,
+          newapiUserId: 0,
+        },
+      }),
+    );
+
     render(<OiOiAccountPanel />);
     await flushTimers();
 
@@ -512,10 +579,12 @@ describe("OiOiAccountPanel", () => {
     expect(mocks.status).toHaveBeenCalledTimes(1);
     expect(screen.getByText("$295.00")).toBeInTheDocument();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
-    // status() 返回 newapiUserId: 0 时仍应保留首次 bootstrap 的 ID
-    expect(
-      screen.getByRole("button", { name: /oioiAccount\.userIdLabel:123/ }),
-    ).toBeInTheDocument();
+    // status() 返回 oioiUserId: 0 / newapiUserId: 0 时仍应保留首次 bootstrap 的 oioiUserId
+    const userIdButton = screen.getByRole("button", {
+      name: /oioiAccount\.userIdLabel:69/,
+    });
+    expect(userIdButton).toBeInTheDocument();
+    expect(userIdButton).not.toHaveTextContent("123");
   });
 
   it("skips interval refresh when page is hidden and refreshes when returning visible after 5 minutes", async () => {

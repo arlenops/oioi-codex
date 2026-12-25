@@ -1,0 +1,15 @@
+{
+  "version": "0.4.54",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "首页用户 ID 改为真实 OiOi 平台 ID，修复拼团邀请发错账号问题",
+      "en": "Display and copy real OiOi User ID on Home to fix group-buy invite ID mismatch"
+    },
+    {
+      "type": "improve",
+      "zh": "优化拼团用户查询提示文案并隐藏上游子账号标识，避免填写混淆",
+      "en": "Clarified group-buy lookup placeholder and removed upstream sub-account suffix on Home"
+    }
+  ]
+}
