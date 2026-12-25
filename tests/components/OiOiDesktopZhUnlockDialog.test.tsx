@@ -14,9 +14,12 @@ import type {
 } from "@/lib/api/oioiAccount";
 
 const mocks = vi.hoisted(() => ({
-  createDesktopZhOrder: vi.fn<() => Promise<OiOiCreateOrderView>>(),
+  createDesktopZhOrder: vi.fn(),
   getOrder: vi.fn<(orderNo: string) => Promise<OiOiCodexOrderView>>(),
   openPaymentUrl: vi.fn<(url: string) => Promise<boolean>>(),
+  openPaymentWindow: vi.fn<(url: string) => Promise<boolean>>(),
+  closePaymentWindow: vi.fn<() => Promise<boolean>>(),
+  orderPaySession: vi.fn(),
   toastSuccess: vi.fn<(msg: string) => void>(),
   toastError: vi.fn<(msg: string) => void>(),
   toastInfo: vi.fn<(msg: string) => void>(),
@@ -41,6 +44,9 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     createDesktopZhOrder: mocks.createDesktopZhOrder,
     getOrder: mocks.getOrder,
     openPaymentUrl: mocks.openPaymentUrl,
+    openPaymentWindow: mocks.openPaymentWindow,
+    closePaymentWindow: mocks.closePaymentWindow,
+    orderPaySession: mocks.orderPaySession,
   },
 }));
 
@@ -86,6 +92,10 @@ function makePendingOrder(): OiOiCreateOrderView {
   return {
     orderNo: "CXZH202612110001",
     paymentUrl: "https://pay.example.test/submit?order=CXZH202612110001",
+    checkoutMode: "qrcode",
+    payChannel: "wxpay",
+    qrCodeUrl: "weixin://wxpay/bizpayurl?pr=ZH001",
+    payUrl: "https://pay.example.test/submit?order=CXZH202612110001",
     payStatus: "pending",
     fulfillStatus: "pending",
     planId: 0,
@@ -126,6 +136,8 @@ describe("OiOiDesktopZhUnlockDialog", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     mocks.openPaymentUrl.mockResolvedValue(true);
+    mocks.openPaymentWindow.mockResolvedValue(true);
+    mocks.closePaymentWindow.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -164,19 +176,23 @@ describe("OiOiDesktopZhUnlockDialog", () => {
       await Promise.resolve();
     });
 
-    expect(mocks.createDesktopZhOrder).toHaveBeenCalledTimes(1);
+    expect(mocks.createDesktopZhOrder).toHaveBeenCalledWith({
+      payChannel: "wxpay",
+      checkoutMode: "qrcode",
+    });
     expect(mocks.toastInfo).toHaveBeenCalledWith(
       "oioiAccount.zhUnlockOrderCreated",
     );
     expect(
       screen.getByText("oioiAccount.subOrderNo:CXZH202612110001"),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("oioi-qr-svg")).toBeInTheDocument();
 
-    // Reopen payment button invokes openPaymentUrl with the checkout link.
+    // Browser fallback link invokes openPaymentUrl with the checkout link.
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", {
-          name: /oioiAccount\.subReopenPaymentBtn/,
+          name: /oioiAccount\.checkoutBrowserFallbackLink/,
         }),
       );
       await Promise.resolve();

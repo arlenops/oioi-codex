@@ -1,7 +1,13 @@
-import type { OiOiPortalBroadcast } from "@/lib/api/oioiAccount";
+import type {
+  OiOiPortalBroadcast,
+  OiOiPortalExpiredGroupNotice,
+  OiOiPortalGroupInvite,
+} from "@/lib/api/oioiAccount";
 
 export const OIOI_ANNOUNCEMENT_STORAGE_KEY = "oioi-codex.announcement.seen.v1";
+export const OIOI_GROUP_NOTICE_STORAGE_KEY = "oioi-codex.group-notice.seen.v1";
 export const MAX_SEEN_FINGERPRINTS = 50;
+export const MAX_SEEN_GROUP_NOTICES = 100;
 
 export interface OiOiAnnouncementSeenRecord {
   maxSeenId: number;
@@ -17,9 +23,11 @@ const EMPTY_RECORD: OiOiAnnouncementSeenRecord = {
  * 内存兜底缓存：当 localStorage 不可用或写入抛异常时，保证当前会话内仍能去重。
  */
 let memoryStore: Record<string, OiOiAnnouncementSeenRecord> = {};
+let groupNoticeMemoryStore: Record<string, string[]> = {};
 
 export function resetOiOiAnnouncementMemoryCacheForTests(): void {
   memoryStore = {};
+  groupNoticeMemoryStore = {};
 }
 
 export function normalizeAnnouncementOrigin(origin?: string | null): string {
@@ -220,4 +228,101 @@ export function markAnnouncementSeen(
   }
 
   return nextRecord;
+}
+
+function readAllGroupNoticeRecords(): Record<string, string[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(OIOI_GROUP_NOTICE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, string[]> = {};
+    for (const [key, value] of Object.entries(
+      parsed as Record<string, unknown>,
+    )) {
+      if (Array.isArray(value)) {
+        result[key] = value
+          .filter((item): item is string => typeof item === "string")
+          .slice(-MAX_SEEN_GROUP_NOTICES);
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function readSeenGroupNoticeIds(origin?: string | null): string[] {
+  const key = normalizeAnnouncementOrigin(origin);
+  const stored = readAllGroupNoticeRecords()[key] ?? [];
+  const fallback = groupNoticeMemoryStore[key] ?? [];
+  const merged = [...stored];
+  for (const id of fallback) {
+    const idx = merged.indexOf(id);
+    if (idx !== -1) merged.splice(idx, 1);
+    merged.push(id);
+  }
+  return merged.slice(-MAX_SEEN_GROUP_NOTICES);
+}
+
+export function markGroupNoticeSeen(
+  origin: string | null | undefined,
+  noticeId: string,
+): string[] {
+  const cleanId = noticeId.trim();
+  const key = normalizeAnnouncementOrigin(origin);
+  const prev = readSeenGroupNoticeIds(key);
+  if (!cleanId) return prev;
+  const next = prev.filter((item) => item !== cleanId);
+  next.push(cleanId);
+  const capped = next.slice(-MAX_SEEN_GROUP_NOTICES);
+  groupNoticeMemoryStore[key] = capped;
+
+  if (typeof window !== "undefined") {
+    try {
+      const all = readAllGroupNoticeRecords();
+      all[key] = capped;
+      window.localStorage.setItem(
+        OIOI_GROUP_NOTICE_STORAGE_KEY,
+        JSON.stringify(all),
+      );
+    } catch {
+      // ignore storage errors in restricted environments
+    }
+  }
+  return capped;
+}
+
+export function pickUnseenGroupInvite(
+  invites: readonly OiOiPortalGroupInvite[],
+  origin?: string | null,
+): OiOiPortalGroupInvite | null {
+  if (!Array.isArray(invites) || invites.length === 0) return null;
+  const seen = readSeenGroupNoticeIds(origin);
+  const now = Date.now();
+  for (const invite of invites) {
+    if (!invite?.id || !invite?.groupNo) continue;
+    if (seen.includes(invite.id)) continue;
+    const exp = parseTimestamp(invite.expiresAt);
+    if (Number.isFinite(exp) && exp <= now) continue;
+    return invite;
+  }
+  return null;
+}
+
+export function pickUnseenExpiredGroupNotice(
+  notices: readonly OiOiPortalExpiredGroupNotice[],
+  origin?: string | null,
+): OiOiPortalExpiredGroupNotice | null {
+  if (!Array.isArray(notices) || notices.length === 0) return null;
+  const seen = readSeenGroupNoticeIds(origin);
+  for (const notice of notices) {
+    if (!notice?.id || !notice?.groupNo) continue;
+    if (seen.includes(notice.id)) continue;
+    return notice;
+  }
+  return null;
 }

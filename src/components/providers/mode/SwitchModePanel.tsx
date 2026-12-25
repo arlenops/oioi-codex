@@ -303,6 +303,42 @@ export function SwitchModePanel({
   const setStackMember = useSetProxyStackMember();
   const adoptCatalog = useAdoptCodexStackCatalog();
   const modeActions = useModeActions(app);
+  const autoStartServiceRef = useRef(false);
+  useEffect(() => {
+    if (serviceRunning || active === "direct") {
+      autoStartServiceRef.current = false;
+      return;
+    }
+    if (
+      !oioiVisual ||
+      app !== "codex" ||
+      proxyStatus === undefined ||
+      modeActions.pending ||
+      autoStartServiceRef.current
+    ) {
+      return;
+    }
+    autoStartServiceRef.current = true;
+    void proxyApi
+      .startProxyServer()
+      .then(() => queryClient.invalidateQueries({ queryKey: proxyKeys.status }))
+      .catch((error) => {
+        toast.error(
+          t("proxy.server.startFailed", {
+            detail: extractErrorMessage(error) || t("common.unknown"),
+          }),
+        );
+      });
+  }, [
+    active,
+    app,
+    modeActions.pending,
+    oioiVisual,
+    proxyStatus,
+    queryClient,
+    serviceRunning,
+    t,
+  ]);
   const desktopMessages = useDesktopConfigMessages(app === "claude-desktop");
 
   const [dialog, setDialog] = useState<ModeDialogState | null>(null);
@@ -352,13 +388,13 @@ export function SwitchModePanel({
     [queue],
   );
 
-  const exitRouteToOfficialDirectly = async (provider: Provider) => {
+  const exitOiOiRouteDirectly = async (provider?: Provider) => {
     if (modeActions.pending) return;
     try {
       await modeActions.exitToDirect({
         directProviderId: directId,
-        useProviderId: provider.id,
-        providerName: nameOf(provider.id),
+        useProviderId: provider?.id,
+        providerName: nameOf(provider?.id ?? directId),
       });
     } catch (error) {
       toast.error(
@@ -370,8 +406,8 @@ export function SwitchModePanel({
   };
 
   const exitAndUse = (provider: Provider) => {
-    if (oioiVisual && app === "codex" && isOfficialAccount(app, provider)) {
-      void exitRouteToOfficialDirectly(provider);
+    if (oioiVisual && app === "codex") {
+      void exitOiOiRouteDirectly(provider);
       return;
     }
     setDialog({ kind: "exit", useProviderId: provider.id });
@@ -439,7 +475,7 @@ export function SwitchModePanel({
       exitAndUse,
       routeTo: (provider: Provider) => {
         if (oioiVisual && app === "codex" && isOfficialAccount(app, provider)) {
-          void exitRouteToOfficialDirectly(provider);
+          void exitOiOiRouteDirectly(provider);
           return;
         }
         void onSwitch(provider);
@@ -578,7 +614,12 @@ export function SwitchModePanel({
   };
 
   const notices: React.ReactNode[] = [];
-  if (active !== "direct" && proxyStatus !== undefined && !serviceRunning) {
+  if (
+    !(oioiVisual && app === "codex") &&
+    active !== "direct" &&
+    proxyStatus !== undefined &&
+    !serviceRunning
+  ) {
     notices.push(
       <Notice
         key="broken"
@@ -750,7 +791,11 @@ export function SwitchModePanel({
             disabled={modeActions.pending}
             onClick={() => {
               if (view === "direct") {
-                setDialog({ kind: "exit" });
+                if (oioiVisual && app === "codex") {
+                  void exitOiOiRouteDirectly();
+                } else {
+                  setDialog({ kind: "exit" });
+                }
               } else if (oioiVisual && app === "codex" && view === "route") {
                 void enterOiOiRouteDirectly();
               } else {

@@ -2484,6 +2484,10 @@ function App() {
         unreadPortalCount={unreadPortalCount}
         onUnreadPortalCountChange={setUnreadPortalCount}
         onViewAllAnnouncements={openAnnouncementsPage}
+        onSubscriptionUpdated={() => {
+          void handleOiOiProvidersMutated();
+        }}
+        onOpenTickets={() => openTicketsPage("billing")}
       />
       <CodexRestartReminderDialog
         onRestarted={() => {

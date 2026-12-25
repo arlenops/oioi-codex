@@ -12,6 +12,7 @@ import {
   Copy,
   Crown,
   ExternalLink,
+  Loader2,
   Lock,
   LogIn,
   LogOut,
@@ -2866,43 +2867,66 @@ export function OiOiAccountPanel({
                         type="button"
                         data-testid="codex-extended-mode-toggle"
                         aria-pressed={isExtendedMode}
+                        aria-busy={extendedModePending || undefined}
                         disabled={extendedModePending || !onToggleExtendedMode}
                         onClick={() =>
                           void onToggleExtendedMode?.(!isExtendedMode)
                         }
                         className={cn(
-                          "inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border py-1 pl-2 pr-1.5 text-xs transition-all disabled:pointer-events-none disabled:opacity-55 sm:pl-2.5",
-                          isExtendedMode
-                            ? "border-emerald-200/80 bg-emerald-50/85 font-semibold text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
-                            : "border-black/[0.08] bg-[#f3f4f6] font-medium text-[#52525b] hover:bg-[#e9ebef] dark:border-white/10 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/10",
+                          "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border py-1 pl-2 pr-1.5 text-xs transition-all sm:pl-2.5",
+                          extendedModePending
+                            ? "cursor-wait border-emerald-300/85 bg-emerald-50/90 font-semibold text-emerald-700 shadow-[0_0_0_2px_rgba(16,185,129,0.12)] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+                            : cn(
+                                "cursor-pointer disabled:pointer-events-none disabled:opacity-55",
+                                isExtendedMode
+                                  ? "border-emerald-200/80 bg-emerald-50/85 font-semibold text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+                                  : "border-black/[0.08] bg-[#f3f4f6] font-medium text-[#52525b] hover:bg-[#e9ebef] dark:border-white/10 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/10",
+                              ),
                         )}
                       >
-                        <Share2
-                          className={cn(
-                            "h-3.5 w-3.5 shrink-0",
-                            isExtendedMode
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-gray-400",
-                          )}
-                          strokeWidth={1.9}
-                          aria-hidden="true"
-                        />
-                        <span>{t("oioiAccount.extendedModeShort")}</span>
+                        {extendedModePending ? (
+                          <Loader2
+                            data-testid="codex-extended-mode-spinner"
+                            className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-600 dark:text-emerald-400"
+                            strokeWidth={2.2}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Share2
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0",
+                              isExtendedMode
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-gray-400",
+                            )}
+                            strokeWidth={1.9}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>
+                          {extendedModePending
+                            ? t("oioiAccount.extendedModeSwitching")
+                            : t("oioiAccount.extendedModeShort")}
+                        </span>
                         <span
                           aria-hidden="true"
                           className={cn(
                             "relative h-4 w-7 shrink-0 rounded-full transition-colors",
-                            isExtendedMode
-                              ? "bg-emerald-500"
-                              : "bg-[#d1d5db] dark:bg-[#3f3f46]",
+                            extendedModePending
+                              ? "animate-pulse bg-emerald-400/80 dark:bg-emerald-500/50"
+                              : isExtendedMode
+                                ? "bg-emerald-500"
+                                : "bg-[#d1d5db] dark:bg-[#3f3f46]",
                           )}
                         >
                           <span
                             className={cn(
                               "absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-200",
-                              isExtendedMode
-                                ? "translate-x-3"
-                                : "translate-x-0",
+                              extendedModePending
+                                ? "translate-x-1.5"
+                                : isExtendedMode
+                                  ? "translate-x-3"
+                                  : "translate-x-0",
                             )}
                           />
                         </span>

@@ -1,0 +1,25 @@
+{
+  "version": "0.4.52",
+  "items": [
+    {
+      "type": "new",
+      "zh": "充值支持客户端内扫码支付与两人 9 折拼团，支付完成新增礼花庆祝",
+      "en": "Added in-app QR checkout, 2-person 10%-off group buy, and payment completion fireworks"
+    },
+    {
+      "type": "new",
+      "zh": "新增拼团定向站内邀请弹窗、超时退费工单与我的拼团进度管理",
+      "en": "Added targeted in-app group-buy invite popups, progress tracking, and refund tickets"
+    },
+    {
+      "type": "improve",
+      "zh": "充值弹窗分类胶囊上移至顶栏，拓展模式切换提速并新增转圈反馈",
+      "en": "Moved plan category pills to header and sped up Extended Mode switching with spinner"
+    },
+    {
+      "type": "improve",
+      "zh": "隐藏路由未启动横幅改为后台静默拉起，切回 Codex 模式无需二次确认",
+      "en": "Auto-start route service silently and skip extra confirmation when returning to Codex"
+    }
+  ]
+}

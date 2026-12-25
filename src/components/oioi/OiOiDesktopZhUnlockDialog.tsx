@@ -1,15 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  AlertCircle,
-  Check,
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Languages,
-  Lock,
-  RefreshCw,
-} from "lucide-react";
+import { AlertCircle, Check, Languages, Lock, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  OiOiInAppCheckoutPanel,
+  type CheckoutSessionInfo,
+} from "@/components/oioi/OiOiInAppCheckoutPanel";
 import { toast } from "@/lib/toast";
+import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import {
   oioiAccountApi,
@@ -37,14 +33,7 @@ export interface OiOiDesktopZhUnlockDialogProps {
   ) => void | Promise<void>;
 }
 
-interface ActiveUnlockOrder {
-  orderNo: string;
-  paymentUrl?: string;
-  amount: string;
-  payStatus: string;
-  fulfillStatus: string;
-  fulfillError?: string;
-}
+type ActiveUnlockOrder = CheckoutSessionInfo;
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_ATTEMPTS = 150;
@@ -127,7 +116,12 @@ export function OiOiDesktopZhUnlockDialog({
         Boolean(updated.desktopZhEntitlement?.unlocked);
       setActiveOrder((prev) => ({
         orderNo: updated.orderNo,
+        planName: prev?.planName || t("oioiAccount.zhLaunchLabel"),
         paymentUrl: sourcePaymentUrl ?? prev?.paymentUrl,
+        checkoutMode: prev?.checkoutMode,
+        payChannel: prev?.payChannel,
+        qrCodeUrl: prev?.qrCodeUrl,
+        payUrl: prev?.payUrl,
         amount: updated.amount || prev?.amount || fullPrice,
         payStatus: updated.payStatus,
         fulfillStatus: nextFulfilled ? "fulfilled" : updated.fulfillStatus,
@@ -136,8 +130,12 @@ export function OiOiDesktopZhUnlockDialog({
       if (nextFulfilled) {
         setPolling(false);
         setPollExpired(false);
+        if (typeof oioiAccountApi.closePaymentWindow === "function") {
+          void oioiAccountApi.closePaymentWindow().catch(() => {});
+        }
         if (!notifiedOrdersRef.current.has(updated.orderNo)) {
           notifiedOrdersRef.current.add(updated.orderNo);
+          launchCelebrationFireworks("paid");
           void Promise.resolve(
             onUnlocked(updated.desktopZhEntitlement),
           ).finally(() => {
@@ -146,7 +144,7 @@ export function OiOiDesktopZhUnlockDialog({
         }
       }
     },
-    [fullPrice, onOpenChange, onUnlocked],
+    [fullPrice, onOpenChange, onUnlocked, t],
   );
 
   useEffect(() => {
@@ -198,10 +196,18 @@ export function OiOiDesktopZhUnlockDialog({
     setCreatingOrder(true);
     setErrorMsg(null);
     try {
-      const created = await oioiAccountApi.createDesktopZhOrder();
+      const created = await oioiAccountApi.createDesktopZhOrder({
+        payChannel: "wxpay",
+        checkoutMode: "qrcode",
+      });
       setActiveOrder({
         orderNo: created.orderNo,
+        planName: created.planName || t("oioiAccount.zhLaunchLabel"),
         paymentUrl: created.paymentUrl,
+        checkoutMode: created.checkoutMode,
+        payChannel: created.payChannel || "wxpay",
+        qrCodeUrl: created.qrCodeUrl,
+        payUrl: created.payUrl,
         amount: created.amount || fullPrice,
         payStatus: created.payStatus,
         fulfillStatus: created.fulfillStatus,
@@ -216,17 +222,6 @@ export function OiOiDesktopZhUnlockDialog({
       toast.error(msg);
     } finally {
       setCreatingOrder(false);
-    }
-  };
-
-  const handleReopenPayment = async () => {
-    if (!activeOrder?.paymentUrl) return;
-    try {
-      await oioiAccountApi.openPaymentUrl(activeOrder.paymentUrl);
-    } catch (err) {
-      toast.error(
-        extractErrorMessage(err, t("oioiAccount.subOpenPaymentFailed")),
-      );
     }
   };
 
@@ -253,7 +248,9 @@ export function OiOiDesktopZhUnlockDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-2rem)] max-w-[480px]">
+      <DialogContent
+        className={`w-[calc(100vw-2rem)] ${activeOrder ? "max-w-[520px]" : "max-w-[480px]"}`}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Languages className="h-4 w-4 text-primary" />
@@ -324,87 +321,18 @@ export function OiOiDesktopZhUnlockDialog({
               ) : null}
             </>
           ) : (
-            <div className="rounded-xl border border-border bg-subtle/40 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    {activeOrder.fulfillStatus === "fulfilled" ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                    ) : activeOrder.payStatus === "paid" &&
-                      activeOrder.fulfillStatus === "failed" ? (
-                      <AlertCircle className="h-4 w-4 text-destructive" />
-                    ) : (
-                      <Clock className="h-4 w-4 text-primary" />
-                    )}
-                    <span className="text-sm font-semibold text-fg-1">
-                      {activeOrder.fulfillStatus === "fulfilled"
-                        ? t("oioiAccount.zhUnlockOrderTitleDone")
-                        : t("oioiAccount.zhUnlockOrderTitlePending")}
-                    </span>
-                  </div>
-                  <div className="mt-1 font-mono text-[11px] text-fg-2">
-                    {t("oioiAccount.subOrderNo", {
-                      orderNo: activeOrder.orderNo,
-                    })}
-                  </div>
-                </div>
-                <span className="font-mono text-sm font-semibold text-fg-1">
-                  ¥{activeOrder.amount}
-                </span>
-              </div>
-
-              {activeOrder.fulfillStatus !== "fulfilled" ? (
-                <div className="mt-3 flex items-center gap-2 text-xs text-fg-2">
-                  {polling ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-primary" />
-                  ) : null}
-                  <span>
-                    {polling
-                      ? t("oioiAccount.subPollingText")
-                      : pollExpired
-                        ? t("oioiAccount.subPollTimeoutText")
-                        : t("oioiAccount.subCheckNowText")}
-                  </span>
-                </div>
-              ) : null}
-
-              {activeOrder.fulfillError ? (
-                <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  {activeOrder.fulfillError}
-                </div>
-              ) : null}
-
-              {activeOrder.fulfillStatus !== "fulfilled" ? (
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {activeOrder.paymentUrl ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="rounded-full"
-                      onClick={() => void handleReopenPayment()}
-                    >
-                      <ExternalLink className="me-1.5 h-3.5 w-3.5" />
-                      {t("oioiAccount.subReopenPaymentBtn")}
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={checkingNow}
-                    onClick={() => void handleCheckNow()}
-                  >
-                    <RefreshCw
-                      className={`me-1.5 h-3.5 w-3.5 ${
-                        checkingNow ? "animate-spin" : ""
-                      }`}
-                    />
-                    {t("oioiAccount.subCheckNowBtn")}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
+            <OiOiInAppCheckoutPanel
+              compact
+              session={activeOrder}
+              polling={polling}
+              pollExpired={pollExpired}
+              checking={checkingNow}
+              settledTitle={t("oioiAccount.zhUnlockOrderTitleDone")}
+              onSessionChange={(patch) =>
+                setActiveOrder((prev) => (prev ? { ...prev, ...patch } : prev))
+              }
+              onCheckNow={handleCheckNow}
+            />
           )}
         </div>
 

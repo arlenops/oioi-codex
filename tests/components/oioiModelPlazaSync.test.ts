@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearCachedModelsDev } from "@/components/oioi/modelConfigUtils";
 import {
   clearOiOiModelSyncContext,
   setOiOiModelSyncContext,
@@ -121,6 +122,7 @@ function makeManagedProvider(options: {
 describe("oioiModelPlazaSync", () => {
   beforeEach(() => {
     clearOiOiModelSyncContext();
+    clearCachedModelsDev();
     mocks.getAppMode.mockResolvedValue({ mode: "direct" });
     mocks.saveModelConfig.mockImplementation(async (req) => ({
       currentModel: req.defaultModel,
@@ -135,6 +137,7 @@ describe("oioiModelPlazaSync", () => {
 
   afterEach(() => {
     clearOiOiModelSyncContext();
+    clearCachedModelsDev();
     vi.clearAllMocks();
   });
 
@@ -430,5 +433,72 @@ describe("oioiModelPlazaSync", () => {
     expect(
       mocks.saveModelConfig.mock.calls[0][0].catalogModels?.map((m) => m.model),
     ).toEqual(["gpt-6-sol", "claude-sonnet-4"]);
+  });
+
+  it("completes immediately without blocking when fetchModelsDev never resolves", async () => {
+    mocks.fetchModelsDev.mockImplementationOnce(() => new Promise(() => {}));
+    mocks.getAllProviders.mockResolvedValue({
+      "oioi-managed": makeManagedProvider({
+        model: "gpt-6-sol",
+        catalogModels: [{ model: "gpt-6-sol" }],
+      }),
+    });
+    mocks.listModelPricing.mockResolvedValue(
+      makePricing([
+        makePricingModel("gpt-6-sol"),
+        makePricingModel("claude-sonnet-4"),
+      ]),
+    );
+
+    const res = await syncManagedCodexModelsFromPlaza({
+      mode: "route",
+      force: true,
+    });
+
+    expect(res).toMatchObject({
+      synced: true,
+      changed: true,
+      modelIds: ["gpt-6-sol", "claude-sonnet-4"],
+    });
+    expect(mocks.fetchModelsDev).toHaveBeenCalledTimes(1);
+    expect(mocks.saveModelConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses cached pricing when preferCachedPricing is true and refetches after context clear", async () => {
+    mocks.getAllProviders.mockResolvedValue({
+      "oioi-managed": makeManagedProvider({
+        model: "gpt-6-sol",
+        catalogModels: [{ model: "gpt-6-sol" }],
+      }),
+    });
+    mocks.listModelPricing.mockResolvedValue(
+      makePricing([
+        makePricingModel("gpt-6-sol"),
+        makePricingModel("claude-sonnet-4"),
+      ]),
+    );
+
+    await syncManagedCodexModelsFromPlaza({ mode: "direct", force: true });
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(1);
+
+    const cachedRes = await syncManagedCodexModelsFromPlaza({
+      mode: "route",
+      preferCachedPricing: true,
+      force: true,
+    });
+    expect(cachedRes).toMatchObject({
+      synced: true,
+      changed: true,
+      modelIds: ["gpt-6-sol", "claude-sonnet-4"],
+    });
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(1);
+
+    clearOiOiModelSyncContext();
+    await syncManagedCodexModelsFromPlaza({
+      mode: "direct",
+      preferCachedPricing: true,
+      force: true,
+    });
+    expect(mocks.listModelPricing).toHaveBeenCalledTimes(2);
   });
 });

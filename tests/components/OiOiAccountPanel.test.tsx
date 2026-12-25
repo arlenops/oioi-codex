@@ -2113,6 +2113,28 @@ describe("OiOiAccountPanel", () => {
     expect(onToggleExtendedMode).toHaveBeenLastCalledWith(false);
   });
 
+  it("shows spinner, switching label, and disables clicks while Codex extended mode is pending", async () => {
+    const onToggleExtendedMode = vi.fn();
+    render(
+      <OiOiAccountPanel
+        codexAppMode="direct"
+        onToggleExtendedMode={onToggleExtendedMode}
+        extendedModePending
+      />,
+    );
+    await flushTimers();
+
+    const toggle = screen.getByTestId("codex-extended-mode-toggle");
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute("aria-busy", "true");
+    expect(toggle).toHaveTextContent("oioiAccount.extendedModeSwitching");
+    const spinner = screen.getByTestId("codex-extended-mode-spinner");
+    expect(spinner).toHaveClass("animate-spin");
+
+    fireEvent.click(toggle);
+    expect(onToggleExtendedMode).not.toHaveBeenCalled();
+  });
+
   it("renders persistent flat underwater bubbles, bursts bubbles on tank click, pops surface ripples, and cleans up", async () => {
     const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0.5);
     try {

@@ -16,7 +16,6 @@ import type {
   OiOiCodexOrderView,
   OiOiCodexPlan,
   OiOiCodexPlansView,
-  OiOiCreateOrderView,
   OiOiPortalInvitesView,
   OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
@@ -24,13 +23,24 @@ import type {
 const mocks = vi.hoisted(() => ({
   listPlans: vi.fn<() => Promise<OiOiCodexPlansView>>(),
   listOrders: vi.fn<() => Promise<OiOiCodexOrderView[]>>(),
-  createOrder: vi.fn<(planId: number) => Promise<OiOiCreateOrderView>>(),
+  listGroupBuys: vi.fn(),
+  createOrder: vi.fn(),
+  createGroupBuy: vi.fn(),
+  getGroupBuy: vi.fn(),
+  orderPaySession: vi.fn(),
   getOrder: vi.fn<(orderNo: string) => Promise<OiOiCodexOrderView>>(),
-  openPaymentUrl: vi.fn<(url: string) => Promise<void>>(),
+  openPaymentUrl: vi.fn<(url: string) => Promise<boolean>>(),
+  openPaymentWindow: vi.fn<(url: string) => Promise<boolean>>(),
+  closePaymentWindow: vi.fn<() => Promise<boolean>>(),
+  lookupGroupBuyUser: vi.fn(),
+  inviteGroupBuyUser: vi.fn(),
+  joinGroupBuyOrder: vi.fn(),
+  submitGroupBuyRefundTicket: vi.fn(),
   getPortalInvites: vi.fn<() => Promise<OiOiPortalInvitesView>>(),
   openExternal: vi.fn<(url: string) => Promise<void>>(),
   toastSuccess: vi.fn<(msg: string) => void>(),
   toastError: vi.fn<(msg: string) => void>(),
+  launchCelebrationFireworks: vi.fn<(variant?: string) => void>(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -57,9 +67,19 @@ vi.mock("@/lib/api/oioiAccount", () => ({
   oioiAccountApi: {
     listPlans: mocks.listPlans,
     listOrders: mocks.listOrders,
+    listGroupBuys: mocks.listGroupBuys,
     createOrder: mocks.createOrder,
+    createGroupBuy: mocks.createGroupBuy,
+    getGroupBuy: mocks.getGroupBuy,
+    orderPaySession: mocks.orderPaySession,
     getOrder: mocks.getOrder,
     openPaymentUrl: mocks.openPaymentUrl,
+    openPaymentWindow: mocks.openPaymentWindow,
+    closePaymentWindow: mocks.closePaymentWindow,
+    lookupGroupBuyUser: mocks.lookupGroupBuyUser,
+    inviteGroupBuyUser: mocks.inviteGroupBuyUser,
+    joinGroupBuyOrder: mocks.joinGroupBuyOrder,
+    submitGroupBuyRefundTicket: mocks.submitGroupBuyRefundTicket,
     getPortalInvites: mocks.getPortalInvites,
   },
 }));
@@ -75,6 +95,10 @@ vi.mock("@/lib/toast", () => ({
     success: mocks.toastSuccess,
     error: mocks.toastError,
   },
+}));
+
+vi.mock("@/utils/celebrationFireworks", () => ({
+  launchCelebrationFireworks: mocks.launchCelebrationFireworks,
 }));
 
 function makePlan(overrides: Partial<OiOiCodexPlan> = {}): OiOiCodexPlan {
@@ -277,8 +301,11 @@ describe("OiOiTopUpDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.listOrders.mockResolvedValue([]);
+    mocks.listGroupBuys.mockResolvedValue([]);
     mocks.openExternal.mockResolvedValue(undefined);
-    mocks.openPaymentUrl.mockResolvedValue(undefined);
+    mocks.openPaymentUrl.mockResolvedValue(true);
+    mocks.openPaymentWindow.mockResolvedValue(true);
+    mocks.closePaymentWindow.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -310,6 +337,13 @@ describe("OiOiTopUpDialog", () => {
     expect(screen.getByText("黑金月卡")).toBeTruthy();
     expect(screen.queryByText("钻石季卡")).toBeNull();
 
+    const header = screen.getByTestId("topup-dialog-header");
+    expect(
+      within(header).getByRole("tablist", {
+        name: "oioiAccount.subCategoryTabList",
+      }),
+    ).toBeTruthy();
+
     fireEvent.click(quarterlyTab);
     expect(quarterlyTab.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText("钻石季卡")).toBeTruthy();
@@ -318,6 +352,15 @@ describe("OiOiTopUpDialog", () => {
     fireEvent.click(yearlyTab);
     expect(screen.getByText("黑金年卡")).toBeTruthy();
     expect(screen.queryByText("钻石季卡")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: "oioiAccount.subTabOrders" }),
+    );
+    expect(
+      within(header).queryByRole("tablist", {
+        name: "oioiAccount.subCategoryTabList",
+      }),
+    ).toBeNull();
   });
 
   it("appends an Other category tab when uncategorized plans coexist with categories", async () => {
@@ -437,6 +480,10 @@ describe("OiOiTopUpDialog", () => {
     mocks.createOrder.mockResolvedValue({
       orderNo: "ORD-20261219-001",
       paymentUrl: "https://pay.example.com/checkout",
+      checkoutMode: "qrcode",
+      payChannel: "wxpay",
+      qrCodeUrl: "weixin://wxpay/bizpayurl?pr=TEST123",
+      payUrl: "https://pay.example.com/checkout",
       payStatus: "pending",
       fulfillStatus: "pending",
       planId: 3,
@@ -474,21 +521,32 @@ describe("OiOiTopUpDialog", () => {
     fireEvent.click(buyBtn);
 
     await waitFor(() => {
-      expect(mocks.createOrder).toHaveBeenCalledWith(3);
+      expect(mocks.createOrder).toHaveBeenCalledWith(3, {
+        payChannel: "wxpay",
+        checkoutMode: "qrcode",
+      });
     });
     expect(
       await screen.findByText("oioiAccount.subActiveOrderTitlePending"),
     ).toBeTruthy();
+    expect(screen.getByTestId("oioi-qr-svg")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("topup-dialog-header")).queryByRole("tablist", {
+        name: "oioiAccount.subCategoryTabList",
+      }),
+    ).toBeNull();
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "oioiAccount.subCreatedPayToast",
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "oioiAccount.subCheckPaid" }),
+      screen.getByRole("button", { name: "oioiAccount.checkoutCheckPaidBtn" }),
     );
     await waitFor(() => {
       expect(mocks.getOrder).toHaveBeenCalledWith("ORD-20261219-001");
       expect(onSubscriptionUpdated).toHaveBeenCalledWith(updatedSub, null);
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith("paid");
     });
     expect(
       await screen.findByText("oioiAccount.subActiveOrderTitleDone"),

@@ -21,6 +21,7 @@ export {
 };
 
 const MODELS_DEV_TTL_MS = 60 * 60 * 1000;
+const MODELS_DEV_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
 const FALLBACK_BASE_URL = "https://api.oioibot.com/v1";
 
 const UNSUPPORTED_MODEL_PATTERN =
@@ -338,16 +339,37 @@ export function buildCatalogEntriesForSave({
 
 let modelsDevCache: { data: ModelsDevResponse; fetchedAt: number } | null =
   null;
+let modelsDevFailedAt: number | null = null;
 let modelsDevPending: Promise<ModelsDevResponse | undefined> | null = null;
 
-export async function getCachedModelsDev(): Promise<
-  ModelsDevResponse | undefined
-> {
+export function peekCachedModelsDev(): ModelsDevResponse | undefined {
   if (
     modelsDevCache &&
     Date.now() - modelsDevCache.fetchedAt < MODELS_DEV_TTL_MS
   ) {
     return modelsDevCache.data;
+  }
+  return undefined;
+}
+
+export function clearCachedModelsDev(): void {
+  modelsDevCache = null;
+  modelsDevFailedAt = null;
+  modelsDevPending = null;
+}
+
+export async function getCachedModelsDev(): Promise<
+  ModelsDevResponse | undefined
+> {
+  const cached = peekCachedModelsDev();
+  if (cached) {
+    return cached;
+  }
+  if (
+    modelsDevFailedAt !== null &&
+    Date.now() - modelsDevFailedAt < MODELS_DEV_FAILURE_COOLDOWN_MS
+  ) {
+    return undefined;
   }
   if (modelsDevPending) {
     return modelsDevPending;
@@ -355,9 +377,13 @@ export async function getCachedModelsDev(): Promise<
   modelsDevPending = fetchModelsDev()
     .then((data) => {
       modelsDevCache = { data, fetchedAt: Date.now() };
+      modelsDevFailedAt = null;
       return data;
     })
-    .catch(() => undefined)
+    .catch(() => {
+      modelsDevFailedAt = Date.now();
+      return undefined;
+    })
     .finally(() => {
       modelsDevPending = null;
     });

@@ -2,11 +2,15 @@ import {
   buildCatalogEntriesForSave,
   getCachedModelsDev,
   hasCatalogReasoningUpgrade,
+  peekCachedModelsDev,
   resolvePlazaSyncedModels,
   sameModelIdSet,
 } from "@/components/oioi/modelConfigUtils";
 import { OIOI_MANAGED_PROVIDER_ID } from "@/components/providers/codexModeDisplay";
-import { oioiAccountApi } from "@/lib/api/oioiAccount";
+import {
+  oioiAccountApi,
+  type OiOiModelPricingView,
+} from "@/lib/api/oioiAccount";
 import { providersApi } from "@/lib/api/providers";
 import { proxyApi } from "@/lib/api/proxy";
 import type { CodexCatalogModel } from "@/types";
@@ -31,6 +35,7 @@ export interface SyncManagedModelsOptions {
   bootstrapModels?: string[];
   baseUrl?: string;
   preserveActiveProvider?: boolean;
+  preferCachedPricing?: boolean;
   force?: boolean;
 }
 
@@ -52,7 +57,11 @@ export interface SyncManagedModelsResult {
   skippedReason?: SyncManagedModelsSkippedReason;
 }
 
+const PRICING_CACHE_TTL_MS = 5 * 60 * 1000;
+
 let cachedBootstrapContext: CachedOiOiModelSyncContext = {};
+let cachedPricing: { data: OiOiModelPricingView; fetchedAt: number } | null =
+  null;
 let latestSyncSeq = 0;
 
 export function setOiOiModelSyncContext(
@@ -78,6 +87,7 @@ export function setOiOiModelSyncContext(
 
 export function clearOiOiModelSyncContext(): void {
   cachedBootstrapContext = {};
+  cachedPricing = null;
   latestSyncSeq += 1;
 }
 
@@ -115,10 +125,19 @@ export async function syncManagedCodexModelsFromPlaza(
   }
   const resolvedMode: AppMode = effectiveMode ?? "direct";
 
-  const [pricingResult, modelsDev] = await Promise.all([
-    oioiAccountApi.listModelPricing().catch(() => null),
-    getCachedModelsDev().catch(() => undefined),
-  ]);
+  const modelsDev = peekCachedModelsDev();
+  if (!modelsDev) {
+    void getCachedModelsDev();
+  }
+
+  const hasFreshCachedPricing = Boolean(
+    options?.preferCachedPricing &&
+      cachedPricing &&
+      Date.now() - cachedPricing.fetchedAt < PRICING_CACHE_TTL_MS,
+  );
+  const pricingResult = hasFreshCachedPricing
+    ? cachedPricing!.data
+    : await oioiAccountApi.listModelPricing().catch(() => null);
 
   if (seq !== latestSyncSeq) {
     return {
@@ -134,6 +153,10 @@ export async function syncManagedCodexModelsFromPlaza(
       changed: false,
       skippedReason: "plaza-unavailable",
     };
+  }
+
+  if (!hasFreshCachedPricing) {
+    cachedPricing = { data: pricingResult, fetchedAt: Date.now() };
   }
 
   const cfg = managedProvider.settingsConfig?.config;

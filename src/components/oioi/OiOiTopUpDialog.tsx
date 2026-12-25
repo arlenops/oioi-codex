@@ -2,17 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   Check,
-  CheckCircle2,
   Clock,
   Crown,
-  ExternalLink,
   Gift,
   History,
   Layers,
   RefreshCw,
+  Users,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -24,8 +22,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "@/lib/toast";
+import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import { OiOiInviteDialog } from "@/components/oioi/OiOiInviteDialog";
+import {
+  OiOiInAppCheckoutPanel,
+  type CheckoutGroupBuyContext,
+  type CheckoutSessionInfo,
+} from "@/components/oioi/OiOiInAppCheckoutPanel";
+import { OiOiGroupBuyInviteDialog } from "@/components/oioi/OiOiGroupBuyInviteDialog";
+import {
+  OiOiGroupBuyJoinDialog,
+  type GroupBuyJoinTarget,
+} from "@/components/oioi/OiOiGroupBuyJoinDialog";
 import {
   oioiAccountApi,
   type OiOiBalanceSummary,
@@ -33,6 +42,7 @@ import {
   type OiOiCodexPlan,
   type OiOiCodexPlanCategory,
   type OiOiCodexPlansView,
+  type OiOiGroupBuyView,
   type OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
 import {
@@ -61,10 +71,7 @@ interface OiOiTopUpDialogProps {
   onOpenInvite?: () => void;
 }
 
-interface ActiveCheckoutOrder {
-  orderNo: string;
-  paymentUrl?: string;
-  planName: string;
+interface ActiveCheckoutOrder extends CheckoutSessionInfo {
   planType: string;
   quotaUsd: number;
   unlimitedQuota?: boolean;
@@ -74,10 +81,26 @@ interface ActiveCheckoutOrder {
   quotaResetPeriod?: string;
   upgradeGroup?: string;
   subscriptionEndAt?: number;
-  amount: string;
-  payStatus: string;
-  fulfillStatus: string;
-  fulfillError?: string;
+  groupBuy?: CheckoutGroupBuyContext;
+}
+
+function formatDiscountLabel(
+  discountBps: number | undefined,
+  isEn: boolean,
+): string {
+  const bps =
+    typeof discountBps === "number" && discountBps > 0 ? discountBps : 9000;
+  if (isEn) {
+    const offPct = Math.round((10000 - bps) / 100);
+    return `${offPct}% Off`;
+  }
+  const zhe = bps / 1000;
+  return `${Number.isInteger(zhe) ? zhe : zhe.toFixed(1)}折`;
+}
+
+function formatSaveYuan(originalFen: number, groupFen: number): string {
+  const diff = Math.max(0, originalFen - groupFen);
+  return (diff / 100).toFixed(2);
 }
 
 function errMsg(err: unknown, fallback: string): string {
@@ -229,12 +252,21 @@ export function OiOiTopUpDialog({
 
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [orders, setOrders] = useState<OiOiCodexOrderView[]>([]);
+  const [groupBuys, setGroupBuys] = useState<OiOiGroupBuyView[]>([]);
   const [checkingOrderNo, setCheckingOrderNo] = useState<string | null>(null);
 
   const [creatingPlanId, setCreatingPlanId] = useState<number | null>(null);
+  const [creatingGroupPlanId, setCreatingGroupPlanId] = useState<number | null>(
+    null,
+  );
   const [activeOrder, setActiveOrder] = useState<ActiveCheckoutOrder | null>(
     null,
   );
+  const [activeGroupBuyModal, setActiveGroupBuyModal] =
+    useState<OiOiGroupBuyView | null>(null);
+  const [groupBuyModalOpen, setGroupBuyModalOpen] = useState(false);
+  const [joinTarget, setJoinTarget] = useState<GroupBuyJoinTarget | null>(null);
+  const [joinDialogOpen, setJoinDialogOpen] = useState(false);
   const [polling, setPolling] = useState(false);
   const [pollExpired, setPollExpired] = useState(false);
   const [internalInviteOpen, setInternalInviteOpen] = useState(false);
@@ -319,6 +351,8 @@ export function OiOiTopUpDialog({
       ),
     [visiblePlans],
   );
+  const showHeaderCategories =
+    tab === "plans" && !activeOrder && sortedCategories.length > 0;
 
   const renderOrderBadge = useCallback(
     (order: {
@@ -335,6 +369,26 @@ export function OiOiTopUpDialog({
             {order.planType === "subscription"
               ? t("oioiAccount.subOrderStatusFulfilled")
               : t("oioiAccount.subOrderStatusLegacyFulfilled")}
+          </Badge>
+        );
+      }
+      if (order.fulfillStatus === "waiting_group") {
+        return (
+          <Badge
+            variant="outline"
+            className="rounded-full border-rose-500/35 bg-rose-500/12 text-[10px] font-semibold text-rose-700 dark:text-rose-300"
+          >
+            {t("oioiAccount.subOrderStatusWaitingGroup")}
+          </Badge>
+        );
+      }
+      if (order.fulfillStatus === "group_expired") {
+        return (
+          <Badge
+            variant="destructive"
+            className="rounded-full text-[10px] font-semibold"
+          >
+            {t("oioiAccount.subOrderStatusGroupExpired")}
           </Badge>
         );
       }
@@ -383,17 +437,28 @@ export function OiOiTopUpDialog({
     }
   }, [t]);
 
+  const loadGroupBuys = useCallback(async () => {
+    try {
+      if (typeof oioiAccountApi.listGroupBuys !== "function") return;
+      const list = await oioiAccountApi.listGroupBuys();
+      setGroupBuys(Array.isArray(list) ? list : []);
+    } catch {
+      // ignore background group buy list errors
+    }
+  }, []);
+
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
     try {
       const list = await oioiAccountApi.listOrders();
       setOrders(list);
+      void loadGroupBuys();
     } catch {
       // ignore background order list errors
     } finally {
       setLoadingOrders(false);
     }
-  }, []);
+  }, [loadGroupBuys]);
 
   useEffect(() => {
     if (!open) {
@@ -405,11 +470,43 @@ export function OiOiTopUpDialog({
     void loadOrders();
   }, [open, loadPlans, loadOrders]);
 
+  const openGroupBuyInviteForOrder = useCallback(
+    async (groupNo: string) => {
+      try {
+        if (typeof oioiAccountApi.getGroupBuy === "function") {
+          const latest = await oioiAccountApi.getGroupBuy(groupNo);
+          setGroupBuys((prev) => {
+            const idx = prev.findIndex((g) => g.groupNo === latest.groupNo);
+            if (idx === -1) return [latest, ...prev];
+            const next = [...prev];
+            next[idx] = latest;
+            return next;
+          });
+          setActiveGroupBuyModal(latest);
+          setGroupBuyModalOpen(true);
+          return;
+        }
+      } catch {
+        // fallback to cached group buy below
+      }
+      const cached = groupBuys.find((g) => g.groupNo === groupNo);
+      if (cached) {
+        setActiveGroupBuyModal(cached);
+        setGroupBuyModalOpen(true);
+      }
+    },
+    [groupBuys],
+  );
+
   const applyOrderUpdate = useCallback(
     (updated: OiOiCodexOrderView, sourcePaymentUrl?: string) => {
       setActiveOrder((prev) => ({
         orderNo: updated.orderNo,
         paymentUrl: sourcePaymentUrl ?? prev?.paymentUrl,
+        checkoutMode: prev?.checkoutMode,
+        payChannel: prev?.payChannel,
+        qrCodeUrl: prev?.qrCodeUrl,
+        payUrl: prev?.payUrl,
         planName: updated.planName || prev?.planName || "",
         planType: updated.planType || prev?.planType || "subscription",
         quotaUsd: updated.quotaUsd ?? prev?.quotaUsd ?? 0,
@@ -424,6 +521,7 @@ export function OiOiTopUpDialog({
         payStatus: updated.payStatus,
         fulfillStatus: updated.fulfillStatus,
         fulfillError: updated.fulfillError,
+        groupBuy: prev?.groupBuy,
       }));
       setOrders((prev) => {
         const idx = prev.findIndex((o) => o.orderNo === updated.orderNo);
@@ -432,11 +530,35 @@ export function OiOiTopUpDialog({
         next[idx] = updated;
         return next;
       });
+      if (updated.fulfillStatus === "waiting_group") {
+        setPolling(false);
+        setPollExpired(false);
+        if (typeof oioiAccountApi.closePaymentWindow === "function") {
+          void oioiAccountApi.closePaymentWindow().catch(() => {});
+        }
+        if (!notifiedOrdersRef.current.has(updated.orderNo)) {
+          notifiedOrdersRef.current.add(updated.orderNo);
+          launchCelebrationFireworks("group_paid");
+          toast.success(t("oioiAccount.groupLeaderPaidToast"));
+          const groupNo = updated.groupBuyNo || "";
+          setActiveOrder(null);
+          setTab("orders");
+          void loadOrders();
+          if (groupNo) {
+            void openGroupBuyInviteForOrder(groupNo);
+          }
+        }
+        return;
+      }
       if (updated.fulfillStatus === "fulfilled") {
         setPolling(false);
         setPollExpired(false);
+        if (typeof oioiAccountApi.closePaymentWindow === "function") {
+          void oioiAccountApi.closePaymentWindow().catch(() => {});
+        }
         if (!notifiedOrdersRef.current.has(updated.orderNo)) {
           notifiedOrdersRef.current.add(updated.orderNo);
+          launchCelebrationFireworks("paid");
           toast.success(
             updated.planType === "feature_unlock"
               ? t("oioiAccount.zhUnlockSuccessToast")
@@ -446,11 +568,16 @@ export function OiOiTopUpDialog({
         }
       }
     },
-    [onSubscriptionUpdated, t],
+    [loadOrders, onSubscriptionUpdated, openGroupBuyInviteForOrder, t],
   );
 
   useEffect(() => {
-    if (!open || !activeOrder || activeOrder.fulfillStatus === "fulfilled") {
+    if (
+      !open ||
+      !activeOrder ||
+      activeOrder.fulfillStatus === "fulfilled" ||
+      activeOrder.fulfillStatus === "waiting_group"
+    ) {
       setPolling(false);
       return;
     }
@@ -475,7 +602,10 @@ export function OiOiTopUpDialog({
         .then((res) => {
           if (cancelled) return;
           applyOrderUpdate(res);
-          if (res.fulfillStatus === "fulfilled") {
+          if (
+            res.fulfillStatus === "fulfilled" ||
+            res.fulfillStatus === "waiting_group"
+          ) {
             window.clearInterval(timer);
           }
         })
@@ -498,12 +628,27 @@ export function OiOiTopUpDialog({
   const handleBuyPlan = async (plan: OiOiCodexPlan) => {
     setCreatingPlanId(plan.id);
     try {
-      const created = await oioiAccountApi.createOrder(plan.id);
+      const created = await oioiAccountApi.createOrder(plan.id, {
+        payChannel: "wxpay",
+        checkoutMode: "qrcode",
+      });
       setActiveOrder({
         orderNo: created.orderNo,
         paymentUrl: created.paymentUrl,
+        checkoutMode: created.checkoutMode,
+        payChannel: created.payChannel || "wxpay",
+        qrCodeUrl: created.qrCodeUrl,
+        payUrl: created.payUrl,
         planName: created.planName || plan.name,
         planType: created.planType || plan.planType || "subscription",
+        specText: formatSpecText({
+          planType: created.planType || plan.planType,
+          durationUnit: created.durationUnit || plan.durationUnit,
+          durationValue: created.durationValue ?? plan.durationValue,
+          customSeconds: created.customSeconds ?? plan.customSeconds,
+          unlimitedQuota: created.unlimitedQuota ?? plan.unlimitedQuota,
+          quotaUsd: created.quotaUsd ?? plan.quotaUsd,
+        }),
         quotaUsd: created.quotaUsd ?? plan.quotaUsd,
         unlimitedQuota: created.unlimitedQuota ?? plan.unlimitedQuota,
         durationUnit: created.durationUnit || plan.durationUnit,
@@ -525,6 +670,66 @@ export function OiOiTopUpDialog({
     }
   };
 
+  const handleStartGroupBuy = async (plan: OiOiCodexPlan) => {
+    setCreatingGroupPlanId(plan.id);
+    try {
+      const res = await oioiAccountApi.createGroupBuy(plan.id, {
+        payChannel: "wxpay",
+        checkoutMode: "qrcode",
+      });
+      setGroupBuys((prev) => {
+        const idx = prev.findIndex((g) => g.groupNo === res.groupBuy.groupNo);
+        if (idx === -1) return [res.groupBuy, ...prev];
+        const next = [...prev];
+        next[idx] = res.groupBuy;
+        return next;
+      });
+      setActiveOrder({
+        orderNo: res.orderNo,
+        paymentUrl: res.paymentUrl,
+        checkoutMode: res.checkoutMode,
+        payChannel: res.payChannel || "wxpay",
+        qrCodeUrl: res.qrCodeUrl,
+        payUrl: res.payUrl,
+        planName: res.order?.planName || plan.name,
+        planType: res.order?.planType || plan.planType || "subscription",
+        specText: formatSpecText({
+          planType: plan.planType,
+          durationUnit: plan.durationUnit,
+          durationValue: plan.durationValue,
+          customSeconds: plan.customSeconds,
+          unlimitedQuota: plan.unlimitedQuota,
+          quotaUsd: plan.quotaUsd,
+        }),
+        quotaUsd: res.order?.quotaUsd ?? plan.quotaUsd,
+        unlimitedQuota: res.order?.unlimitedQuota ?? plan.unlimitedQuota,
+        durationUnit: res.order?.durationUnit || plan.durationUnit,
+        durationValue: res.order?.durationValue ?? plan.durationValue,
+        customSeconds: res.order?.customSeconds ?? plan.customSeconds,
+        quotaResetPeriod: res.order?.quotaResetPeriod || plan.quotaResetPeriod,
+        upgradeGroup: res.order?.upgradeGroup || plan.upgradeGroup,
+        amount: res.amount || res.groupBuy.groupAmount,
+        payStatus: res.payStatus,
+        fulfillStatus: res.fulfillStatus,
+        groupBuy: {
+          groupNo: res.groupBuy.groupNo,
+          role: "leader",
+          discountBps: res.groupBuy.discountBps,
+          expireHours: res.groupBuy.expireHours,
+          refundFeeBps: res.groupBuy.refundFeeBps,
+          expiresAt: res.groupBuy.expiresAt,
+        },
+      });
+      setPollExpired(false);
+      toast.success(t("oioiAccount.groupOrderCreatedToast"));
+      void loadOrders();
+    } catch (err) {
+      toast.error(errMsg(err, t("oioiAccount.groupCreateFailed")));
+    } finally {
+      setCreatingGroupPlanId(null);
+    }
+  };
+
   const handleCheckOrderNow = async (orderNo: string, fromHistory = false) => {
     setCheckingOrderNo(orderNo);
     try {
@@ -533,7 +738,16 @@ export function OiOiTopUpDialog({
         setOrders((prev) =>
           prev.map((o) => (o.orderNo === res.orderNo ? res : o)),
         );
-        if (res.fulfillStatus === "fulfilled") {
+        if (res.fulfillStatus === "waiting_group") {
+          if (res.groupBuyNo) {
+            void openGroupBuyInviteForOrder(res.groupBuyNo);
+          }
+          toast.success(t("oioiAccount.groupLeaderPaidToast"));
+        } else if (res.fulfillStatus === "fulfilled") {
+          if (!notifiedOrdersRef.current.has(res.orderNo)) {
+            notifiedOrdersRef.current.add(res.orderNo);
+            launchCelebrationFireworks("paid");
+          }
           toast.success(
             t("oioiAccount.subOrderActivatedToast", { orderNo: res.orderNo }),
           );
@@ -547,7 +761,10 @@ export function OiOiTopUpDialog({
         }
       } else {
         applyOrderUpdate(res);
-        if (res.fulfillStatus !== "fulfilled") {
+        if (
+          res.fulfillStatus !== "fulfilled" &&
+          res.fulfillStatus !== "waiting_group"
+        ) {
           if (res.payStatus === "paid") {
             toast.error(
               res.fulfillError || t("oioiAccount.subActiveOrderTitlePaid"),
@@ -561,15 +778,6 @@ export function OiOiTopUpDialog({
       toast.error(errMsg(err, t("oioiAccount.statusRefreshFailed")));
     } finally {
       setCheckingOrderNo(null);
-    }
-  };
-
-  const handleReopenPaymentUrl = async () => {
-    if (!activeOrder?.paymentUrl) return;
-    try {
-      await oioiAccountApi.openPaymentUrl(activeOrder.paymentUrl);
-    } catch (err) {
-      toast.error(errMsg(err, t("oioiAccount.subOpenPaymentFailed")));
     }
   };
 
@@ -622,19 +830,28 @@ export function OiOiTopUpDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="apple-modal flex max-h-[92vh] w-[calc(100%-24px)] max-w-[1088px] flex-col gap-0 overflow-hidden rounded-[28px] border-0 p-0 shadow-2xl [&>button]:hidden">
           {/* Modal Header */}
-          <div className="shrink-0 border-b border-black/[0.06] px-5 py-3.5 dark:border-white/[0.08] sm:px-7 sm:py-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <div
+            data-testid="topup-dialog-header"
+            className="shrink-0 border-b border-black/[0.06] px-5 py-3.5 dark:border-white/[0.08] sm:px-7 sm:py-3.5"
+          >
+            <div
+              className={
+                sortedCategories.length > 0
+                  ? "flex flex-wrap items-center justify-between gap-3 lg:flex-nowrap xl:grid xl:grid-cols-[1fr_auto_1fr]"
+                  : "flex flex-wrap items-center justify-between gap-3"
+              }
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2.5 lg:flex-nowrap">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-gradient-to-br from-amber-300/25 via-amber-400/20 to-yellow-500/20 text-amber-600 shadow-sm dark:text-amber-300">
                   <Crown className="h-5 w-5" />
                 </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-base font-bold tracking-[-0.02em] text-[#1d1d1f] dark:text-white sm:text-lg">
+                <div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+                  <DialogTitle className="whitespace-nowrap text-base font-bold tracking-[-0.02em] text-[#1d1d1f] dark:text-white sm:text-lg">
                     {t("oioiAccount.subDialogTitle")}
                   </DialogTitle>
                   {activePlanTitle ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-gradient-to-r from-[#1d1d1f] to-[#323238] px-2.5 py-0.5 text-[11px] font-semibold text-[#f7d57c] dark:from-amber-400/20 dark:to-yellow-500/15 dark:text-amber-200">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#f5c249]" />
+                    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-400/30 bg-gradient-to-r from-[#1d1d1f] to-[#323238] px-2.5 py-0.5 text-[11px] font-semibold text-[#f7d57c] dark:from-amber-400/20 dark:to-yellow-500/15 dark:text-amber-200">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#f5c249]" />
                       <span>
                         {t("oioiAccount.subCurrentPlanPill", {
                           plan: activePlanTitle,
@@ -655,7 +872,63 @@ export function OiOiTopUpDialog({
                 </DialogDescription>
               </div>
 
-              <div className="flex items-center gap-2.5">
+              {sortedCategories.length > 0 ? (
+                showHeaderCategories ? (
+                  <div
+                    data-testid="topup-header-categories"
+                    className="order-3 flex w-full justify-center lg:order-none lg:w-auto"
+                  >
+                    <div
+                      role="tablist"
+                      aria-label={t("oioiAccount.subCategoryTabList")}
+                      className="apple-pill-track inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full p-1"
+                    >
+                      {sortedCategories.map((cat) => {
+                        const isSelected = selectedCategoryId === cat.id;
+                        const badgeText = cat.badge.trim();
+                        const useGoldBadge =
+                          badgeText.length > 0 &&
+                          isGoldCategoryBadge(cat, badgeCategories);
+
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isSelected}
+                            onClick={() => setSelectedCategoryId(cat.id)}
+                            className={cn(
+                              "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 text-xs transition-all",
+                              badgeText ? "px-3.5" : "px-4",
+                              isSelected
+                                ? "bg-[#1d1d1f] font-semibold text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
+                                : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
+                            )}
+                          >
+                            <span>{cat.name}</span>
+                            {badgeText ? (
+                              <span
+                                className={cn(
+                                  "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none",
+                                  useGoldBadge
+                                    ? "bg-gradient-to-r from-[#fbe094] to-[#efc04e] text-[#422605]"
+                                    : "bg-emerald-500 text-white",
+                                )}
+                              >
+                                {badgeText}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div aria-hidden="true" className="hidden xl:block" />
+                )
+              ) : null}
+
+              <div className="flex shrink-0 items-center gap-2.5 xl:justify-end">
                 <div
                   role="tablist"
                   aria-label={t("oioiAccount.subTabListAriaLabel")}
@@ -712,170 +985,30 @@ export function OiOiTopUpDialog({
           <div className="flex-auto min-h-0 overflow-y-auto px-5 pb-4 pt-3 sm:px-6 sm:pb-5 sm:pt-3.5">
             {tab === "plans" ? (
               activeOrder ? (
-                <div className="mx-auto max-w-[740px] space-y-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveOrder(null);
-                      setPolling(false);
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#6e6e73] transition-colors hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>{t("oioiAccount.subBackToPlans")}</span>
-                  </button>
-
-                  <div className="apple-inner-card space-y-5 rounded-[22px] p-5 sm:p-6">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        {activeOrder.fulfillStatus === "fulfilled" ? (
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-                            <CheckCircle2 className="h-5 w-5" />
-                          </span>
-                        ) : activeOrder.payStatus === "paid" &&
-                          activeOrder.fulfillStatus === "failed" ? (
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-destructive/12 text-destructive">
-                            <AlertCircle className="h-5 w-5" />
-                          </span>
-                        ) : (
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
-                            <Clock className="h-5 w-5" />
-                          </span>
-                        )}
-                        <div>
-                          <h3 className="text-base font-bold text-[#1d1d1f] dark:text-white">
-                            {activeOrder.fulfillStatus === "fulfilled"
-                              ? t("oioiAccount.subActiveOrderTitleDone")
-                              : activeOrder.payStatus === "paid"
-                                ? t("oioiAccount.subActiveOrderTitlePaid")
-                                : t("oioiAccount.subActiveOrderTitlePending")}
-                          </h3>
-                          <p className="mt-1 font-mono text-xs text-[#6e6e73] dark:text-[#a1a1a6]">
-                            {t("oioiAccount.subOrderNo", {
-                              orderNo: activeOrder.orderNo,
-                            })}
-                          </p>
-                        </div>
-                      </div>
-                      {renderOrderBadge(activeOrder)}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 rounded-2xl border border-black/[0.06] bg-black/[0.025] p-4 text-center dark:border-white/[0.08] dark:bg-white/[0.04] sm:grid-cols-3">
-                      <div>
-                        <div className="text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                          {t("oioiAccount.subFieldPlan")}
-                        </div>
-                        <div className="mt-1 text-sm font-semibold text-[#1d1d1f] dark:text-white">
-                          {activeOrder.planName}
-                        </div>
-                      </div>
-                      <div className="border-black/[0.06] dark:border-white/[0.08] sm:border-x">
-                        <div className="text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                          {t("oioiAccount.subFieldSpec")}
-                        </div>
-                        <div className="mt-1 font-mono text-sm font-semibold text-blue-600 dark:text-blue-400">
-                          {formatSpecText(activeOrder)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                          {t("oioiAccount.subFieldAmount")}
-                        </div>
-                        <div className="mt-1 font-mono text-sm font-bold text-[#1d1d1f] dark:text-white">
-                          ¥{activeOrder.amount}
-                        </div>
-                      </div>
-                    </div>
-
-                    {activeOrder.fulfillStatus !== "fulfilled" ? (
-                      <div className="space-y-2.5 text-xs text-[#6e6e73] dark:text-[#a1a1a6]">
-                        <div className="flex items-center gap-2 rounded-xl border border-black/[0.05] bg-black/[0.025] px-3.5 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.04]">
-                          {polling ? (
-                            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-500" />
-                          ) : (
-                            <Clock className="h-3.5 w-3.5 shrink-0 text-[#86868b]" />
-                          )}
-                          <span>
-                            {polling
-                              ? t("oioiAccount.subPollingText")
-                              : pollExpired
-                                ? t("oioiAccount.subPollTimeoutText")
-                                : t("oioiAccount.subCheckNowText")}
-                          </span>
-                        </div>
-                        {activeOrder.fulfillError ? (
-                          <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
-                            {activeOrder.fulfillError}（
-                            {t("oioiAccount.subIdempotentTip")}）
-                          </div>
-                        ) : (
-                          <p className="px-1 text-[11px] text-[#86868b]">
-                            {t("oioiAccount.subIdempotentTip")}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
-                        {t("oioiAccount.subDoneBanner")}
-                        {activeOrder.subscriptionEndAt &&
-                        activeOrder.subscriptionEndAt > 0
-                          ? ` (${t("oioiAccount.expiresAtPrefix")}${formatUnixDate(activeOrder.subscriptionEndAt, uiLang, true)})`
-                          : ""}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                      {activeOrder.fulfillStatus !== "fulfilled" &&
-                      activeOrder.paymentUrl ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="rounded-full"
-                          onClick={() => void handleReopenPaymentUrl()}
-                        >
-                          <ExternalLink className="me-1.5 h-3.5 w-3.5" />
-                          {t("oioiAccount.subReopenPay")}
-                        </Button>
-                      ) : null}
-                      {activeOrder.fulfillStatus !== "fulfilled" ? (
-                        <button
-                          type="button"
-                          disabled={checkingOrderNo === activeOrder.orderNo}
-                          onClick={() =>
-                            void handleCheckOrderNow(activeOrder.orderNo, false)
-                          }
-                          className="gold-recharge-btn inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <RefreshCw
-                            className={cn(
-                              "h-3.5 w-3.5",
-                              checkingOrderNo === activeOrder.orderNo &&
-                                "animate-spin",
-                            )}
-                          />
-                          <span>
-                            {activeOrder.payStatus === "paid"
-                              ? t("oioiAccount.subRetryBind")
-                              : t("oioiAccount.subCheckPaid")}
-                          </span>
-                        </button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => {
-                          setActiveOrder(null);
-                          setPolling(false);
-                        }}
-                      >
-                        {t("oioiAccount.subBackToPlans")}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
+                <OiOiInAppCheckoutPanel
+                  session={{
+                    ...activeOrder,
+                    specText:
+                      activeOrder.specText || formatSpecText(activeOrder),
+                  }}
+                  availablePayChannels={plansData?.availablePayChannels}
+                  polling={polling}
+                  pollExpired={pollExpired}
+                  checking={checkingOrderNo === activeOrder.orderNo}
+                  groupBuy={activeOrder.groupBuy ?? null}
+                  onSessionChange={(patch) =>
+                    setActiveOrder((prev) =>
+                      prev ? { ...prev, ...patch } : prev,
+                    )
+                  }
+                  onCheckNow={() =>
+                    handleCheckOrderNow(activeOrder.orderNo, false)
+                  }
+                  onBack={() => {
+                    setActiveOrder(null);
+                    setPolling(false);
+                  }}
+                />
               ) : loadingPlans && !plansData ? (
                 <div className="flex items-center justify-center py-14 text-sm text-[#6e6e73] dark:text-[#a1a1a6]">
                   <RefreshCw className="me-2 h-4 w-4 animate-spin text-amber-500" />
@@ -903,56 +1036,6 @@ export function OiOiTopUpDialog({
                     </div>
                   ) : null}
 
-                  {/* Dynamic Category Capsule Switcher */}
-                  {sortedCategories.length > 0 ? (
-                    <div className="flex items-center justify-center">
-                      <div
-                        role="tablist"
-                        aria-label={t("oioiAccount.subCategoryTabList")}
-                        className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-black/[0.08] bg-white p-1 shadow-[0_6px_18px_-8px_rgba(15,23,42,0.14)] dark:border-white/[0.12] dark:bg-[#1e1e24]"
-                      >
-                        {sortedCategories.map((cat) => {
-                          const isSelected = selectedCategoryId === cat.id;
-                          const badgeText = cat.badge.trim();
-                          const useGoldBadge =
-                            badgeText.length > 0 &&
-                            isGoldCategoryBadge(cat, badgeCategories);
-
-                          return (
-                            <button
-                              key={cat.id}
-                              type="button"
-                              role="tab"
-                              aria-selected={isSelected}
-                              onClick={() => setSelectedCategoryId(cat.id)}
-                              className={cn(
-                                "inline-flex cursor-pointer items-center gap-1.5 rounded-full py-1.5 text-xs transition-all",
-                                badgeText ? "px-4" : "px-5",
-                                isSelected
-                                  ? "bg-[#1d1d1f] font-semibold text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
-                                  : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
-                              )}
-                            >
-                              <span>{cat.name}</span>
-                              {badgeText ? (
-                                <span
-                                  className={cn(
-                                    "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none",
-                                    useGoldBadge
-                                      ? "bg-gradient-to-r from-[#fbe094] to-[#efc04e] text-[#422605]"
-                                      : "bg-emerald-500 text-white",
-                                  )}
-                                >
-                                  {badgeText}
-                                </span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-
                   {!plansData || visiblePlans.length === 0 ? (
                     <div className="rounded-[22px] border border-dashed border-black/15 py-12 text-center text-sm text-[#6e6e73] dark:border-white/15 dark:text-[#a1a1a6]">
                       {t("oioiAccount.subEmptyPlans")}
@@ -969,10 +1052,27 @@ export function OiOiTopUpDialog({
                         const isBlackGold = tier === "blackgold";
                         const isDiamond = tier === "diamond";
                         const busy = creatingPlanId === plan.id;
+                        const groupBusy = creatingGroupPlanId === plan.id;
                         const disabled =
                           busy ||
+                          groupBusy ||
                           creatingPlanId !== null ||
+                          creatingGroupPlanId !== null ||
                           !plansData.paymentAvailable;
+                        const hasGroupBuy =
+                          Boolean(plan.groupBuyEnabled) &&
+                          (plan.groupBuyAmountFen ?? 0) > 0;
+                        const groupAmountText =
+                          plan.groupBuyAmount?.trim() ||
+                          ((plan.groupBuyAmountFen ?? 0) / 100).toFixed(2);
+                        const groupDiscountLabel = formatDiscountLabel(
+                          plan.groupBuyDiscountBps,
+                          uiLang === "en",
+                        );
+                        const groupSaveText = formatSaveYuan(
+                          plan.amountFen,
+                          plan.groupBuyAmountFen ?? plan.amountFen,
+                        );
                         const durationLabel = formatSubscriptionDuration(
                           plan.durationUnit,
                           plan.durationValue,
@@ -1281,33 +1381,111 @@ export function OiOiTopUpDialog({
                             </div>
 
                             {/* Subscribe CTA */}
-                            <button
-                              type="button"
-                              disabled={disabled}
-                              onClick={() => void handleBuyPlan(plan)}
-                              className={cn(
-                                "inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl text-xs font-bold tracking-wide transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
-                                ctaClass,
-                              )}
-                            >
-                              {busy ? (
-                                <>
-                                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                                  <span>
-                                    {t("oioiAccount.subCreatingOrder")}
-                                  </span>
-                                </>
-                              ) : (
-                                <>
-                                  <span>
-                                    {t("oioiAccount.subBuyButton", {
-                                      amount: plan.amount,
+                            {hasGroupBuy ? (
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
+                                  <span
+                                    className={cn(
+                                      "font-semibold tabular-nums",
+                                      isBlackGold
+                                        ? "text-rose-300"
+                                        : "text-rose-600 dark:text-rose-400",
+                                    )}
+                                  >
+                                    {t("oioiAccount.subGroupPriceHint", {
+                                      amount: groupAmountText,
                                     })}
                                   </span>
-                                  <ArrowRight className="h-3.5 w-3.5 opacity-80" />
-                                </>
-                              )}
-                            </button>
+                                  <span
+                                    className={cn(
+                                      "font-medium tabular-nums",
+                                      isBlackGold
+                                        ? "text-amber-300/90"
+                                        : "text-amber-700 dark:text-amber-300",
+                                    )}
+                                  >
+                                    {t("oioiAccount.subGroupSaveHint", {
+                                      amount: groupSaveText,
+                                    })}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() => void handleBuyPlan(plan)}
+                                    className={cn(
+                                      "inline-flex h-10 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-2xl px-2 text-xs font-bold tracking-wide transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
+                                      ctaClass,
+                                    )}
+                                  >
+                                    {busy ? (
+                                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <span>
+                                        {t("oioiAccount.subBuyButtonShort")}
+                                      </span>
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      void handleStartGroupBuy(plan)
+                                    }
+                                    className={cn(
+                                      "inline-flex h-10 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-2xl px-2 text-xs font-bold tracking-wide transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
+                                      isBlackGold
+                                        ? "border border-amber-300/35 bg-white/10 text-amber-100 hover:bg-white/20"
+                                        : isDiamond
+                                          ? "bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-md hover:opacity-95"
+                                          : "border border-rose-300/60 bg-rose-500/10 text-rose-700 hover:bg-rose-500 hover:text-white dark:border-rose-400/35 dark:bg-rose-500/15 dark:text-rose-200 dark:hover:bg-rose-500",
+                                    )}
+                                  >
+                                    {groupBusy ? (
+                                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <>
+                                        <Users className="h-3.5 w-3.5 shrink-0" />
+                                        <span>
+                                          {t("oioiAccount.subGroupBuyButton", {
+                                            discount: groupDiscountLabel,
+                                          })}
+                                        </span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={disabled}
+                                onClick={() => void handleBuyPlan(plan)}
+                                className={cn(
+                                  "inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl text-xs font-bold tracking-wide transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
+                                  ctaClass,
+                                )}
+                              >
+                                {busy ? (
+                                  <>
+                                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                                    <span>
+                                      {t("oioiAccount.subCreatingOrder")}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>
+                                      {t("oioiAccount.subBuyButton", {
+                                        amount: plan.amount,
+                                      })}
+                                    </span>
+                                    <ArrowRight className="h-3.5 w-3.5 opacity-80" />
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </div>
                         );
                       })}
@@ -1328,82 +1506,209 @@ export function OiOiTopUpDialog({
                   </div>
                 </div>
               )
-            ) : loadingOrders && orders.length === 0 ? (
+            ) : loadingOrders &&
+              orders.length === 0 &&
+              groupBuys.length === 0 ? (
               <div className="flex items-center justify-center py-14 text-sm text-[#6e6e73] dark:text-[#a1a1a6]">
                 <RefreshCw className="me-2 h-4 w-4 animate-spin text-amber-500" />
                 {t("oioiAccount.subLoadingOrders")}
               </div>
-            ) : orders.length === 0 ? (
+            ) : orders.length === 0 && groupBuys.length === 0 ? (
               <div className="rounded-[22px] border border-dashed border-black/15 py-12 text-center text-sm text-[#6e6e73] dark:border-white/15 dark:text-[#a1a1a6]">
                 {t("oioiAccount.subEmptyOrders")}
               </div>
             ) : (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                  <span className="text-xs font-medium text-[#6e6e73] dark:text-[#a1a1a6]">
-                    {t("oioiAccount.subOrdersCountPrefix", {
-                      count: orders.length,
-                    })}
-                  </span>
-                  <span className="text-[11px] text-[#86868b]">
-                    {t("oioiAccount.subOrdersInvoiceTip")}
-                  </span>
-                </div>
-
-                <div className="apple-inner-card divide-y divide-black/[0.05] overflow-hidden rounded-[20px] dark:divide-white/[0.06]">
-                  {orders.map((ord) => (
-                    <div
-                      key={ord.orderNo}
-                      className="flex flex-col justify-between gap-2.5 px-4 py-3.5 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03] sm:flex-row sm:items-center sm:px-5"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-[#1d1d1f] dark:text-white">
-                            {ord.planName}
-                          </span>
-                          <span className="font-mono text-xs font-semibold text-blue-600 dark:text-blue-400">
-                            {formatSpecText(ord)}
-                          </span>
-                          {renderOrderBadge(ord)}
-                        </div>
-                        <div className="truncate font-mono text-[11px] text-[#86868b]">
-                          {ord.orderNo} ·{" "}
-                          {formatDate(ord.createdAt, dateLocale)}
-                          {ord.subscriptionEndAt && ord.subscriptionEndAt > 0
-                            ? ` · ${t("oioiAccount.expiresAtPrefix")}${formatUnixDate(ord.subscriptionEndAt, uiLang, true)}`
-                            : ""}
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-3">
-                        <span className="font-mono text-sm font-bold text-[#1d1d1f] dark:text-white">
-                          ¥{ord.amount}
-                        </span>
-                        {ord.fulfillStatus !== "fulfilled" ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="rounded-full"
-                            disabled={checkingOrderNo === ord.orderNo}
-                            onClick={() =>
-                              void handleCheckOrderNow(ord.orderNo, true)
-                            }
-                          >
-                            <RefreshCw
-                              className={cn(
-                                "me-1 h-3 w-3",
-                                checkingOrderNo === ord.orderNo &&
-                                  "animate-spin",
-                              )}
-                            />
-                            {t("oioiAccount.subCheckNowBtn")}
-                          </Button>
-                        ) : null}
-                      </div>
+              <div className="space-y-4">
+                {groupBuys.length > 0 ? (
+                  <div className="space-y-2.5" data-testid="orders-group-buys">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                        <Users className="h-3.5 w-3.5" />
+                        {t("oioiAccount.groupListSectionTitle", {
+                          count: groupBuys.length,
+                        })}
+                      </span>
                     </div>
-                  ))}
-                </div>
+                    <div className="apple-inner-card divide-y divide-black/[0.05] overflow-hidden rounded-[20px] dark:divide-white/[0.06]">
+                      {groupBuys.map((gb) => {
+                        const isLeader = gb.myRole !== "invitee";
+                        const statusLabel =
+                          gb.status === "completed"
+                            ? t("oioiAccount.groupStatusCompleted")
+                            : gb.status === "expired"
+                              ? t("oioiAccount.groupStatusExpired")
+                              : gb.status === "invited"
+                                ? t("oioiAccount.groupStatusInvited")
+                                : gb.status === "awaiting_invite"
+                                  ? t("oioiAccount.groupStatusAwaitingInvite")
+                                  : t("oioiAccount.groupStatusPendingPay");
+                        const actionLabel =
+                          !isLeader && gb.status === "invited"
+                            ? t("oioiAccount.groupActionJoinPay")
+                            : gb.status === "awaiting_invite"
+                              ? t("oioiAccount.groupActionInvite")
+                              : gb.status === "expired" &&
+                                  isLeader &&
+                                  gb.refundStatus === "none"
+                                ? t("oioiAccount.groupActionApplyRefund")
+                                : gb.status === "expired" &&
+                                    isLeader &&
+                                    gb.refundStatus !== "none"
+                                  ? t("oioiAccount.groupActionViewRefund")
+                                  : t("oioiAccount.groupActionViewDetail");
+                        return (
+                          <div
+                            key={gb.groupNo}
+                            className="flex flex-col justify-between gap-2.5 px-4 py-3.5 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] sm:flex-row sm:items-center sm:px-5"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-semibold text-[#1d1d1f] dark:text-white">
+                                  {gb.planName}
+                                </span>
+                                <Badge
+                                  variant={
+                                    gb.status === "expired"
+                                      ? "destructive"
+                                      : gb.status === "completed"
+                                        ? "outline"
+                                        : "secondary"
+                                  }
+                                  className="rounded-full text-[10px] font-semibold"
+                                >
+                                  {statusLabel}
+                                </Badge>
+                                <span className="rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] text-[#6e6e73] dark:bg-white/10 dark:text-[#c7c7cc]">
+                                  {isLeader
+                                    ? t("oioiAccount.groupRoleLeader")
+                                    : t("oioiAccount.groupRoleInvitee")}
+                                </span>
+                              </div>
+                              <div className="truncate font-mono text-[11px] text-[#86868b]">
+                                {gb.groupNo} ·{" "}
+                                {formatDate(gb.createdAt, dateLocale)}
+                                {gb.inviteeDisplayName
+                                  ? ` · ${gb.inviteeDisplayName}`
+                                  : ""}
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-3">
+                              <span className="font-mono text-sm font-bold text-rose-600 dark:text-rose-300">
+                                ¥{gb.groupAmount}
+                              </span>
+                              <Button
+                                type="button"
+                                variant={
+                                  gb.status === "awaiting_invite" ||
+                                  (!isLeader && gb.status === "invited") ||
+                                  (gb.status === "expired" &&
+                                    isLeader &&
+                                    gb.refundStatus === "none")
+                                    ? "default"
+                                    : "outline"
+                                }
+                                size="sm"
+                                className="rounded-full"
+                                onClick={() => {
+                                  if (!isLeader && gb.status === "invited") {
+                                    setJoinTarget({
+                                      groupNo: gb.groupNo,
+                                      planName: gb.planName,
+                                      leaderDisplayName: gb.leaderDisplayName,
+                                      groupAmount: gb.groupAmount,
+                                      discountBps: gb.discountBps,
+                                      refundFeeBps: gb.refundFeeBps,
+                                      expiresAt: gb.expiresAt,
+                                    });
+                                    setJoinDialogOpen(true);
+                                    return;
+                                  }
+                                  setActiveGroupBuyModal(gb);
+                                  setGroupBuyModalOpen(true);
+                                }}
+                              >
+                                {actionLabel}
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {orders.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                      <span className="text-xs font-medium text-[#6e6e73] dark:text-[#a1a1a6]">
+                        {t("oioiAccount.subOrdersCountPrefix", {
+                          count: orders.length,
+                        })}
+                      </span>
+                      <span className="text-[11px] text-[#86868b]">
+                        {t("oioiAccount.subOrdersInvoiceTip")}
+                      </span>
+                    </div>
+
+                    <div className="apple-inner-card divide-y divide-black/[0.05] overflow-hidden rounded-[20px] dark:divide-white/[0.06]">
+                      {orders.map((ord) => (
+                        <div
+                          key={ord.orderNo}
+                          className="flex flex-col justify-between gap-2.5 px-4 py-3.5 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03] sm:flex-row sm:items-center sm:px-5"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-[#1d1d1f] dark:text-white">
+                                {ord.planName}
+                              </span>
+                              <span className="font-mono text-xs font-semibold text-blue-600 dark:text-blue-400">
+                                {formatSpecText(ord)}
+                              </span>
+                              {renderOrderBadge(ord)}
+                            </div>
+                            <div className="truncate font-mono text-[11px] text-[#86868b]">
+                              {ord.orderNo} ·{" "}
+                              {formatDate(ord.createdAt, dateLocale)}
+                              {ord.subscriptionEndAt &&
+                              ord.subscriptionEndAt > 0
+                                ? ` · ${t("oioiAccount.expiresAtPrefix")}${formatUnixDate(ord.subscriptionEndAt, uiLang, true)}`
+                                : ""}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-3">
+                            <span className="font-mono text-sm font-bold text-[#1d1d1f] dark:text-white">
+                              ¥{ord.amount}
+                            </span>
+                            {ord.fulfillStatus !== "fulfilled" &&
+                            ord.fulfillStatus !== "group_expired" ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full"
+                                disabled={checkingOrderNo === ord.orderNo}
+                                onClick={() =>
+                                  void handleCheckOrderNow(ord.orderNo, true)
+                                }
+                              >
+                                <RefreshCw
+                                  className={cn(
+                                    "me-1 h-3 w-3",
+                                    checkingOrderNo === ord.orderNo &&
+                                      "animate-spin",
+                                  )}
+                                />
+                                {t("oioiAccount.subCheckNowBtn")}
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             )}
           </div>
@@ -1463,6 +1768,37 @@ export function OiOiTopUpDialog({
           }
         />
       ) : null}
+
+      <OiOiGroupBuyInviteDialog
+        open={groupBuyModalOpen}
+        onOpenChange={setGroupBuyModalOpen}
+        groupBuy={activeGroupBuyModal}
+        onGroupBuyUpdated={(next) => {
+          setActiveGroupBuyModal(next);
+          setGroupBuys((prev) => {
+            const idx = prev.findIndex((g) => g.groupNo === next.groupNo);
+            if (idx === -1) return [next, ...prev];
+            const copy = [...prev];
+            copy[idx] = next;
+            return copy;
+          });
+          if (next.status === "completed") {
+            void loadOrders();
+          }
+        }}
+        onOpenTickets={onOpenInvoiceTicket}
+      />
+
+      <OiOiGroupBuyJoinDialog
+        open={joinDialogOpen}
+        onOpenChange={setJoinDialogOpen}
+        target={joinTarget}
+        availablePayChannels={plansData?.availablePayChannels}
+        onCompleted={(sub, bal) => {
+          onSubscriptionUpdated(sub, bal);
+          void loadOrders();
+        }}
+      />
     </>
   );
 }

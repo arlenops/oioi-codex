@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.52] - 2026-12-25
+
+### Added
+
+- **In-app QR checkout & embedded payment window fallback**: Integrated Dulupay `mapi.php` QR checkout via [OiOiQrCode.tsx](src/components/oioi/OiOiQrCode.tsx) (pure React `<svg>`, no `dangerouslySetInnerHTML`) and [OiOiInAppCheckoutPanel.tsx](src/components/oioi/OiOiInAppCheckoutPanel.tsx) across [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) and [OiOiDesktopZhUnlockDialog.tsx](src/components/oioi/OiOiDesktopZhUnlockDialog.tsx). Added channel switching (`wxpay` / `alipay`) via `oioi_account_order_pay_session`, locked-down incognito embedded checkout window (`oioi_account_open_payment_window` / `oioi_account_close_payment_window` in [oioi_account.rs](src-tauri/src/oioi_account.rs)), and explicit browser fallback link; removed automatic external browser redirects on order creation.
+- **2-person 10%-off group buy & targeted in-app invite popups**: Added group-buy DTOs, validators, and Tauri commands in [oioi_account.rs](src-tauri/src/oioi_account.rs), [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs), [lib.rs](src-tauri/src/lib.rs), and [oioiAccount.ts](src/lib/api/oioiAccount.ts). Added [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx) (leader user lookup, popup invite dispatch, 5s polling, partner replacement, expired 5%-fee refund breakdown & manual ticket submission) and [OiOiGroupBuyJoinDialog.tsx](src/components/oioi/OiOiGroupBuyJoinDialog.tsx). Extended [OiOiAnnouncementDialog.tsx](src/components/oioi/OiOiAnnouncementDialog.tsx) and [oioiAnnouncement.ts](src/lib/oioiAnnouncement.ts) with local dedupe (`oioi-codex.group-notice.seen.v1`) and popup priority (`groupInvites` → `groupExpiredNotices` → `broadcasts`), wired in [App.tsx](src/App.tsx). Added "My Group Buys" section and `waiting_group` / `group_expired` badges in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx).
+- **Payment completion celebration fireworks**: Added [celebrationFireworks.ts](src/utils/celebrationFireworks.ts) (high-DPI dual side cannons respecting `prefers-reduced-motion`) triggered on `paid`, `group_paid`, and `group_done` milestones.
+
+### Improved
+
+- **TopUp header category capsules**: Moved dynamic plan category pills into the centered 3-column header in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) (hidden on orders history and active checkout views).
+- **Faster Extended Mode toggle with loading spinner**: Stopped awaiting `getCachedModelsDev()` on toggle with failure cooldown in [modelConfigUtils.ts](src/components/oioi/modelConfigUtils.ts), added 5-minute pricing cache (`preferCachedPricing`) in [oioiModelPlazaSync.ts](src/components/oioi/oioiModelPlazaSync.ts) and [useModeActions.ts](src/hooks/useModeActions.ts), and rendered a readable pulsing `Loader2` spinner in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx).
+- **Silent route service auto-start & direct Codex return**: Suppressed the `serviceDown` banner in the OiOi Codex view, auto-started the route service silently when stopped in non-direct mode, and exited directly without a redundant confirmation modal in [SwitchModePanel.tsx](src/components/providers/mode/SwitchModePanel.tsx) (with immediate `proxyKeys.status` invalidation in [useModeActions.ts](src/hooks/useModeActions.ts)).
+
+### Fixed
+
+- **Duplicate settled heading & join-dialog re-init loop**: Split settled headings between left/right checkout columns in [OiOiInAppCheckoutPanel.tsx](src/components/oioi/OiOiInAppCheckoutPanel.tsx) (updated [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json)); stabilized `initJoinOrder` with refs in [OiOiGroupBuyJoinDialog.tsx](src/components/oioi/OiOiGroupBuyJoinDialog.tsx) to avoid repeated order creation when translation callbacks change identity.
+- **Minor typo in `mode.notice.serviceDown`**: Fixed bracket typo in [zh.json](src/i18n/locales/zh.json).
+
 ## [0.4.51] - 2026-12-24
 
 ### Added

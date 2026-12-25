@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { getVersion } from "@tauri-apps/api/app";
-import { Megaphone } from "lucide-react";
+import {
+  AlertTriangle,
+  Clock,
+  Megaphone,
+  RefreshCw,
+  Users,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,12 +20,25 @@ import {
 import { useNewLayoutNoticePending } from "@/components/shell/NewLayoutDialog";
 import { resolveUiLang } from "@/components/oioi/subscriptionFormat";
 import {
+  OiOiGroupBuyJoinDialog,
+  type GroupBuyJoinTarget,
+} from "@/components/oioi/OiOiGroupBuyJoinDialog";
+import { toast } from "@/lib/toast";
+import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
+import {
   oioiAccountApi,
+  type OiOiBalanceSummary,
   type OiOiPortalBroadcast,
+  type OiOiPortalExpiredGroupNotice,
+  type OiOiPortalGroupInvite,
+  type OiOiSubscriptionSummary,
 } from "@/lib/api/oioiAccount";
 import {
   markAnnouncementSeen,
+  markGroupNoticeSeen,
   pickUnseenAnnouncement,
+  pickUnseenExpiredGroupNotice,
+  pickUnseenGroupInvite,
 } from "@/lib/oioiAnnouncement";
 import { useSettingsQuery } from "@/lib/query";
 import {
@@ -122,10 +141,36 @@ export function OiOiAnnouncementDialog({
   );
 }
 
-interface ActiveAnnouncementSnapshot {
-  announcement: OiOiPortalBroadcast;
-  origin: string;
-  broadcasts: OiOiPortalBroadcast[];
+type ActivePopupSnapshot =
+  | {
+      kind: "broadcast";
+      announcement: OiOiPortalBroadcast;
+      origin: string;
+      broadcasts: OiOiPortalBroadcast[];
+    }
+  | {
+      kind: "group_invite";
+      invite: OiOiPortalGroupInvite;
+      origin: string;
+    }
+  | {
+      kind: "group_expired";
+      notice: OiOiPortalExpiredGroupNotice;
+      origin: string;
+    };
+
+function formatFeePercent(bps?: number): string {
+  const effective = typeof bps === "number" && bps > 0 ? bps : 500;
+  return (effective / 100).toFixed(effective % 100 === 0 ? 0 : 1);
+}
+
+function formatDiscountLabel(bps: number | undefined, isEn: boolean): string {
+  const effective = typeof bps === "number" && bps > 0 ? bps : 9000;
+  if (isEn) {
+    return `${Math.round((10000 - effective) / 100)}% Off`;
+  }
+  const zhe = effective / 1000;
+  return `${Number.isInteger(zhe) ? zhe : zhe.toFixed(1)}折`;
 }
 
 export interface OiOiAnnouncementNoticeProps {
@@ -134,12 +179,17 @@ export interface OiOiAnnouncementNoticeProps {
   unreadPortalCount?: number;
   onUnreadPortalCountChange?: (count: number) => void;
   onViewAllAnnouncements?: () => void;
+  onSubscriptionUpdated?: (
+    subscription?: OiOiSubscriptionSummary | null,
+    balance?: OiOiBalanceSummary | null,
+  ) => void;
+  onOpenTickets?: () => void;
 }
 
 /**
- * 公告自动调度组件：
- * - 仅在已登录且启动期弹窗（首次欢迎 / 界面改版 / 更新摘要）均完成后拉取站内信广播；
- * - 仅展示本地缓存尚未记录的最新 1 条公告；
+ * 公告与定向拼团通知调度组件：
+ * - 仅在已登录且启动期弹窗（首次欢迎 / 界面改版 / 更新摘要）均完成后拉取；
+ * - 优先级：待接受拼团邀请 → 超时未成团退款提醒 → 最新系统广播（同一时间仅弹 1 个）；
  * - 关闭弹窗仅写本地 localStorage，绝不调用 markPortalInboxRead()。
  */
 export function OiOiAnnouncementNotice({
@@ -148,7 +198,12 @@ export function OiOiAnnouncementNotice({
   unreadPortalCount = 0,
   onUnreadPortalCountChange,
   onViewAllAnnouncements,
+  onSubscriptionUpdated,
+  onOpenTickets,
 }: OiOiAnnouncementNoticeProps) {
+  const { t, i18n } = useTranslation();
+  const uiLang = resolveUiLang(i18n.language);
+  const dateLocale = uiLang === "en" ? "en-US" : "zh-CN";
   const { data: settings } = useSettingsQuery();
   const newLayoutPending = useNewLayoutNoticePending(settings);
   const { data: currentVersion, isLoading: versionLoading } = useQuery({
@@ -174,8 +229,11 @@ export function OiOiAnnouncementNotice({
     !versionLoading &&
     !whatsNewPending;
 
-  const [active, setActive] = useState<ActiveAnnouncementSnapshot | null>(null);
+  const [active, setActive] = useState<ActivePopupSnapshot | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [submittingRefund, setSubmittingRefund] = useState(false);
+  const [joinTarget, setJoinTarget] = useState<GroupBuyJoinTarget | null>(null);
+  const [joinOpen, setJoinOpen] = useState(false);
 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
@@ -183,7 +241,7 @@ export function OiOiAnnouncementNotice({
   const lastCheckedAtRef = useRef(0);
   const lastUnreadSignalRef = useRef(unreadPortalCount);
   const dialogOpenRef = useRef(dialogOpen);
-  dialogOpenRef.current = dialogOpen;
+  dialogOpenRef.current = dialogOpen || joinOpen;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -211,13 +269,44 @@ export function OiOiAnnouncementNotice({
         onUnreadPortalCountChange?.(inbox.unreadCount);
       }
 
+      if (dialogOpenRef.current) return;
+
       const effectiveOrigin = inbox.origin || originHint;
+      const unseenInvite = pickUnseenGroupInvite(
+        inbox.groupInvites ?? [],
+        effectiveOrigin,
+      );
+      if (unseenInvite) {
+        setActive({
+          kind: "group_invite",
+          invite: unseenInvite,
+          origin: effectiveOrigin ?? "",
+        });
+        setDialogOpen(true);
+        return;
+      }
+
+      const unseenExpired = pickUnseenExpiredGroupNotice(
+        inbox.groupExpiredNotices ?? [],
+        effectiveOrigin,
+      );
+      if (unseenExpired) {
+        setActive({
+          kind: "group_expired",
+          notice: unseenExpired,
+          origin: effectiveOrigin ?? "",
+        });
+        setDialogOpen(true);
+        return;
+      }
+
       const unseen = pickUnseenAnnouncement(
         inbox.broadcasts ?? [],
         effectiveOrigin,
       );
-      if (unseen && !dialogOpenRef.current) {
+      if (unseen) {
         setActive({
+          kind: "broadcast",
           announcement: unseen,
           origin: effectiveOrigin ?? "",
           broadcasts: inbox.broadcasts ?? [],
@@ -239,6 +328,8 @@ export function OiOiAnnouncementNotice({
     lastUnreadSignalRef.current = 0;
     setDialogOpen(false);
     setActive(null);
+    setJoinOpen(false);
+    setJoinTarget(null);
   }, [enabled]);
 
   // 触发点 1：首次就绪时检查一次
@@ -292,11 +383,17 @@ export function OiOiAnnouncementNotice({
 
   const dismissCurrent = useCallback(() => {
     if (active) {
-      markAnnouncementSeen(
-        active.origin,
-        active.announcement,
-        active.broadcasts,
-      );
+      if (active.kind === "broadcast") {
+        markAnnouncementSeen(
+          active.origin,
+          active.announcement,
+          active.broadcasts,
+        );
+      } else if (active.kind === "group_invite") {
+        markGroupNoticeSeen(active.origin, active.invite.id);
+      } else {
+        markGroupNoticeSeen(active.origin, active.notice.id);
+      }
     }
     setDialogOpen(false);
   }, [active]);
@@ -306,14 +403,213 @@ export function OiOiAnnouncementNotice({
     onViewAllAnnouncements?.();
   }, [dismissCurrent, onViewAllAnnouncements]);
 
-  if (!active) return null;
+  const handleAcceptInvite = useCallback(() => {
+    if (!active || active.kind !== "group_invite") return;
+    const inv = active.invite;
+    markGroupNoticeSeen(active.origin, inv.id);
+    setDialogOpen(false);
+    setJoinTarget({
+      groupNo: inv.groupNo,
+      planName: inv.planName,
+      planSpec: inv.planSpec,
+      leaderDisplayName: inv.leaderDisplayName,
+      groupAmount: inv.groupAmount,
+      discountBps: inv.discountBps,
+      refundFeeBps: inv.refundFeeBps,
+      expiresAt: inv.expiresAt,
+    });
+    setJoinOpen(true);
+  }, [active]);
+
+  const handleSubmitExpiredRefund = useCallback(async () => {
+    if (!active || active.kind !== "group_expired" || submittingRefund) return;
+    setSubmittingRefund(true);
+    try {
+      const res = await oioiAccountApi.submitGroupBuyRefundTicket(
+        active.notice.groupNo,
+      );
+      markGroupNoticeSeen(active.origin, active.notice.id);
+      setDialogOpen(false);
+      toast.success(
+        t("oioiAccount.groupRefundTicketSubmittedToast", {
+          ticketNo: res.ticket.ticketNo,
+        }),
+      );
+      onOpenTickets?.();
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.trim()
+          ? sanitizeUpstreamBrandingText(err.message)
+          : t("oioiAccount.groupRefundTicketFailed");
+      toast.error(msg);
+    } finally {
+      setSubmittingRefund(false);
+    }
+  }, [active, onOpenTickets, submittingRefund, t]);
 
   return (
-    <OiOiAnnouncementDialog
-      open={dialogOpen}
-      announcement={active.announcement}
-      onClose={dismissCurrent}
-      onViewAll={onViewAllAnnouncements ? handleViewAll : undefined}
-    />
+    <>
+      {active?.kind === "broadcast" ? (
+        <OiOiAnnouncementDialog
+          open={dialogOpen}
+          announcement={active.announcement}
+          onClose={dismissCurrent}
+          onViewAll={onViewAllAnnouncements ? handleViewAll : undefined}
+        />
+      ) : null}
+
+      {active?.kind === "group_invite" ? (
+        <Dialog
+          open={dialogOpen}
+          onOpenChange={(next) => {
+            if (!next) dismissCurrent();
+          }}
+        >
+          <DialogContent
+            className="max-w-lg"
+            zIndex="top"
+            aria-describedby={undefined}
+          >
+            <DialogHeader className="gap-2.5 pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("oioiAnnouncement.groupInviteBadge")}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-fg-2">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  {formatAnnouncementTime(active.invite.expiresAt, dateLocale)}
+                </span>
+              </div>
+              <DialogTitle className="leading-snug">
+                {t("oioiAnnouncement.groupInviteTitle", {
+                  leader:
+                    active.invite.leaderDisplayName ||
+                    `#${active.invite.leaderUserId}`,
+                  plan: active.invite.planName,
+                })}
+              </DialogTitle>
+            </DialogHeader>
+
+            <div className="min-h-0 flex-auto space-y-3 overflow-y-auto px-6 py-3">
+              <div className="rounded-2xl border border-black/[0.06] bg-subtle/60 p-4 dark:border-white/[0.08] dark:bg-white/[0.04]">
+                <div className="flex items-baseline justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-fg-1">
+                      {active.invite.planName}
+                    </div>
+                    {active.invite.planSpec ? (
+                      <div className="mt-1 text-xs text-fg-2">
+                        {active.invite.planSpec}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="font-mono text-xl font-bold text-rose-600 dark:text-rose-300">
+                      ¥{active.invite.groupAmount}
+                    </div>
+                    <div className="font-mono text-[11px] text-fg-2 line-through">
+                      ¥{active.invite.originalAmount}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 inline-flex items-center rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                  {t("oioiAnnouncement.groupInviteDiscountTag", {
+                    discount: formatDiscountLabel(
+                      active.invite.discountBps,
+                      uiLang === "en",
+                    ),
+                  })}
+                </div>
+              </div>
+              <p className="m-0 text-xs leading-relaxed text-fg-2">
+                {t("oioiAnnouncement.groupInviteRuleTip", {
+                  feePercent: formatFeePercent(active.invite.refundFeeBps),
+                })}
+              </p>
+            </div>
+
+            <DialogFooter className="gap-2 sm:justify-between">
+              <Button variant="outline" onClick={dismissCurrent}>
+                {t("oioiAnnouncement.groupInviteLater")}
+              </Button>
+              <Button onClick={handleAcceptInvite}>
+                {t("oioiAnnouncement.groupInviteAccept", {
+                  amount: active.invite.groupAmount,
+                })}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {active?.kind === "group_expired" ? (
+        <Dialog
+          open={dialogOpen}
+          onOpenChange={(next) => {
+            if (!next) dismissCurrent();
+          }}
+        >
+          <DialogContent
+            className="max-w-lg"
+            zIndex="top"
+            aria-describedby={undefined}
+          >
+            <DialogHeader className="gap-2.5 pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-destructive/12 px-2.5 py-1 text-[11px] font-semibold text-destructive">
+                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t("oioiAnnouncement.groupExpiredBadge")}
+                </span>
+                <span className="font-mono text-[11px] text-fg-2">
+                  {active.notice.groupNo}
+                </span>
+              </div>
+              <DialogTitle className="leading-snug">
+                {t("oioiAnnouncement.groupExpiredTitle", {
+                  plan: active.notice.planName,
+                })}
+              </DialogTitle>
+            </DialogHeader>
+
+            <div className="min-h-0 flex-auto space-y-3 overflow-y-auto px-6 py-3">
+              <div className="rounded-2xl border border-destructive/20 bg-destructive/[0.05] p-4 text-sm text-fg-1">
+                <p className="m-0 leading-relaxed">
+                  {t("oioiAnnouncement.groupExpiredDesc", {
+                    paid: active.notice.groupAmount,
+                    feePercent: formatFeePercent(active.notice.refundFeeBps),
+                    refundable: active.notice.refundableAmount,
+                  })}
+                </p>
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 sm:justify-between">
+              <Button variant="outline" onClick={dismissCurrent}>
+                {t("oioiAnnouncement.groupExpiredLater")}
+              </Button>
+              <Button
+                disabled={submittingRefund}
+                onClick={() => void handleSubmitExpiredRefund()}
+              >
+                {submittingRefund ? (
+                  <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                {t("oioiAnnouncement.groupExpiredSubmitRefund")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      <OiOiGroupBuyJoinDialog
+        open={joinOpen}
+        onOpenChange={setJoinOpen}
+        target={joinTarget}
+        onCompleted={(sub, bal) => {
+          onSubscriptionUpdated?.(sub, bal);
+        }}
+      />
+    </>
   );
 }

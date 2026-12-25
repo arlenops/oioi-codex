@@ -161,6 +161,10 @@ export interface OiOiCodexPlanCategory {
   sortOrder: number;
 }
 
+export type OiOiPayChannel = "wxpay" | "alipay";
+export type OiOiCheckoutModeRequest = "qrcode" | "redirect";
+export type OiOiCheckoutMode = "qrcode" | "webview" | string;
+
 export interface OiOiCodexPlan {
   id: number;
   code: string;
@@ -194,12 +198,21 @@ export interface OiOiCodexPlan {
   downgradeGroup?: string;
   allowWalletOverflow?: boolean;
   maxPurchasePerUser?: number;
+  groupBuyEnabled?: boolean;
+  groupBuyDiscountBps?: number;
+  groupBuySize?: number;
+  groupBuyAmountFen?: number;
+  groupBuyAmount?: string;
+  groupBuyExpireHours?: number;
+  groupBuyRefundFeeBps?: number;
 }
 
 export interface OiOiCodexPlansView {
   categories?: OiOiCodexPlanCategory[];
   items: OiOiCodexPlan[];
   currency: string;
+  availablePayChannels?: OiOiPayChannel[];
+  remoteSynced?: boolean;
   paymentAvailable: boolean;
   paymentUnavailableReason: string;
 }
@@ -230,6 +243,9 @@ export interface OiOiCodexOrderView {
   weeklyQuotaUsd?: number;
   upgradeGroup?: string;
   subscriptionEndAt?: number;
+  groupBuyId?: number | null;
+  groupBuyNo?: string;
+  groupBuyRole?: string;
   provider: string;
   payStatus: string;
   providerTradeNo?: string | null;
@@ -246,6 +262,10 @@ export interface OiOiCodexOrderView {
 export interface OiOiCreateOrderView {
   orderNo: string;
   paymentUrl: string;
+  checkoutMode?: OiOiCheckoutMode;
+  payChannel?: OiOiPayChannel | string;
+  qrCodeUrl?: string;
+  payUrl?: string;
   payStatus: string;
   fulfillStatus: string;
   planId: number;
@@ -270,6 +290,110 @@ export interface OiOiCreateOrderView {
   amountFen: number;
   amount: string;
   createdAt: string;
+}
+
+export interface OiOiOrderPaySessionView {
+  orderNo: string;
+  payStatus: string;
+  fulfillStatus: string;
+  amountFen: number;
+  amount: string;
+  paymentUrl: string;
+  checkoutMode: OiOiCheckoutMode;
+  payChannel: OiOiPayChannel | string;
+  qrCodeUrl?: string;
+  payUrl?: string;
+}
+
+export type OiOiGroupBuyStatus =
+  | "pending_leader_pay"
+  | "awaiting_invite"
+  | "invited"
+  | "completed"
+  | "expired"
+  | (string & {});
+
+export interface OiOiGroupBuyView {
+  id: number;
+  groupNo: string;
+  planId: number;
+  planCode: string;
+  planName: string;
+  newapiPlanId?: number;
+  originalAmountFen: number;
+  originalAmount: string;
+  groupAmountFen: number;
+  groupAmount: string;
+  discountBps: number;
+  groupSize: number;
+  expireHours: number;
+  refundFeeBps: number;
+  refundFeeFen: number;
+  refundFeeAmount: string;
+  refundableAmountFen: number;
+  refundableAmount: string;
+  leaderUserId: number;
+  leaderDisplayName?: string;
+  leaderOrderNo: string;
+  leaderPayStatus?: string;
+  leaderFulfillStatus?: string;
+  leaderPaidAt?: string | null;
+  inviteeUserId?: number | null;
+  inviteeDisplayName?: string;
+  inviteeOrderNo?: string;
+  inviteePayStatus?: string;
+  inviteeFulfillStatus?: string;
+  inviteePaidAt?: string | null;
+  inviteVersion: number;
+  myRole?: "leader" | "invitee" | string;
+  status: OiOiGroupBuyStatus;
+  expiresAt?: string | null;
+  remainingSeconds: number;
+  completedAt?: string | null;
+  refundStatus: "none" | "ticket_submitted" | "refunded" | string;
+  refundTicketNo?: string;
+  refundedAt?: string | null;
+  refundAdminNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OiOiGroupBuyCheckoutView {
+  groupBuy: OiOiGroupBuyView;
+  order: OiOiCodexOrderView;
+  orderNo: string;
+  paymentUrl: string;
+  checkoutMode?: OiOiCheckoutMode;
+  payChannel?: OiOiPayChannel | string;
+  qrCodeUrl?: string;
+  payUrl?: string;
+  payStatus: string;
+  fulfillStatus: string;
+  amountFen: number;
+  amount: string;
+  createdAt: string;
+}
+
+export interface OiOiGroupBuyUserSummary {
+  userId: number;
+  displayName: string;
+  maskedUsername: string;
+  avatarInitial: string;
+}
+
+export interface OiOiGroupBuyInviteResult {
+  groupBuy: OiOiGroupBuyView;
+  invitee: OiOiGroupBuyUserSummary;
+}
+
+export interface OiOiGroupBuyRefundTicketResult {
+  groupBuy: OiOiGroupBuyView;
+  ticket: OiOiPortalTicket;
+}
+
+export interface OiOiOrderRequestOptions {
+  payChannel?: OiOiPayChannel;
+  checkoutMode?: OiOiCheckoutModeRequest;
 }
 
 export interface OiOiRedemptionSummary {
@@ -510,6 +634,36 @@ export interface OiOiPortalBroadcast {
   createdAt: string;
 }
 
+export interface OiOiPortalGroupInvite {
+  id: string;
+  groupNo: string;
+  leaderUserId: number;
+  leaderDisplayName: string;
+  planId: number;
+  planName: string;
+  planSpec: string;
+  originalAmountFen: number;
+  originalAmount: string;
+  groupAmountFen: number;
+  groupAmount: string;
+  discountBps: number;
+  refundFeeBps: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface OiOiPortalExpiredGroupNotice {
+  id: string;
+  groupNo: string;
+  planName: string;
+  groupAmountFen: number;
+  groupAmount: string;
+  refundFeeBps: number;
+  refundableAmountFen: number;
+  refundableAmount: string;
+  expiresAt?: string | null;
+}
+
 export interface OiOiPortalInboxView {
   origin: string;
   unreadCount: number;
@@ -517,6 +671,8 @@ export interface OiOiPortalInboxView {
   emailVerified: boolean;
   tickets: OiOiPortalTicket[];
   broadcasts: OiOiPortalBroadcast[];
+  groupInvites?: OiOiPortalGroupInvite[];
+  groupExpiredNotices?: OiOiPortalExpiredGroupNotice[];
 }
 
 export type OiOiPortalInviteRecordKind =
@@ -591,14 +747,86 @@ export const oioiAccountApi = {
   listPlans: (): Promise<OiOiCodexPlansView> =>
     invoke("oioi_account_list_plans"),
 
-  createOrder: (planId: number): Promise<OiOiCreateOrderView> =>
-    invoke("oioi_account_create_order", { planId }),
+  createOrder: (
+    planId: number,
+    options?: OiOiOrderRequestOptions,
+  ): Promise<OiOiCreateOrderView> =>
+    invoke("oioi_account_create_order", {
+      planId,
+      payChannel: options?.payChannel ?? null,
+      checkoutMode: options?.checkoutMode ?? null,
+    }),
 
-  createDesktopZhOrder: (): Promise<OiOiCreateOrderView> =>
-    invoke("oioi_account_create_desktop_zh_order"),
+  createDesktopZhOrder: (
+    options?: OiOiOrderRequestOptions,
+  ): Promise<OiOiCreateOrderView> =>
+    invoke("oioi_account_create_desktop_zh_order", {
+      payChannel: options?.payChannel ?? null,
+      checkoutMode: options?.checkoutMode ?? null,
+    }),
 
   openPaymentUrl: (url: string): Promise<boolean> =>
     invoke("oioi_account_open_payment_url", { url }),
+
+  openPaymentWindow: (url: string): Promise<boolean> =>
+    invoke("oioi_account_open_payment_window", { url }),
+
+  closePaymentWindow: (): Promise<boolean> =>
+    invoke("oioi_account_close_payment_window"),
+
+  orderPaySession: (
+    orderNo: string,
+    options?: OiOiOrderRequestOptions,
+  ): Promise<OiOiOrderPaySessionView> =>
+    invoke("oioi_account_order_pay_session", {
+      orderNo,
+      payChannel: options?.payChannel ?? null,
+      checkoutMode: options?.checkoutMode ?? null,
+    }),
+
+  createGroupBuy: (
+    planId: number,
+    options?: OiOiOrderRequestOptions,
+  ): Promise<OiOiGroupBuyCheckoutView> =>
+    invoke("oioi_account_create_group_buy", {
+      planId,
+      payChannel: options?.payChannel ?? null,
+      checkoutMode: options?.checkoutMode ?? null,
+    }),
+
+  listGroupBuys: (): Promise<OiOiGroupBuyView[]> =>
+    invoke("oioi_account_list_group_buys"),
+
+  getGroupBuy: (groupNo: string): Promise<OiOiGroupBuyView> =>
+    invoke("oioi_account_get_group_buy", { groupNo }),
+
+  lookupGroupBuyUser: (query: string): Promise<OiOiGroupBuyUserSummary> =>
+    invoke("oioi_account_lookup_group_buy_user", { query }),
+
+  inviteGroupBuyUser: (
+    groupNo: string,
+    targetUserId: number,
+  ): Promise<OiOiGroupBuyInviteResult> =>
+    invoke("oioi_account_invite_group_buy_user", { groupNo, targetUserId }),
+
+  joinGroupBuyOrder: (
+    groupNo: string,
+    options?: OiOiOrderRequestOptions,
+  ): Promise<OiOiGroupBuyCheckoutView> =>
+    invoke("oioi_account_join_group_buy_order", {
+      groupNo,
+      payChannel: options?.payChannel ?? null,
+      checkoutMode: options?.checkoutMode ?? null,
+    }),
+
+  submitGroupBuyRefundTicket: (
+    groupNo: string,
+    note?: string,
+  ): Promise<OiOiGroupBuyRefundTicketResult> =>
+    invoke("oioi_account_submit_group_buy_refund_ticket", {
+      groupNo,
+      note: note?.trim() || null,
+    }),
 
   getOrder: (orderNo: string): Promise<OiOiCodexOrderView> =>
     invoke("oioi_account_get_order", { orderNo }),

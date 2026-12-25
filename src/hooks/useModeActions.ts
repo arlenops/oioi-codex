@@ -56,6 +56,7 @@ export function useModeActions(app: AppId) {
           mode === "stack",
           route,
         );
+        await queryClient.invalidateQueries({ queryKey: proxyKeys.status });
         if (app === "codex") {
           let isManagedRoute = route === OIOI_MANAGED_PROVIDER_ID;
           if (!isManagedRoute && route === null) {
@@ -69,6 +70,7 @@ export function useModeActions(app: AppId) {
             await syncManagedCodexModelsFromPlaza({
               mode,
               preserveActiveProvider: true,
+              preferCachedPricing: true,
               force: true,
             }).catch(() => null);
             await syncCodexImageCapabilityForProvider({
@@ -136,6 +138,7 @@ export function useModeActions(app: AppId) {
           await syncManagedCodexModelsFromPlaza({
             mode: "direct",
             preserveActiveProvider: true,
+            preferCachedPricing: true,
             force: true,
           }).catch(() => null);
           const targetDirectId = useProviderId ?? directProviderId;

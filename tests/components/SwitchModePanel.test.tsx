@@ -17,6 +17,11 @@ import { server } from "../msw/server";
 import { getSettings, setSettings } from "../msw/state";
 import { createTestQueryClient } from "../utils/testQueryClient";
 import type { AppIdWith } from "@/config/appSpecs";
+import {
+  dismissCodexRestartReminder,
+  getCodexRestartReminder,
+} from "@/utils/codexRestartReminder";
+import { clearOiOiModelSyncContext } from "@/components/oioi/oioiModelPlazaSync";
 
 vi.mock("sonner", () => ({
   toast: {
@@ -131,6 +136,9 @@ function renderPanel(
 beforeEach(() => {
   vi.mocked(toast.info).mockClear();
   vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.error).mockClear();
+  dismissCodexRestartReminder();
+  clearOiOiModelSyncContext();
   // jsdom 没有 scrollIntoView，确认框里的下拉打开时会调
   Element.prototype.scrollIntoView = vi.fn();
 });
@@ -1337,14 +1345,19 @@ describe("SwitchModePanel — Codex model plaza sync on mode switch", () => {
       "gemini-2.5-pro",
     ]);
 
-    // 切回直连模式：自动移除第三方模型，仅保留 Codex 系列
+    // 切回直连模式：不弹退出确认框，直接退出路由并移除第三方模型，仅保留 Codex 系列
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /mode\.names\.route/ }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
     fireEvent.click(
       await screen.findByRole("button", { name: /mode\.names\.direct/ }),
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "mode.activate.direct" }),
+      await screen.findByRole("button", { name: "mode.activate.direct" }),
     );
-    fireEvent.click(await screen.findByText("mode.dialog.confirmDirect"));
+    expect(screen.queryByText("mode.dialog.exitTitle")).toBeNull();
 
     await waitFor(() => {
       expect(savedConfigs).toHaveLength(2);
@@ -1714,6 +1727,147 @@ describe("SwitchModePanel — OiOi official mode exit and self-heal", () => {
           enabled: false,
         },
       ]);
+    });
+  });
+
+  it("hides serviceDown banner and auto-starts proxy server silently in oioiVisual Codex mode", async () => {
+    let startCalls = 0;
+    let running = false;
+
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+        HttpResponse.json({
+          mode: "route",
+          attached: true,
+          routeProviderId: "oioi-managed",
+          directProviderId: "oioi-managed",
+        }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
+        HttpResponse.json({ running }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/start_proxy_server`, () => {
+        startCalls += 1;
+        running = true;
+        return HttpResponse.json(null);
+      }),
+    );
+
+    renderPanel(
+      "codex",
+      {
+        "oioi-managed": makeManaged(),
+        "codex-official": makeOfficial(),
+      },
+      vi.fn(),
+      { oioiVisual: true },
+    );
+
+    await screen.findByRole("button", { name: /mode\.names\.route/ });
+    await waitFor(() => {
+      expect(startCalls).toBe(1);
+    });
+    expect(screen.queryByText("mode.notice.serviceDown")).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("exits route without exit confirmation dialog and opens restart reminder for non-official exitAndUse and direct tab CTA", async () => {
+    const takeoverCalls: unknown[] = [];
+
+    server.use(
+      http.post(`${TAURI_ENDPOINT}/get_app_mode`, () =>
+        HttpResponse.json({
+          mode: "route",
+          attached: true,
+          routeProviderId: "oioi-managed",
+          directProviderId: "oioi-managed",
+        }),
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
+        HttpResponse.json({ running: true }),
+      ),
+      http.post(
+        `${TAURI_ENDPOINT}/set_proxy_takeover_for_app`,
+        async ({ request }) => {
+          takeoverCalls.push(await request.json());
+          return HttpResponse.json(null);
+        },
+      ),
+      http.post(`${TAURI_ENDPOINT}/get_builtin_skills`, () =>
+        HttpResponse.json(makeBuiltinImageSkill(true)),
+      ),
+    );
+
+    const first = renderPanel(
+      "codex",
+      {
+        "oioi-managed": makeManaged(),
+        "codex-official": makeOfficial(),
+      },
+      vi.fn(),
+      { oioiVisual: true },
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /mode\.names\.route/ }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /mode\.names\.direct/ }),
+    );
+    fireEvent.click(await screen.findByTestId("exitAndUse-oioi-managed"));
+
+    expect(screen.queryByText("mode.dialog.exitTitle")).toBeNull();
+    await waitFor(() => {
+      expect(takeoverCalls).toEqual([
+        {
+          appType: "codex",
+          enabled: false,
+          stack: false,
+          route: null,
+        },
+      ]);
+      expect(getCodexRestartReminder()).not.toBeNull();
+    });
+
+    takeoverCalls.length = 0;
+    dismissCodexRestartReminder();
+    first.unmount();
+
+    renderPanel(
+      "codex",
+      {
+        "oioi-managed": makeManaged(),
+        "codex-official": makeOfficial(),
+      },
+      vi.fn(),
+      { oioiVisual: true },
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /mode\.names\.route/ }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /mode\.names\.direct/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "mode.activate.direct" }),
+    );
+
+    expect(screen.queryByText("mode.dialog.exitTitle")).toBeNull();
+    await waitFor(() => {
+      expect(takeoverCalls).toEqual([
+        {
+          appType: "codex",
+          enabled: false,
+          stack: false,
+          route: null,
+        },
+      ]);
+      expect(getCodexRestartReminder()).not.toBeNull();
     });
   });
 });

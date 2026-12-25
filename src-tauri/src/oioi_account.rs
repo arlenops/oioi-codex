@@ -37,11 +37,16 @@ pub const DESKTOP_APP_NOT_INSTALLED_PREFIX: &str = "DESKTOP_APP_NOT_INSTALLED:";
 pub const DESKTOP_ZH_UNLOCK_REQUIRED_PREFIX: &str = "DESKTOP_ZH_UNLOCK_REQUIRED:";
 pub const OIOI_LOGIN_CANCELLED_CODE: &str = "OIOI_LOGIN_CANCELLED";
 pub const OIOI_OAUTH_LOGIN_WINDOW_LABEL: &str = "oioi-oauth-login";
+pub const OIOI_PAYMENT_WINDOW_LABEL: &str = "oioi-payment-checkout";
 pub const DESKTOP_INSTALLER_PROGRESS_EVENT: &str = "oioi-desktop-installer-progress";
 const OIOI_OAUTH_LOGIN_WINDOW_WIDTH: f64 = 500.0;
 const OIOI_OAUTH_LOGIN_WINDOW_HEIGHT: f64 = 680.0;
 const OIOI_OAUTH_LOGIN_WINDOW_MIN_WIDTH: f64 = 420.0;
 const OIOI_OAUTH_LOGIN_WINDOW_MIN_HEIGHT: f64 = 560.0;
+const OIOI_PAYMENT_WINDOW_WIDTH: f64 = 520.0;
+const OIOI_PAYMENT_WINDOW_HEIGHT: f64 = 680.0;
+const OIOI_PAYMENT_WINDOW_MIN_WIDTH: f64 = 420.0;
+const OIOI_PAYMENT_WINDOW_MIN_HEIGHT: f64 = 560.0;
 const OAUTH_LOGIN_LOCKDOWN_INIT_SCRIPT: &str = r#"
 (function () {
   document.addEventListener('contextmenu', function (e) {
@@ -706,6 +711,20 @@ pub struct OiOiCodexPlan {
     pub allow_wallet_overflow: bool,
     #[serde(default)]
     pub max_purchase_per_user: i64,
+    #[serde(default)]
+    pub group_buy_enabled: bool,
+    #[serde(default)]
+    pub group_buy_discount_bps: i64,
+    #[serde(default)]
+    pub group_buy_size: i64,
+    #[serde(default)]
+    pub group_buy_amount_fen: i64,
+    #[serde(default)]
+    pub group_buy_amount: String,
+    #[serde(default)]
+    pub group_buy_expire_hours: i64,
+    #[serde(default)]
+    pub group_buy_refund_fee_bps: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -717,6 +736,10 @@ pub struct OiOiCodexPlansView {
     pub items: Vec<OiOiCodexPlan>,
     #[serde(default)]
     pub currency: String,
+    #[serde(default)]
+    pub available_pay_channels: Vec<String>,
+    #[serde(default)]
+    pub remote_synced: bool,
     #[serde(default)]
     pub payment_available: bool,
     #[serde(default)]
@@ -776,6 +799,12 @@ pub struct OiOiCodexOrderView {
     #[serde(default)]
     pub subscription_end_at: i64,
     #[serde(default)]
+    pub group_buy_id: Option<u64>,
+    #[serde(default)]
+    pub group_buy_no: String,
+    #[serde(default)]
+    pub group_buy_role: String,
+    #[serde(default)]
     pub provider: String,
     #[serde(default)]
     pub pay_status: String,
@@ -804,6 +833,14 @@ pub struct OiOiCodexOrderView {
 pub struct OiOiCreateOrderView {
     pub order_no: String,
     pub payment_url: String,
+    #[serde(default)]
+    pub checkout_mode: String,
+    #[serde(default)]
+    pub pay_channel: String,
+    #[serde(default)]
+    pub qr_code_url: String,
+    #[serde(default)]
+    pub pay_url: String,
     pub pay_status: String,
     pub fulfill_status: String,
     #[serde(default)]
@@ -850,6 +887,183 @@ pub struct OiOiCreateOrderView {
     pub amount: String,
     #[serde(default)]
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiOrderPaySessionView {
+    pub order_no: String,
+    #[serde(default)]
+    pub pay_status: String,
+    #[serde(default)]
+    pub fulfill_status: String,
+    #[serde(default)]
+    pub amount_fen: i64,
+    #[serde(default)]
+    pub amount: String,
+    #[serde(default)]
+    pub payment_url: String,
+    #[serde(default)]
+    pub checkout_mode: String,
+    #[serde(default)]
+    pub pay_channel: String,
+    #[serde(default)]
+    pub qr_code_url: String,
+    #[serde(default)]
+    pub pay_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiGroupBuyView {
+    pub id: u64,
+    pub group_no: String,
+    #[serde(default)]
+    pub plan_id: u64,
+    #[serde(default)]
+    pub plan_code: String,
+    #[serde(default)]
+    pub plan_name: String,
+    #[serde(default)]
+    pub newapi_plan_id: i64,
+    #[serde(default)]
+    pub original_amount_fen: i64,
+    #[serde(default)]
+    pub original_amount: String,
+    #[serde(default)]
+    pub group_amount_fen: i64,
+    #[serde(default)]
+    pub group_amount: String,
+    #[serde(default)]
+    pub discount_bps: i64,
+    #[serde(default)]
+    pub group_size: i64,
+    #[serde(default)]
+    pub expire_hours: i64,
+    #[serde(default)]
+    pub refund_fee_bps: i64,
+    #[serde(default)]
+    pub refund_fee_fen: i64,
+    #[serde(default)]
+    pub refund_fee_amount: String,
+    #[serde(default)]
+    pub refundable_amount_fen: i64,
+    #[serde(default)]
+    pub refundable_amount: String,
+    #[serde(default)]
+    pub leader_user_id: u64,
+    #[serde(default)]
+    pub leader_display_name: String,
+    #[serde(default)]
+    pub leader_order_no: String,
+    #[serde(default)]
+    pub leader_pay_status: String,
+    #[serde(default)]
+    pub leader_fulfill_status: String,
+    #[serde(default)]
+    pub leader_paid_at: Option<String>,
+    #[serde(default)]
+    pub invitee_user_id: Option<u64>,
+    #[serde(default)]
+    pub invitee_display_name: String,
+    #[serde(default)]
+    pub invitee_order_no: String,
+    #[serde(default)]
+    pub invitee_pay_status: String,
+    #[serde(default)]
+    pub invitee_fulfill_status: String,
+    #[serde(default)]
+    pub invitee_paid_at: Option<String>,
+    #[serde(default)]
+    pub invite_version: i64,
+    #[serde(default)]
+    pub my_role: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub remaining_seconds: i64,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+    #[serde(default)]
+    pub refund_status: String,
+    #[serde(default)]
+    pub refund_ticket_no: String,
+    #[serde(default)]
+    pub refunded_at: Option<String>,
+    #[serde(default)]
+    pub refund_admin_note: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiGroupBuyCheckoutView {
+    pub group_buy: OiOiGroupBuyView,
+    pub order: OiOiCodexOrderView,
+    pub order_no: String,
+    pub payment_url: String,
+    #[serde(default)]
+    pub checkout_mode: String,
+    #[serde(default)]
+    pub pay_channel: String,
+    #[serde(default)]
+    pub qr_code_url: String,
+    #[serde(default)]
+    pub pay_url: String,
+    #[serde(default)]
+    pub pay_status: String,
+    #[serde(default)]
+    pub fulfill_status: String,
+    #[serde(default)]
+    pub amount_fen: i64,
+    #[serde(default)]
+    pub amount: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiGroupBuyUserSummary {
+    pub user_id: u64,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub masked_username: String,
+    #[serde(default)]
+    pub avatar_initial: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiGroupBuyInviteResult {
+    pub group_buy: OiOiGroupBuyView,
+    pub invitee: OiOiGroupBuyUserSummary,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiGroupBuyRefundTicketResult {
+    pub group_buy: OiOiGroupBuyView,
+    pub ticket: OiOiPortalTicket,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiListGroupBuysResponse {
+    #[serde(default)]
+    items: Vec<OiOiGroupBuyView>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OiOiGetGroupBuyResponse {
+    group_buy: OiOiGroupBuyView,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1156,6 +1370,60 @@ pub struct OiOiPortalBroadcast {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPortalGroupInvite {
+    pub id: String,
+    pub group_no: String,
+    #[serde(default)]
+    pub leader_user_id: u64,
+    #[serde(default)]
+    pub leader_display_name: String,
+    #[serde(default)]
+    pub plan_id: u64,
+    #[serde(default)]
+    pub plan_name: String,
+    #[serde(default)]
+    pub plan_spec: String,
+    #[serde(default)]
+    pub original_amount_fen: i64,
+    #[serde(default)]
+    pub original_amount: String,
+    #[serde(default)]
+    pub group_amount_fen: i64,
+    #[serde(default)]
+    pub group_amount: String,
+    #[serde(default)]
+    pub discount_bps: i64,
+    #[serde(default)]
+    pub refund_fee_bps: i64,
+    #[serde(default)]
+    pub expires_at: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OiOiPortalExpiredGroupNotice {
+    pub id: String,
+    pub group_no: String,
+    #[serde(default)]
+    pub plan_name: String,
+    #[serde(default)]
+    pub group_amount_fen: i64,
+    #[serde(default)]
+    pub group_amount: String,
+    #[serde(default)]
+    pub refund_fee_bps: i64,
+    #[serde(default)]
+    pub refundable_amount_fen: i64,
+    #[serde(default)]
+    pub refundable_amount: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OiOiPortalInboxResponse {
@@ -1169,6 +1437,10 @@ struct OiOiPortalInboxResponse {
     tickets: Vec<OiOiPortalTicket>,
     #[serde(default)]
     broadcasts: Vec<OiOiPortalBroadcast>,
+    #[serde(default)]
+    group_invites: Vec<OiOiPortalGroupInvite>,
+    #[serde(default)]
+    group_expired_notices: Vec<OiOiPortalExpiredGroupNotice>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1180,6 +1452,8 @@ pub struct OiOiPortalInboxView {
     pub email_verified: bool,
     pub tickets: Vec<OiOiPortalTicket>,
     pub broadcasts: Vec<OiOiPortalBroadcast>,
+    pub group_invites: Vec<OiOiPortalGroupInvite>,
+    pub group_expired_notices: Vec<OiOiPortalExpiredGroupNotice>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -3236,6 +3510,107 @@ fn validate_codex_order_no(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+fn validate_codex_group_no(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err("拼团单号格式无效".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn normalize_pay_channel(raw: Option<&str>) -> Result<String, String> {
+    let normalized = raw.unwrap_or("").trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "" | "wxpay" => Ok("wxpay".to_string()),
+        "alipay" => Ok("alipay".to_string()),
+        _ => Err("不支持的支付方式，仅支持微信支付或支付宝".to_string()),
+    }
+}
+
+fn normalize_checkout_mode(raw: Option<&str>) -> Result<String, String> {
+    let normalized = raw.unwrap_or("").trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "" | "qrcode" => Ok("qrcode".to_string()),
+        "redirect" => Ok("redirect".to_string()),
+        _ => Err("不支持的收银模式".to_string()),
+    }
+}
+
+fn validate_optional_payment_urls(payment_url: &str, pay_url: &str) -> Result<String, String> {
+    let safe_payment_url = validate_https_payment_url(payment_url)?;
+    if !pay_url.trim().is_empty() {
+        let _ = validate_https_payment_url(pay_url)?;
+    }
+    Ok(safe_payment_url)
+}
+
+pub async fn open_payment_window(app: &AppHandle, url: String) -> Result<(), String> {
+    let safe_url = validate_https_payment_url(&url)?;
+    let parsed_url = Url::parse(&safe_url).map_err(|_| "支付链接格式无效".to_string())?;
+    if let Some(existing) = app.get_webview_window(OIOI_PAYMENT_WINDOW_LABEL) {
+        let _ = existing.destroy();
+        for _ in 0..20 {
+            if app.get_webview_window(OIOI_PAYMENT_WINDOW_LABEL).is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    let window = WebviewWindowBuilder::new(
+        app,
+        OIOI_PAYMENT_WINDOW_LABEL,
+        WebviewUrl::External(parsed_url),
+    )
+    .title(format!("{} 安全收银台", crate::edition::APP_DISPLAY_NAME))
+    .inner_size(OIOI_PAYMENT_WINDOW_WIDTH, OIOI_PAYMENT_WINDOW_HEIGHT)
+    .min_inner_size(
+        OIOI_PAYMENT_WINDOW_MIN_WIDTH,
+        OIOI_PAYMENT_WINDOW_MIN_HEIGHT,
+    )
+    .center()
+    .resizable(true)
+    .maximizable(false)
+    .minimizable(false)
+    .focused(true)
+    .incognito(true)
+    .devtools(false)
+    .on_navigation(|target| {
+        if target.as_str() == "about:blank" {
+            return true;
+        }
+        let allowed = validate_https_payment_url(target.as_str()).is_ok();
+        if !allowed {
+            log::warn!("已拦截内置支付窗口越界跳转: {}", target);
+        }
+        allowed
+    })
+    .on_new_window(|target, _features| {
+        log::warn!("已拦截内置支付窗口弹窗请求: {}", target);
+        tauri::webview::NewWindowResponse::Deny
+    })
+    .build()
+    .map_err(|e| format!("创建内置支付窗口失败: {e}"))?;
+
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
+}
+
+pub fn close_payment_window(app: &AppHandle) -> bool {
+    if let Some(window) = app.get_webview_window(OIOI_PAYMENT_WINDOW_LABEL) {
+        let _ = window.destroy();
+        focus_main_window_if_visible(app);
+        return true;
+    }
+    false
+}
+
 pub async fn list_plans() -> Result<OiOiCodexPlansView, String> {
     let (client, session) = get_authed_session().await?;
     let url = format!("{}/api/codex/plans", session.origin);
@@ -3252,16 +3627,26 @@ pub async fn list_plans() -> Result<OiOiCodexPlansView, String> {
     parse_oioi_response(resp).await
 }
 
-pub async fn create_order(app: &AppHandle, plan_id: u64) -> Result<OiOiCreateOrderView, String> {
+pub async fn create_order(
+    plan_id: u64,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiCreateOrderView, String> {
     if plan_id == 0 {
         return Err("请选择有效的订阅套餐".to_string());
     }
+    let channel = normalize_pay_channel(pay_channel.as_deref())?;
+    let mode = normalize_checkout_mode(checkout_mode.as_deref())?;
     let (client, session) = get_authed_session().await?;
     let url = format!("{}/api/codex/orders", session.origin);
     let resp = client
         .post(&url)
         .bearer_auth(&session.access_token)
-        .json(&json!({ "planId": plan_id }))
+        .json(&json!({
+            "planId": plan_id,
+            "payChannel": channel,
+            "checkoutMode": mode,
+        }))
         .send()
         .await
         .map_err(|e| format!("创建订阅订单失败: {e}"))?;
@@ -3270,9 +3655,7 @@ pub async fn create_order(app: &AppHandle, plan_id: u64) -> Result<OiOiCreateOrd
         return Err("OiOi 登录已失效，请重新登录".to_string());
     }
     let order: OiOiCreateOrderView = parse_oioi_response(resp).await?;
-    let safe_url = validate_https_payment_url(&order.payment_url)?;
-    crate::host_open::open_url(app, &safe_url)
-        .map_err(|e| format!("打开系统浏览器收银台失败: {e}"))?;
+    let _ = validate_optional_payment_urls(&order.payment_url, &order.pay_url)?;
     Ok(order)
 }
 
@@ -3281,13 +3664,21 @@ pub async fn open_payment_url(app: &AppHandle, url: String) -> Result<(), String
     crate::host_open::open_url(app, &safe_url).map_err(|e| format!("打开支付页面失败: {e}"))
 }
 
-pub async fn create_desktop_zh_order(app: &AppHandle) -> Result<OiOiCreateOrderView, String> {
+pub async fn create_desktop_zh_order(
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiCreateOrderView, String> {
+    let channel = normalize_pay_channel(pay_channel.as_deref())?;
+    let mode = normalize_checkout_mode(checkout_mode.as_deref())?;
     let (client, session) = get_authed_session().await?;
     let url = format!("{}/api/codex/features/desktop-zh/order", session.origin);
     let resp = client
         .post(&url)
         .bearer_auth(&session.access_token)
-        .json(&json!({}))
+        .json(&json!({
+            "payChannel": channel,
+            "checkoutMode": mode,
+        }))
         .send()
         .await
         .map_err(|e| format!("创建免代理一键汉化解锁订单失败: {e}"))?;
@@ -3296,10 +3687,227 @@ pub async fn create_desktop_zh_order(app: &AppHandle) -> Result<OiOiCreateOrderV
         return Err("OiOi 登录已失效，请重新登录".to_string());
     }
     let order: OiOiCreateOrderView = parse_oioi_response(resp).await?;
-    let safe_url = validate_https_payment_url(&order.payment_url)?;
-    crate::host_open::open_url(app, &safe_url)
-        .map_err(|e| format!("打开系统浏览器收银台失败: {e}"))?;
+    let _ = validate_optional_payment_urls(&order.payment_url, &order.pay_url)?;
     Ok(order)
+}
+
+pub async fn order_pay_session(
+    order_no: String,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiOrderPaySessionView, String> {
+    let clean_no = validate_codex_order_no(&order_no)?;
+    let channel = normalize_pay_channel(pay_channel.as_deref())?;
+    let mode = normalize_checkout_mode(checkout_mode.as_deref())?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!(
+        "{}/api/codex/orders/{}/pay-session",
+        session.origin, clean_no
+    );
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({
+            "payChannel": channel,
+            "checkoutMode": mode,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("获取支付二维码失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let view: OiOiOrderPaySessionView = parse_oioi_response(resp).await?;
+    if !view.payment_url.trim().is_empty() || !view.pay_url.trim().is_empty() {
+        let _ = validate_optional_payment_urls(
+            if view.payment_url.trim().is_empty() {
+                &view.pay_url
+            } else {
+                &view.payment_url
+            },
+            &view.pay_url,
+        )?;
+    }
+    Ok(view)
+}
+
+pub async fn create_group_buy(
+    plan_id: u64,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiGroupBuyCheckoutView, String> {
+    if plan_id == 0 {
+        return Err("请选择有效的拼团订阅套餐".to_string());
+    }
+    let channel = normalize_pay_channel(pay_channel.as_deref())?;
+    let mode = normalize_checkout_mode(checkout_mode.as_deref())?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/group-buys", session.origin);
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({
+            "planId": plan_id,
+            "payChannel": channel,
+            "checkoutMode": mode,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("发起拼团失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let view: OiOiGroupBuyCheckoutView = parse_oioi_response(resp).await?;
+    let _ = validate_optional_payment_urls(&view.payment_url, &view.pay_url)?;
+    Ok(view)
+}
+
+pub async fn list_group_buys() -> Result<Vec<OiOiGroupBuyView>, String> {
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/group-buys", session.origin);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("读取拼团记录失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let data: OiOiListGroupBuysResponse = parse_oioi_response(resp).await?;
+    Ok(data.items)
+}
+
+pub async fn get_group_buy(group_no: String) -> Result<OiOiGroupBuyView, String> {
+    let clean_no = validate_codex_group_no(&group_no)?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!("{}/api/codex/group-buys/{}", session.origin, clean_no);
+    let resp = client
+        .get(&url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("读取拼团详情失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let data: OiOiGetGroupBuyResponse = parse_oioi_response(resp).await?;
+    Ok(data.group_buy)
+}
+
+pub async fn lookup_group_buy_user(query: String) -> Result<OiOiGroupBuyUserSummary, String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 64 {
+        return Err("请输入有效的用户 ID 或用户名".to_string());
+    }
+    let (client, session) = get_authed_session().await?;
+    let base = format!("{}/api/codex/group-buys/lookup-user", session.origin);
+    let url = Url::parse_with_params(&base, &[("query", trimmed)])
+        .map_err(|_| "查询参数无效".to_string())?;
+    let resp = client
+        .get(url)
+        .bearer_auth(&session.access_token)
+        .send()
+        .await
+        .map_err(|e| format!("查询目标用户失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    parse_oioi_response(resp).await
+}
+
+pub async fn invite_group_buy_user(
+    group_no: String,
+    target_user_id: u64,
+) -> Result<OiOiGroupBuyInviteResult, String> {
+    let clean_no = validate_codex_group_no(&group_no)?;
+    if target_user_id == 0 {
+        return Err("请选择有效的受邀目标用户".to_string());
+    }
+    let (client, session) = get_authed_session().await?;
+    let url = format!(
+        "{}/api/codex/group-buys/{}/invite",
+        session.origin, clean_no
+    );
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({ "targetUserId": target_user_id }))
+        .send()
+        .await
+        .map_err(|e| format!("发送拼团邀请失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    parse_oioi_response(resp).await
+}
+
+pub async fn join_group_buy_order(
+    group_no: String,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiGroupBuyCheckoutView, String> {
+    let clean_no = validate_codex_group_no(&group_no)?;
+    let channel = normalize_pay_channel(pay_channel.as_deref())?;
+    let mode = normalize_checkout_mode(checkout_mode.as_deref())?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!(
+        "{}/api/codex/group-buys/{}/join-order",
+        session.origin, clean_no
+    );
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({
+            "payChannel": channel,
+            "checkoutMode": mode,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("创建参团支付订单失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let view: OiOiGroupBuyCheckoutView = parse_oioi_response(resp).await?;
+    let _ = validate_optional_payment_urls(&view.payment_url, &view.pay_url)?;
+    Ok(view)
+}
+
+pub async fn submit_group_buy_refund_ticket(
+    group_no: String,
+    note: Option<String>,
+) -> Result<OiOiGroupBuyRefundTicketResult, String> {
+    let clean_no = validate_codex_group_no(&group_no)?;
+    let clean_note = note
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(300)
+        .collect::<String>();
+    let (client, session) = get_authed_session().await?;
+    let url = format!(
+        "{}/api/codex/group-buys/{}/refund-ticket",
+        session.origin, clean_no
+    );
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({ "note": clean_note }))
+        .send()
+        .await
+        .map_err(|e| format!("提交拼团退费工单失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    parse_oioi_response(resp).await
 }
 
 pub async fn get_order(order_no: String) -> Result<OiOiCodexOrderView, String> {
@@ -3433,6 +4041,8 @@ pub async fn get_portal_inbox() -> Result<OiOiPortalInboxView, String> {
         email_verified: data.email_verified,
         tickets: data.tickets,
         broadcasts: data.broadcasts,
+        group_invites: data.group_invites,
+        group_expired_notices: data.group_expired_notices,
     })
 }
 
@@ -5722,6 +6332,21 @@ mod tests {
             "CX20261130120000ABC"
         );
         assert!(validate_codex_order_no("../secret").is_err());
+        assert_eq!(
+            validate_codex_group_no("CXG20261225120000AB12").unwrap(),
+            "CXG20261225120000AB12"
+        );
+        assert!(validate_codex_group_no("../bad").is_err());
+        assert!(validate_codex_group_no("").is_err());
+        assert_eq!(normalize_pay_channel(None).unwrap(), "wxpay");
+        assert_eq!(normalize_pay_channel(Some(" ALIPAY ")).unwrap(), "alipay");
+        assert!(normalize_pay_channel(Some("card")).is_err());
+        assert_eq!(normalize_checkout_mode(None).unwrap(), "qrcode");
+        assert_eq!(
+            normalize_checkout_mode(Some("redirect")).unwrap(),
+            "redirect"
+        );
+        assert!(normalize_checkout_mode(Some("iframe")).is_err());
 
         let plans_json = r#"{
             "items": [{

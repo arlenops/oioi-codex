@@ -4,7 +4,9 @@ use crate::codex_desktop_zh::OiOiDesktopLaunchResult;
 use crate::oioi_account::{
     self, OiOiBootstrapView, OiOiCodexOrderView, OiOiCodexPlansView, OiOiConnectivityCheckView,
     OiOiCreateOrderView, OiOiDesktopInstallerDownloadResult, OiOiDesktopInstallerInfo,
-    OiOiEnvironmentCheckView, OiOiMarkInboxReadView, OiOiModelPricingView, OiOiPortalInboxView,
+    OiOiEnvironmentCheckView, OiOiGroupBuyCheckoutView, OiOiGroupBuyInviteResult,
+    OiOiGroupBuyRefundTicketResult, OiOiGroupBuyUserSummary, OiOiGroupBuyView,
+    OiOiMarkInboxReadView, OiOiModelPricingView, OiOiOrderPaySessionView, OiOiPortalInboxView,
     OiOiPortalInvitesView, OiOiPortalTicket, OiOiRedeemCodeView, OiOiRedemptionHistoryItem,
     OiOiSaveModelConfigRequest, OiOiSaveModelConfigView, OiOiSessionView, OiOiStatusView,
 };
@@ -83,23 +85,96 @@ pub async fn oioi_account_list_plans() -> Result<OiOiCodexPlansView, String> {
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_create_order(
-    app: AppHandle,
     plan_id: u64,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
 ) -> Result<OiOiCreateOrderView, String> {
-    oioi_account::create_order(&app, plan_id).await
+    oioi_account::create_order(plan_id, pay_channel, checkout_mode).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_create_desktop_zh_order(
-    app: AppHandle,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
 ) -> Result<OiOiCreateOrderView, String> {
-    oioi_account::create_desktop_zh_order(&app).await
+    oioi_account::create_desktop_zh_order(pay_channel, checkout_mode).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_open_payment_url(app: AppHandle, url: String) -> Result<bool, String> {
     oioi_account::open_payment_url(&app, url).await?;
     Ok(true)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_open_payment_window(app: AppHandle, url: String) -> Result<bool, String> {
+    oioi_account::open_payment_window(&app, url).await?;
+    Ok(true)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_close_payment_window(app: AppHandle) -> Result<bool, String> {
+    Ok(oioi_account::close_payment_window(&app))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_order_pay_session(
+    order_no: String,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiOrderPaySessionView, String> {
+    oioi_account::order_pay_session(order_no, pay_channel, checkout_mode).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_create_group_buy(
+    plan_id: u64,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiGroupBuyCheckoutView, String> {
+    oioi_account::create_group_buy(plan_id, pay_channel, checkout_mode).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_list_group_buys() -> Result<Vec<OiOiGroupBuyView>, String> {
+    oioi_account::list_group_buys().await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_get_group_buy(group_no: String) -> Result<OiOiGroupBuyView, String> {
+    oioi_account::get_group_buy(group_no).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_lookup_group_buy_user(
+    query: String,
+) -> Result<OiOiGroupBuyUserSummary, String> {
+    oioi_account::lookup_group_buy_user(query).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_invite_group_buy_user(
+    group_no: String,
+    target_user_id: u64,
+) -> Result<OiOiGroupBuyInviteResult, String> {
+    oioi_account::invite_group_buy_user(group_no, target_user_id).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_join_group_buy_order(
+    group_no: String,
+    pay_channel: Option<String>,
+    checkout_mode: Option<String>,
+) -> Result<OiOiGroupBuyCheckoutView, String> {
+    oioi_account::join_group_buy_order(group_no, pay_channel, checkout_mode).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_submit_group_buy_refund_ticket(
+    group_no: String,
+    note: Option<String>,
+) -> Result<OiOiGroupBuyRefundTicketResult, String> {
+    oioi_account::submit_group_buy_refund_ticket(group_no, note).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
