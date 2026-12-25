@@ -1,0 +1,20 @@
+{
+  "version": "0.4.53",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "缩短拼团邀请弹窗轮询至 30 秒，切回窗口与首页点刷新立即拉取",
+      "en": "Shortened group-buy invite checks to 30s with instant refresh on focus or Home refresh"
+    },
+    {
+      "type": "new",
+      "zh": "工单与站内信页面新增拼团邀请横幅、待接受卡片及超时退费入口",
+      "en": "Added group-buy invite banners, inbox cards, and expired refund actions on Tickets page"
+    },
+    {
+      "type": "fix",
+      "zh": "修复存在待确认拼团邀请时站内信反复自动标记已读的请求循环",
+      "en": "Fixed an infinite mark-read loop on the inbox tab while pending group invites exist"
+    }
+  ]
+}

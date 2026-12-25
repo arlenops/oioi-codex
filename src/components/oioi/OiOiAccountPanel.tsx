@@ -108,6 +108,7 @@ interface OiOiAccountPanelProps {
   onSkillsMutated?: () => void;
   onAuthStateChange?: (authenticated: boolean) => void;
   onUnreadPortalCountChange?: (count: number) => void;
+  onManualRefresh?: () => void;
   onOpenTickets?: (category?: OiOiPortalTicketCategory) => void;
   onOpenTerminal?: () => void;
   loginRequestNonce?: number;
@@ -210,6 +211,7 @@ export function OiOiAccountPanel({
   onSkillsMutated,
   onAuthStateChange,
   onUnreadPortalCountChange,
+  onManualRefresh,
   onOpenTickets,
   onOpenTerminal,
   loginRequestNonce = 0,
@@ -799,6 +801,7 @@ export function OiOiAccountPanel({
         }
         if (!silent) {
           triggerWaterRiseAnimation();
+          onManualRefresh?.();
           toast.success(t("oioiAccount.statusRefreshed"));
         }
       } catch (err) {
@@ -812,7 +815,7 @@ export function OiOiAccountPanel({
         setRefreshingStatus(false);
       }
     },
-    [onUnreadPortalCountChange, t, triggerWaterRiseAnimation],
+    [onManualRefresh, onUnreadPortalCountChange, t, triggerWaterRiseAnimation],
   );
 
   const isAuthenticated = Boolean(session?.authenticated);

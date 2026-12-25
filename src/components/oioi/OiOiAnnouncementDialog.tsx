@@ -47,7 +47,8 @@ import {
   isNewerThanSeen,
 } from "@/lib/whatsNew";
 
-export const ANNOUNCEMENT_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+export const ANNOUNCEMENT_CHECK_INTERVAL_MS = 30 * 1000;
+export const ANNOUNCEMENT_FOCUS_THROTTLE_MS = 5 * 1000;
 
 function formatAnnouncementTime(
   iso: string | null | undefined,
@@ -177,6 +178,7 @@ export interface OiOiAnnouncementNoticeProps {
   enabled: boolean;
   originHint?: string;
   unreadPortalCount?: number;
+  checkNonce?: number;
   onUnreadPortalCountChange?: (count: number) => void;
   onViewAllAnnouncements?: () => void;
   onSubscriptionUpdated?: (
@@ -196,6 +198,7 @@ export function OiOiAnnouncementNotice({
   enabled,
   originHint,
   unreadPortalCount = 0,
+  checkNonce = 0,
   onUnreadPortalCountChange,
   onViewAllAnnouncements,
   onSubscriptionUpdated,
@@ -240,6 +243,7 @@ export function OiOiAnnouncementNotice({
   const hasCheckedInitialRef = useRef(false);
   const lastCheckedAtRef = useRef(0);
   const lastUnreadSignalRef = useRef(unreadPortalCount);
+  const lastCheckNonceRef = useRef(checkNonce);
   const dialogOpenRef = useRef(dialogOpen);
   dialogOpenRef.current = dialogOpen || joinOpen;
 
@@ -353,31 +357,47 @@ export function OiOiAnnouncementNotice({
     }
   }, [readyToCheck, unreadPortalCount, checkAnnouncements]);
 
-  // 触发点 3：低频定时检查 + 窗口回到前台节流检查
+  // 触发点 2.5：首页手动刷新等显式信号到来时立即检查（跳过节流）
+  useEffect(() => {
+    if (checkNonce <= 0 || checkNonce === lastCheckNonceRef.current) return;
+    lastCheckNonceRef.current = checkNonce;
+    if (readyToCheck && !dialogOpenRef.current) {
+      void checkAnnouncements();
+    }
+  }, [readyToCheck, checkNonce, checkAnnouncements]);
+
+  // 触发点 3：30 秒前台自动轮询 + 窗口切回前台 5 秒节流检查
   useEffect(() => {
     if (!readyToCheck) return;
 
-    const maybeCheck = () => {
+    const maybeCheckWithThrottle = (throttleMs: number) => {
       if (
         dialogOpenRef.current ||
         document.visibilityState !== "visible" ||
-        Date.now() - lastCheckedAtRef.current < ANNOUNCEMENT_CHECK_INTERVAL_MS
+        Date.now() - lastCheckedAtRef.current < throttleMs
       ) {
         return;
       }
       void checkAnnouncements();
     };
 
+    const handleInterval = () => {
+      maybeCheckWithThrottle(ANNOUNCEMENT_CHECK_INTERVAL_MS);
+    };
+    const handleFocus = () => {
+      maybeCheckWithThrottle(ANNOUNCEMENT_FOCUS_THROTTLE_MS);
+    };
+
     const timer = window.setInterval(
-      maybeCheck,
+      handleInterval,
       ANNOUNCEMENT_CHECK_INTERVAL_MS,
     );
-    window.addEventListener("focus", maybeCheck);
-    document.addEventListener("visibilitychange", maybeCheck);
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleFocus);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", maybeCheck);
-      document.removeEventListener("visibilitychange", maybeCheck);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleFocus);
     };
   }, [readyToCheck, checkAnnouncements]);
 

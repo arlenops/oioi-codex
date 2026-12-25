@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.53] - 2026-12-25
+
+### Added
+
+- **Group-buy invites & expired refund notices in Tickets inbox**: Updated [TicketsPage.tsx](src/components/oioi/TicketsPage.tsx) (and [zh.json](src/i18n/locales/zh.json) / [en.json](src/i18n/locales/en.json)) to show a top banner on the **Submit Ticket** tab whenever pending `groupInvites` exist, and to render **Pending Group-Buy Invites** (with `OiOiGroupBuyJoinDialog` integration) and **Expired Group-Buy Refunds** (with one-click manual refund ticket submission) at the top of the **Inbox** tab, included in filter counts and empty-state checks.
+
+### Fixed
+
+- **Delayed group-buy invite delivery**: Reduced `ANNOUNCEMENT_CHECK_INTERVAL_MS` from 5 minutes to **30 seconds** with a separate **5-second focus/visibility throttle** (`ANNOUNCEMENT_FOCUS_THROTTLE_MS`) in [OiOiAnnouncementDialog.tsx](src/components/oioi/OiOiAnnouncementDialog.tsx); added `onManualRefresh` in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) wired through `checkNonce` in [App.tsx](src/App.tsx) so clicking Refresh on Home immediately fetches pending invites even when `unreadPortalCount` is unchanged.
+- **Infinite auto-mark-read loop with pending group invites**: Updated [TicketsPage.tsx](src/components/oioi/TicketsPage.tsx) to invoke `markPortalInboxRead()` automatically (and display the Mark All Read button) only when unread broadcasts or tickets exist, preventing repeated calls while pending group-buy invites keep `unreadCount > 0`.
+
 ## [0.4.52] - 2026-12-25
 
 ### Added

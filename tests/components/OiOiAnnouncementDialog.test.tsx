@@ -52,7 +52,11 @@ vi.mock("@/lib/whatsNew", async (importOriginal) => ({
   },
 }));
 
-import { OiOiAnnouncementNotice } from "@/components/oioi/OiOiAnnouncementDialog";
+import {
+  ANNOUNCEMENT_CHECK_INTERVAL_MS,
+  ANNOUNCEMENT_FOCUS_THROTTLE_MS,
+  OiOiAnnouncementNotice,
+} from "@/components/oioi/OiOiAnnouncementDialog";
 
 const makeBroadcast = (
   id: number,
@@ -83,6 +87,7 @@ function renderNotice(props: {
   enabled?: boolean;
   originHint?: string;
   unreadPortalCount?: number;
+  checkNonce?: number;
   onUnreadPortalCountChange?: (count: number) => void;
   onViewAllAnnouncements?: () => void;
 }) {
@@ -93,6 +98,7 @@ function renderNotice(props: {
         enabled={props.enabled ?? true}
         originHint={props.originHint}
         unreadPortalCount={props.unreadPortalCount}
+        checkNonce={props.checkNonce}
         onUnreadPortalCountChange={props.onUnreadPortalCountChange}
         onViewAllAnnouncements={props.onViewAllAnnouncements}
       />
@@ -107,6 +113,7 @@ function renderNotice(props: {
             enabled={nextProps.enabled ?? true}
             originHint={nextProps.originHint}
             unreadPortalCount={nextProps.unreadPortalCount}
+            checkNonce={nextProps.checkNonce}
             onUnreadPortalCountChange={nextProps.onUnreadPortalCountChange}
             onViewAllAnnouncements={nextProps.onViewAllAnnouncements}
           />
@@ -326,5 +333,84 @@ describe("OiOiAnnouncementNotice", () => {
       screen.queryByText("oioiAnnouncement.badge"),
     ).not.toBeInTheDocument();
     expect(window.localStorage.length).toBe(0);
+  });
+
+  it("re-checks immediately when checkNonce increments even if unreadCount is unchanged", async () => {
+    mocks.getPortalInbox.mockResolvedValueOnce(
+      makeInbox([], { unreadCount: 1 }),
+    );
+    const view = renderNotice({
+      enabled: true,
+      unreadPortalCount: 1,
+      checkNonce: 0,
+    });
+    await waitFor(() => expect(mocks.getPortalInbox).toHaveBeenCalledTimes(1));
+
+    mocks.getPortalInbox.mockResolvedValueOnce(
+      makeInbox([], {
+        unreadCount: 1,
+        groupInvites: [
+          {
+            id: "group_invite:CXG-NONCE-1:1",
+            groupNo: "CXG-NONCE-1",
+            leaderUserId: 10,
+            leaderDisplayName: "团长A",
+            planId: 2,
+            planName: "钻石月卡",
+            planSpec: "$480.00 · 1 个月",
+            originalAmountFen: 25800,
+            originalAmount: "258.00",
+            groupAmountFen: 23220,
+            groupAmount: "232.20",
+            discountBps: 9000,
+            refundFeeBps: 500,
+            expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+            createdAt: "2026-12-25T08:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    view.rerenderNotice({
+      enabled: true,
+      unreadPortalCount: 1,
+      checkNonce: 1,
+    });
+
+    expect(
+      await screen.findByText("oioiAnnouncement.groupInviteBadge"),
+    ).toBeInTheDocument();
+    expect(mocks.getPortalInbox).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses 30s background interval and 5s focus throttle so returning to window fetches promptly", async () => {
+    expect(ANNOUNCEMENT_CHECK_INTERVAL_MS).toBe(30 * 1000);
+    expect(ANNOUNCEMENT_FOCUS_THROTTLE_MS).toBe(5 * 1000);
+
+    let now = 1_700_000_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      mocks.getPortalInbox.mockResolvedValueOnce(makeInbox([]));
+      renderNotice({ enabled: true });
+      await waitFor(() =>
+        expect(mocks.getPortalInbox).toHaveBeenCalledTimes(1),
+      );
+
+      // Focus within 5s is throttled
+      now += 2_000;
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      expect(mocks.getPortalInbox).toHaveBeenCalledTimes(1);
+
+      // Focus after 6s fetches immediately without waiting 30s
+      now += 4_000;
+      mocks.getPortalInbox.mockResolvedValueOnce(
+        makeInbox([makeBroadcast(88, { title: "切回前台新通知" })]),
+      );
+      window.dispatchEvent(new Event("focus"));
+      expect(await screen.findByText("切回前台新通知")).toBeInTheDocument();
+      expect(mocks.getPortalInbox).toHaveBeenCalledTimes(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

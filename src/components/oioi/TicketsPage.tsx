@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircle,
+  AlertTriangle,
   Bell,
   CheckCheck,
   CheckCircle2,
@@ -15,18 +16,26 @@ import {
   Send,
   ShieldAlert,
   Ticket,
+  Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  OiOiGroupBuyJoinDialog,
+  type GroupBuyJoinTarget,
+} from "@/components/oioi/OiOiGroupBuyJoinDialog";
 import { settingsApi } from "@/lib/api/settings";
 import {
   EMAIL_VERIFICATION_REQUIRED_PREFIX,
   oioiAccountApi,
+  type OiOiPortalGroupInvite,
   type OiOiPortalInboxView,
   type OiOiPortalTicket,
   type OiOiPortalTicketCategory,
 } from "@/lib/api/oioiAccount";
+import { markGroupNoticeSeen } from "@/lib/oioiAnnouncement";
 import { resolveUiLang } from "@/components/oioi/subscriptionFormat";
+import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +49,7 @@ export interface TicketsPageProps {
   onRequestLogin: () => void;
   onAuthStateChange?: (authenticated: boolean) => void;
   onUnreadCountChange?: (count: number) => void;
+  onSubscriptionUpdated?: () => void;
 }
 
 const MAX_TICKET_CHARS = 2000;
@@ -75,6 +85,11 @@ function formatDateTime(
   });
 }
 
+function formatFeePercent(bps?: number): string {
+  const effective = typeof bps === "number" && bps > 0 ? bps : 500;
+  return (effective / 100).toFixed(effective % 100 === 0 ? 0 : 1);
+}
+
 export function TicketsPage({
   authenticated,
   initialCategory = "agent",
@@ -85,6 +100,7 @@ export function TicketsPage({
   onRequestLogin,
   onAuthStateChange,
   onUnreadCountChange,
+  onSubscriptionUpdated,
 }: TicketsPageProps) {
   const { t, i18n } = useTranslation();
   const uiLang = resolveUiLang(i18n.language);
@@ -106,6 +122,11 @@ export function TicketsPage({
   const [submitting, setSubmitting] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
   const [emailVerifyGate, setEmailVerifyGate] = useState(false);
+  const [joinTarget, setJoinTarget] = useState<GroupBuyJoinTarget | null>(null);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [submittingRefundGroupNo, setSubmittingRefundGroupNo] = useState<
+    string | null
+  >(null);
 
   const markingReadRef = useRef(false);
   const handledNonceRef = useRef(categoryNonce);
@@ -247,11 +268,62 @@ export function TicketsPage({
     [onUnreadCountChange, t],
   );
 
+  const hasUnreadReadableMessages = useMemo(
+    () =>
+      (inbox?.tickets.some((tk) => tk.userUnread) ?? false) ||
+      (inbox?.broadcasts.some((br) => br.unread) ?? false),
+    [inbox],
+  );
+
   useEffect(() => {
-    if (activeTab === "inbox" && inbox && inbox.unreadCount > 0) {
+    if (activeTab === "inbox" && inbox && hasUnreadReadableMessages) {
       void markAllRead(true);
     }
-  }, [activeTab, inbox, markAllRead]);
+  }, [activeTab, inbox, hasUnreadReadableMessages, markAllRead]);
+
+  const handleOpenGroupInvite = useCallback(
+    (invite: OiOiPortalGroupInvite) => {
+      markGroupNoticeSeen(inbox?.origin, invite.id);
+      setJoinTarget({
+        groupNo: invite.groupNo,
+        planName: invite.planName,
+        planSpec: invite.planSpec,
+        leaderDisplayName: invite.leaderDisplayName,
+        groupAmount: invite.groupAmount,
+        discountBps: invite.discountBps,
+        refundFeeBps: invite.refundFeeBps,
+        expiresAt: invite.expiresAt,
+      });
+      setJoinOpen(true);
+    },
+    [inbox?.origin],
+  );
+
+  const handleSubmitExpiredRefund = useCallback(
+    async (groupNo: string, noticeId: string) => {
+      if (submittingRefundGroupNo) return;
+      setSubmittingRefundGroupNo(groupNo);
+      try {
+        const res = await oioiAccountApi.submitGroupBuyRefundTicket(groupNo);
+        markGroupNoticeSeen(inbox?.origin, noticeId);
+        toast.success(
+          t("oioiAccount.groupRefundTicketSubmittedToast", {
+            ticketNo: res.ticket.ticketNo,
+          }),
+        );
+        await loadInbox(true);
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message.trim()
+            ? sanitizeUpstreamBrandingText(err.message)
+            : t("oioiAccount.groupRefundTicketFailed");
+        toast.error(msg);
+      } finally {
+        setSubmittingRefundGroupNo(null);
+      }
+    },
+    [inbox?.origin, loadInbox, submittingRefundGroupNo, t],
+  );
 
   const categoryLabel = useCallback(
     (cat: string): string => {
@@ -364,7 +436,13 @@ export function TicketsPage({
 
   const showBroadcasts = inboxFilter === "all" || inboxFilter === "broadcasts";
   const showTickets = inboxFilter === "all" || inboxFilter === "tickets";
+  const groupInvites = inbox?.groupInvites ?? [];
+  const groupExpiredNotices = inbox?.groupExpiredNotices ?? [];
   const unreadCount = inbox?.unreadCount ?? 0;
+  const noticeSectionCount =
+    (inbox?.broadcasts.length ?? 0) +
+    groupInvites.length +
+    groupExpiredNotices.length;
 
   return (
     <div
@@ -493,6 +571,47 @@ export function TicketsPage({
         ) : activeTab === "submit" ? (
           /* 提交工单表单 */
           <section className="rounded-3xl border border-black/[0.08] bg-white p-6 dark:border-white/[0.1] dark:bg-[#141414]">
+            {groupInvites.length > 0 ? (
+              <div
+                data-testid="tickets-submit-group-banner"
+                className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/[0.07] px-4 py-3 text-xs dark:border-rose-400/25 dark:bg-rose-500/12"
+              >
+                <div className="flex min-w-0 items-center gap-2.5 text-rose-800 dark:text-rose-200">
+                  <Users className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-300" />
+                  <span className="font-medium leading-relaxed">
+                    {t("oioiTickets.groupInviteBannerTitle", {
+                      leader:
+                        groupInvites[0].leaderDisplayName ||
+                        `#${groupInvites[0].leaderUserId}`,
+                      plan: groupInvites[0].planName,
+                      amount: groupInvites[0].groupAmount,
+                    })}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 rounded-full text-xs"
+                    onClick={() => {
+                      setActiveTab("inbox");
+                      setInboxFilter("all");
+                    }}
+                  >
+                    {t("oioiTickets.groupInviteBannerViewInbox")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 rounded-full bg-rose-600 text-xs text-white hover:bg-rose-700"
+                    onClick={() => handleOpenGroupInvite(groupInvites[0])}
+                  >
+                    {t("oioiTickets.groupInviteBannerAction")}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {emailVerifyGate || (inbox && !inbox.emailVerified) ? (
               <div className="mb-5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs">
                 <div className="flex items-start gap-2.5">
@@ -664,14 +783,14 @@ export function TicketsPage({
                               count: inbox?.tickets.length ?? 0,
                             })
                           : t("oioiTickets.filterBroadcasts", {
-                              count: inbox?.broadcasts.length ?? 0,
+                              count: noticeSectionCount,
                             })}
                     </button>
                   ),
                 )}
               </div>
 
-              {unreadCount > 0 ? (
+              {hasUnreadReadableMessages ? (
                 <Button
                   type="button"
                   size="sm"
@@ -685,6 +804,114 @@ export function TicketsPage({
                 </Button>
               ) : null}
             </div>
+
+            {/* 拼团邀请 */}
+            {showBroadcasts && groupInvites.length > 0 ? (
+              <div className="space-y-2.5" data-testid="tickets-group-invites">
+                <h2 className="m-0 flex items-center gap-1.5 px-1 text-xs font-semibold text-rose-600 dark:text-rose-300">
+                  <Users className="h-3.5 w-3.5" />
+                  <span>{t("oioiTickets.groupInviteSectionTitle")}</span>
+                </h2>
+                {groupInvites.map((invite) => (
+                  <article
+                    key={invite.id}
+                    className="rounded-2xl border border-rose-500/25 bg-rose-500/[0.05] p-4 dark:border-rose-400/25 dark:bg-rose-500/10"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />
+                          <h3 className="m-0 text-sm font-semibold text-[#0d0d0d] dark:text-white">
+                            {t("oioiAnnouncement.groupInviteTitle", {
+                              leader:
+                                invite.leaderDisplayName ||
+                                `#${invite.leaderUserId}`,
+                              plan: invite.planName,
+                            })}
+                          </h3>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#6e6e6e] dark:text-[#b4b4b4]">
+                          {invite.planSpec ? (
+                            <span>{invite.planSpec}</span>
+                          ) : null}
+                          <span className="font-mono font-bold text-rose-600 dark:text-rose-300">
+                            ¥{invite.groupAmount}
+                          </span>
+                          <span className="font-mono text-[11px] line-through opacity-75">
+                            ¥{invite.originalAmount}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] text-[#6e6e6e] dark:text-[#999]">
+                          {invite.groupNo} ·{" "}
+                          {formatDateTime(invite.expiresAt, dateLocale)}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="shrink-0 rounded-full bg-rose-600 text-xs text-white hover:bg-rose-700"
+                        onClick={() => handleOpenGroupInvite(invite)}
+                      >
+                        {t("oioiAnnouncement.groupInviteAccept", {
+                          amount: invite.groupAmount,
+                        })}
+                      </Button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : null}
+
+            {/* 拼团超时退费提醒 */}
+            {showBroadcasts && groupExpiredNotices.length > 0 ? (
+              <div className="space-y-2.5" data-testid="tickets-group-expired">
+                <h2 className="m-0 flex items-center gap-1.5 px-1 text-xs font-semibold text-destructive">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>{t("oioiTickets.groupExpiredSectionTitle")}</span>
+                </h2>
+                {groupExpiredNotices.map((notice) => (
+                  <article
+                    key={notice.id}
+                    className="rounded-2xl border border-destructive/25 bg-destructive/[0.05] p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="m-0 text-sm font-semibold text-[#0d0d0d] dark:text-white">
+                          {t("oioiAnnouncement.groupExpiredTitle", {
+                            plan: notice.planName,
+                          })}
+                        </h3>
+                        <p className="m-0 text-xs leading-relaxed text-[#404040] dark:text-[#d4d4d4]">
+                          {t("oioiAnnouncement.groupExpiredDesc", {
+                            paid: notice.groupAmount,
+                            feePercent: formatFeePercent(notice.refundFeeBps),
+                            refundable: notice.refundableAmount,
+                          })}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={submittingRefundGroupNo === notice.groupNo}
+                        onClick={() =>
+                          void handleSubmitExpiredRefund(
+                            notice.groupNo,
+                            notice.id,
+                          )
+                        }
+                        className="shrink-0 rounded-full text-xs"
+                      >
+                        {submittingRefundGroupNo === notice.groupNo ? (
+                          <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        {t("oioiAnnouncement.groupExpiredSubmitRefund")}
+                      </Button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : null}
 
             {/* 站内信 */}
             {showBroadcasts && (inbox?.broadcasts.length ?? 0) > 0 ? (
@@ -777,7 +1004,7 @@ export function TicketsPage({
             ) : null}
 
             {/* 空状态 */}
-            {(!showBroadcasts || (inbox?.broadcasts.length ?? 0) === 0) &&
+            {(!showBroadcasts || noticeSectionCount === 0) &&
             (!showTickets || (inbox?.tickets.length ?? 0) === 0) ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-3xl border border-black/[0.08] bg-white p-10 text-center dark:border-white/[0.1] dark:bg-[#141414]">
                 <Inbox className="h-7 w-7 text-[#999]" />
@@ -792,6 +1019,16 @@ export function TicketsPage({
           </section>
         )}
       </div>
+
+      <OiOiGroupBuyJoinDialog
+        open={joinOpen}
+        onOpenChange={setJoinOpen}
+        target={joinTarget}
+        onCompleted={() => {
+          void loadInbox(true);
+          onSubscriptionUpdated?.();
+        }}
+      />
     </div>
   );
 }

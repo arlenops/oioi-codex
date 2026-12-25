@@ -299,6 +299,7 @@ function App() {
     useState<OiOiBootstrapView | null>(null);
   const [oioiLoginRequestNonce, setOioiLoginRequestNonce] = useState(0);
   const [unreadPortalCount, setUnreadPortalCount] = useState(0);
+  const [inboxCheckNonce, setInboxCheckNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -1976,6 +1977,7 @@ function App() {
                 onSkillsMutated={handleOiOiSkillsMutated}
                 onAuthStateChange={handleOiOiAuthStateChange}
                 onUnreadPortalCountChange={setUnreadPortalCount}
+                onManualRefresh={() => setInboxCheckNonce((n) => n + 1)}
                 onOpenTickets={openTicketsPage}
                 onOpenTerminal={
                   oioiTerminalTarget
@@ -2029,6 +2031,7 @@ function App() {
               onSkillsMutated={handleOiOiSkillsMutated}
               onAuthStateChange={handleOiOiAuthStateChange}
               onUnreadPortalCountChange={setUnreadPortalCount}
+              onManualRefresh={() => setInboxCheckNonce((n) => n + 1)}
               onOpenTickets={openTicketsPage}
               onOpenTerminal={
                 oioiTerminalTarget
@@ -2260,6 +2263,9 @@ function App() {
             onRequestLogin={handleTicketsRequestLogin}
             onAuthStateChange={handleOiOiAuthStateChange}
             onUnreadCountChange={setUnreadPortalCount}
+            onSubscriptionUpdated={() => {
+              void handleOiOiProvidersMutated();
+            }}
           />
         );
       case "apps":
@@ -2482,6 +2488,7 @@ function App() {
         enabled={oioiAuthenticated === true}
         originHint={oioiInitialOrigin}
         unreadPortalCount={unreadPortalCount}
+        checkNonce={inboxCheckNonce}
         onUnreadPortalCountChange={setUnreadPortalCount}
         onViewAllAnnouncements={openAnnouncementsPage}
         onSubscriptionUpdated={() => {
