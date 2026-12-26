@@ -1,0 +1,25 @@
+{
+  "version": "0.4.57",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "首页多套餐切回顶栏内联，紧凑模式当前选中展示全名、未选中显示 #编号",
+      "en": "Moved multi-plan tabs inline; compact mode expands the active plan and uses #N for others"
+    },
+    {
+      "type": "improve",
+      "zh": "拼团升级双人圆头像 + 虚线加号卡片，支持输入自动搜索用户与再次发送邀请",
+      "en": "Redesigned group-buy cards with circular avatar slots, auto user lookup, and invite resend"
+    },
+    {
+      "type": "fix",
+      "zh": "修复团长端缺少成团烟花问题，支持后台成团监听并补全居中绽放礼花特效",
+      "en": "Fixed missing leader group-buy fireworks with background completion watching and starbursts"
+    },
+    {
+      "type": "improve",
+      "zh": "充值弹窗重开强制默认进入套餐页，顶部月费/年费与标签切换改为白底黑按钮",
+      "en": "Top-up dialog always resets to Plans on reopen; upgraded header pills to crisp white/black"
+    }
+  ]
+}

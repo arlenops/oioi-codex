@@ -2630,10 +2630,17 @@ describe("OiOiAccountPanel", () => {
     );
     expect(refreshBtn.parentElement).toBe(quotaCard);
 
-    const railWrapper = container.querySelector(
-      '[data-plan-switcher-layout="rail"]',
+    const inlineWrapper = container.querySelector(
+      '[data-plan-switcher-layout="inline"]',
     );
-    expect(railWrapper).toBeInTheDocument();
+    expect(inlineWrapper).toBeInTheDocument();
+
+    const countLabel = screen.getByText("oioiAccount.activePlanCount:8");
+    const countTrigger = countLabel.closest("button");
+    expect(countTrigger).not.toBeNull();
+    expect(inlineWrapper?.parentElement).toContainElement(
+      countTrigger as HTMLButtonElement,
+    );
 
     const tablist = screen.getByRole("tablist", {
       name: "oioiAccount.activePlansTabList",
@@ -2653,11 +2660,11 @@ describe("OiOiAccountPanel", () => {
     for (let i = 1; i <= 8; i += 1) {
       const tab = screen.getByRole("tab", { name: `体验月卡 #${i}` });
       expect(tab).toBeInTheDocument();
-      expect(tab).toHaveTextContent(`#${i}`);
+      expect(tab).toHaveTextContent(i === 1 ? "体验月卡 #1" : `#${i}`);
       expect(tab).toHaveAttribute("title", `体验月卡 #${i}`);
     }
 
-    // 默认选中 #1 ($10.00)，点击 #8 切换为 $3.00
+    // 默认选中 #1 ($10.00)，点击 #8 切换为 $3.00，#8 展开完整名称而 #1 收起为编号
     expect(screen.getByText("$10.00")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "体验月卡 #8" }));
     expect(screen.getByText("$3.00")).toBeInTheDocument();
@@ -2665,11 +2672,14 @@ describe("OiOiAccountPanel", () => {
       "aria-selected",
       "true",
     );
+    expect(screen.getByRole("tab", { name: "体验月卡 #8" })).toHaveTextContent(
+      "体验月卡 #8",
+    );
+    expect(screen.getByRole("tab", { name: "体验月卡 #1" })).toHaveTextContent(
+      "#1",
+    );
 
     // 点击「8 个套餐」按钮展开全部套餐总览浮层（合计剩余 $52.00）
-    const countLabel = screen.getByText("oioiAccount.activePlanCount:8");
-    const countTrigger = countLabel.closest("button");
-    expect(countTrigger).not.toBeNull();
     fireEvent.click(countTrigger as HTMLButtonElement);
 
     const popover = screen.getByTestId("active-plans-popover");
@@ -2680,7 +2690,7 @@ describe("OiOiAccountPanel", () => {
     const options = screen.getAllByRole("option");
     expect(options).toHaveLength(8);
 
-    // 点击浮层中的 #3 切换并关闭浮层
+    // 点击浮层中的 #3 切换并关闭浮层，#3 展开完整名称而 #8 收起为编号
     fireEvent.click(screen.getByRole("option", { name: /体验月卡 #3/ }));
     expect(
       screen.queryByTestId("active-plans-popover"),
@@ -2689,6 +2699,12 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByRole("tab", { name: "体验月卡 #3" })).toHaveAttribute(
       "aria-selected",
       "true",
+    );
+    expect(screen.getByRole("tab", { name: "体验月卡 #3" })).toHaveTextContent(
+      "体验月卡 #3",
+    );
+    expect(screen.getByRole("tab", { name: "体验月卡 #8" })).toHaveTextContent(
+      "#8",
     );
 
     // 再次展开后点击底部「失效/过期套餐」按钮应关闭全部套餐浮层（互斥）

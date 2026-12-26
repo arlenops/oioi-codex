@@ -26,7 +26,7 @@ interface OiOiPlanTabsRailProps {
 
 const SCROLL_EDGE_EPSILON = 2;
 const COMPACT_HYSTERESIS_PX = 12;
-const INLINE_COMPACT_WIDTH_THRESHOLD = 260;
+const INLINE_COMPACT_WIDTH_THRESHOLD = 250;
 const RAIL_COMPACT_WIDTH_THRESHOLD = 440;
 const RAIL_COMPACT_COUNT_THRESHOLD = 5;
 
@@ -79,7 +79,8 @@ export function OiOiPlanTabsRail({
   const defaultCompact = useMemo(() => {
     if (items.length <= 1) return false;
     return compactInline
-      ? estimatedFullWidth > INLINE_COMPACT_WIDTH_THRESHOLD
+      ? items.length >= RAIL_COMPACT_COUNT_THRESHOLD ||
+          estimatedFullWidth > INLINE_COMPACT_WIDTH_THRESHOLD
       : items.length >= RAIL_COMPACT_COUNT_THRESHOLD ||
           estimatedFullWidth > RAIL_COMPACT_WIDTH_THRESHOLD;
   }, [compactInline, estimatedFullWidth, items.length]);
@@ -255,7 +256,8 @@ export function OiOiPlanTabsRail({
       >
         {items.map((item, index) => {
           const selected = item.id === activeId;
-          const displayText = isCompact ? `#${index + 1}` : item.label;
+          const showCompactNumber = isCompact && !selected;
+          const displayText = showCompactNumber ? `#${index + 1}` : item.label;
           return (
             <button
               key={item.id}
@@ -269,13 +271,13 @@ export function OiOiPlanTabsRail({
               type="button"
               role="tab"
               aria-selected={selected}
-              aria-label={isCompact ? item.label : undefined}
+              aria-label={showCompactNumber ? item.label : undefined}
               title={item.label}
               onClick={() => onSelect(item.id)}
               className={cn(
                 "shrink-0 cursor-pointer whitespace-nowrap rounded-full py-1 text-xs transition-all duration-150",
-                isCompact
-                  ? "min-w-[34px] px-2 text-center tabular-nums"
+                showCompactNumber
+                  ? "min-w-[30px] px-2 text-center tabular-nums"
                   : "max-w-[140px] truncate px-2.5",
                 selected
                   ? "bg-white/95 font-semibold text-[#1d1d1f] shadow-sm dark:bg-white/15 dark:text-white"

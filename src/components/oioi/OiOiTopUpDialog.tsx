@@ -22,6 +22,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "@/lib/toast";
+import {
+  getActiveLeaderInviteDialogGroupNo,
+  getPendingLeaderGroupBuyNos,
+  hasCelebratedGroupBuy,
+  markGroupBuyCelebrated,
+  trackPendingLeaderGroupBuy,
+  untrackPendingLeaderGroupBuy,
+} from "@/lib/oioiGroupCelebration";
 import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import { OiOiInviteDialog } from "@/components/oioi/OiOiInviteDialog";
@@ -443,11 +451,40 @@ export function OiOiTopUpDialog({
     try {
       if (typeof oioiAccountApi.listGroupBuys !== "function") return;
       const list = await oioiAccountApi.listGroupBuys();
-      setGroupBuys(Array.isArray(list) ? list : []);
+      const safeList = Array.isArray(list) ? list : [];
+      setGroupBuys(safeList);
+      const pendingSet = new Set(getPendingLeaderGroupBuyNos());
+      const activeDialogGroupNo = getActiveLeaderInviteDialogGroupNo();
+      let celebratedAny = false;
+      for (const gb of safeList) {
+        if (gb.myRole === "invitee") continue;
+        if (gb.status === "awaiting_invite" || gb.status === "invited") {
+          trackPendingLeaderGroupBuy(gb.groupNo);
+        } else if (gb.status === "expired") {
+          untrackPendingLeaderGroupBuy(gb.groupNo);
+        } else if (
+          gb.status === "completed" &&
+          pendingSet.has(gb.groupNo) &&
+          !hasCelebratedGroupBuy(gb.groupNo) &&
+          activeDialogGroupNo !== gb.groupNo
+        ) {
+          markGroupBuyCelebrated(gb.groupNo);
+          launchCelebrationFireworks("group_done");
+          toast.success(
+            t("oioiAccount.groupLeaderCompletedBgToast", {
+              plan: gb.planName,
+            }),
+          );
+          celebratedAny = true;
+        }
+      }
+      if (celebratedAny) {
+        onSubscriptionUpdated();
+      }
     } catch {
       // ignore background group buy list errors
     }
-  }, []);
+  }, [onSubscriptionUpdated, t]);
 
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
@@ -461,6 +498,13 @@ export function OiOiTopUpDialog({
       setLoadingOrders(false);
     }
   }, [loadGroupBuys]);
+
+  useEffect(() => {
+    if (open) {
+      setTab("plans");
+      setActiveOrder(null);
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -552,6 +596,9 @@ export function OiOiTopUpDialog({
           toast.success(t("oioiAccount.groupLeaderPaidToast"));
           const groupNo =
             updated.groupBuyNo || activeOrderGroupNoRef.current || "";
+          if (groupNo) {
+            trackPendingLeaderGroupBuy(groupNo);
+          }
           setActiveOrder(null);
           setTab("orders");
           void loadOrders();
@@ -912,7 +959,7 @@ export function OiOiTopUpDialog({
                     <div
                       role="tablist"
                       aria-label={t("oioiAccount.subCategoryTabList")}
-                      className="apple-pill-track inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full p-1"
+                      className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border border-black/[0.08] bg-white p-1 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/[0.12] dark:bg-white/[0.09]"
                     >
                       {sortedCategories.map((cat) => {
                         const isSelected = selectedCategoryId === cat.id;
@@ -933,7 +980,7 @@ export function OiOiTopUpDialog({
                               badgeText ? "px-3.5" : "px-4",
                               isSelected
                                 ? "bg-[#1d1d1f] font-semibold text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
-                                : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
+                                : "font-medium text-[#52525b] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
                             )}
                           >
                             <span>{cat.name}</span>
@@ -963,7 +1010,7 @@ export function OiOiTopUpDialog({
                 <div
                   role="tablist"
                   aria-label={t("oioiAccount.subTabListAriaLabel")}
-                  className="apple-pill-track inline-flex items-center rounded-full p-1"
+                  className="inline-flex items-center gap-1 rounded-full border border-black/[0.08] bg-white p-1 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/[0.12] dark:bg-white/[0.09]"
                 >
                   <button
                     type="button"
@@ -973,11 +1020,18 @@ export function OiOiTopUpDialog({
                     className={cn(
                       "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition-all",
                       tab === "plans"
-                        ? "bg-white/95 font-semibold text-[#1d1d1f] shadow-sm dark:bg-white/15 dark:text-white"
-                        : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
+                        ? "bg-[#1d1d1f] font-semibold text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
+                        : "font-medium text-[#52525b] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
                     )}
                   >
-                    <Crown className="h-3.5 w-3.5 text-amber-500" />
+                    <Crown
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        tab === "plans"
+                          ? "text-amber-400 dark:text-amber-500"
+                          : "text-amber-500",
+                      )}
+                    />
                     <span>{t("oioiAccount.subTabPlans")}</span>
                   </button>
                   <button
@@ -991,11 +1045,16 @@ export function OiOiTopUpDialog({
                     className={cn(
                       "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition-all",
                       tab === "orders"
-                        ? "bg-white/95 font-semibold text-[#1d1d1f] shadow-sm dark:bg-white/15 dark:text-white"
-                        : "font-medium text-[#6e6e73] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
+                        ? "bg-[#1d1d1f] font-semibold text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
+                        : "font-medium text-[#52525b] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
                     )}
                   >
-                    <History className="h-3.5 w-3.5 opacity-80" />
+                    <History
+                      className={cn(
+                        "h-3.5 w-3.5",
+                        tab === "orders" ? "opacity-95" : "opacity-75",
+                      )}
+                    />
                     <span>{t("oioiAccount.subTabOrders")}</span>
                   </button>
                 </div>

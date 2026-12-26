@@ -653,6 +653,105 @@ describe("OiOiTopUpDialog", () => {
     expect(onOpenInvoiceTicket).toHaveBeenCalledTimes(2);
   });
 
+  it("resets to plans tab whenever reopened after closing on orders tab", async () => {
+    mocks.listPlans.mockResolvedValue(makeCategorizedCatalog());
+    mocks.listOrders.mockResolvedValue([makeOrder()]);
+
+    const { rerender } = render(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("黑金月卡");
+
+    const tablists = screen.getAllByRole("tablist");
+    expect(tablists).toHaveLength(2);
+    for (const tablist of tablists) {
+      expect(tablist.className).toContain("bg-white");
+      expect(tablist.className).not.toContain("apple-pill-track");
+    }
+
+    const monthlyTab = screen.getByRole("tab", { name: "月付" });
+    expect(monthlyTab.className).toContain("bg-[#1d1d1f]");
+    expect(monthlyTab.className).toContain("text-white");
+
+    const plansTab = screen.getByRole("tab", {
+      name: "oioiAccount.subTabPlans",
+    });
+    expect(plansTab.className).toContain("bg-[#1d1d1f]");
+    expect(plansTab.className).toContain("text-white");
+
+    fireEvent.click(
+      screen.getByRole("tab", { name: "oioiAccount.subTabOrders" }),
+    );
+    expect(
+      await screen.findByText("oioiAccount.subOrdersCountPrefix:count=1"),
+    ).toBeTruthy();
+    const ordersTab = screen.getByRole("tab", {
+      name: "oioiAccount.subTabOrders",
+    });
+    expect(ordersTab.getAttribute("aria-selected")).toBe("true");
+    expect(ordersTab.className).toContain("bg-[#1d1d1f]");
+    expect(ordersTab.className).toContain("text-white");
+
+    // 弹窗保持打开时父组件重渲染传入新回调，不应被踢回套餐页
+    rerender(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+    expect(
+      screen
+        .getByRole("tab", { name: "oioiAccount.subTabOrders" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      screen.getByText("oioiAccount.subOrdersCountPrefix:count=1"),
+    ).toBeTruthy();
+
+    // 关闭后再从首页点充值重新打开，必须强制回到套餐页
+    rerender(
+      <OiOiTopUpDialog
+        open={false}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+    rerender(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole("tab", { name: "oioiAccount.subTabPlans" })
+          .getAttribute("aria-selected"),
+      ).toBe("true");
+    });
+    expect(
+      screen
+        .getByRole("tab", { name: "oioiAccount.subTabOrders" })
+        .getAttribute("aria-selected"),
+    ).toBe("false");
+    expect(await screen.findByText("黑金月卡")).toBeTruthy();
+    expect(
+      screen.queryByText("oioiAccount.subOrdersCountPrefix:count=1"),
+    ).toBeNull();
+  });
+
   it("resolves fallback tier styles and description splitting cleanly", () => {
     const genericPlans = [
       makePlan({ id: 1, code: "a", name: "档位 A", badge: "基础" }),

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.57] - 2026-12-26
+
+### Added
+
+- **Group-buy invite resend button with cooldown**: Added a **Resend** button on invited partner seats in [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx) (10-second cooldown) so leaders can re-push the group-buy invitation popup notification via the existing `/invite` endpoint. Added localized labels in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json).
+- **Leader group-buy completion tracking & background watcher**: Added [oioiGroupCelebration.ts](src/lib/oioiGroupCelebration.ts) to persist pending leader group buys and celebrated group IDs locally, paired with a background polling watcher in [OiOiAnnouncementDialog.tsx](src/components/oioi/OiOiAnnouncementDialog.tsx) (zero idle requests when none are pending) and checks inside [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) so leaders receive completion fireworks and toast notifications even after closing the invite modal.
+
+### Fixed
+
+- **Missing leader group-buy completion fireworks**: Updated [celebrationFireworks.ts](src/utils/celebrationFireworks.ts) to pin the canvas at inline `zIndex: "9999"` above Radix portals with boosted `"group_done"` starburst particles and an extra centered wave. Updated [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx) and [OiOiGroupBuyJoinDialog.tsx](src/components/oioi/OiOiGroupBuyJoinDialog.tsx) so close buttons route through `handleDialogOpenChange(false)` and completion launches fireworks immediately without losing effects on early close or post-completion reopen.
+- **Top-up dialog staying on Orders tab when reopened**: Added an isolated `[open]` `useEffect` in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) that always resets `tab` to `"plans"` and clears stale `activeOrder` whenever the dialog reopens from Home, without kicking users off `"orders"` during mid-session parent re-renders.
+
+### Improved
+
+- **Inline Row 1 multi-plan switcher with active full-name expansion**: Moved [OiOiPlanTabsRail.tsx](src/components/oioi/OiOiPlanTabsRail.tsx) back inline into Row 1 of `#oioi-quota-card` in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx). When space is constrained, the selected tab stays expanded with its full plan name while unselected tabs collapse to `#1` / `#2` / `#3` pills (preserving full names in tooltips and ARIA labels).
+- **Group-buy auto user lookup & Pinduoduo-style avatar seats**: Added `400ms` debounced auto-lookup (retaining the manual **Search User** button) in [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx). Added [OiOiGroupBuyAvatarPair.tsx](src/components/oioi/OiOiGroupBuyAvatarPair.tsx) and unified circular avatars with dashed `+` slots across [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx), [OiOiInAppCheckoutPanel.tsx](src/components/oioi/OiOiInAppCheckoutPanel.tsx), and [OiOiAnnouncementDialog.tsx](src/components/oioi/OiOiAnnouncementDialog.tsx).
+- **Crisp white/black top-up header pills**: Replaced `.apple-pill-track` on both header tablists (billing categories and Plans / Orders tabs) in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) with solid white containers and black active buttons for higher contrast. Expanded regression coverage in [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx), [OiOiGroupBuyFlow.test.tsx](tests/components/OiOiGroupBuyFlow.test.tsx), and [OiOiTopUpDialog.test.tsx](tests/components/OiOiTopUpDialog.test.tsx).
+
 ## [0.4.56] - 2026-12-26
 
 ### Added

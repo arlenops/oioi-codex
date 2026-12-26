@@ -13,6 +13,7 @@ import {
   type CheckoutSessionInfo,
 } from "@/components/oioi/OiOiInAppCheckoutPanel";
 import { toast } from "@/lib/toast";
+import { markGroupBuyCelebrated } from "@/lib/oioiGroupCelebration";
 import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import {
@@ -208,6 +209,9 @@ export function OiOiGroupBuyJoinDialog({
         void oioiAccountApi.closePaymentWindow().catch(() => {});
         if (!celebratedRef.current.has(updated.orderNo)) {
           celebratedRef.current.add(updated.orderNo);
+          if (targetRef.current?.groupNo) {
+            markGroupBuyCelebrated(targetRef.current.groupNo);
+          }
           pendingCompletionRef.current = {
             subscription: updated.subscription,
             balance: updated.balance,
@@ -357,7 +361,7 @@ export function OiOiGroupBuyJoinDialog({
           <button
             type="button"
             aria-label={t("oioiAccount.subCloseAriaLabel")}
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleDialogOpenChange(false)}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black/[0.05] text-[#555] hover:bg-black/[0.09] dark:bg-white/10 dark:text-[#ccc]"
           >
             <X className="h-4 w-4" />

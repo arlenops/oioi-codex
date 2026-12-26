@@ -10,11 +10,22 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OiOiQrCode } from "@/components/oioi/OiOiQrCode";
 import { OiOiInAppCheckoutPanel } from "@/components/oioi/OiOiInAppCheckoutPanel";
-import { OiOiGroupBuyInviteDialog } from "@/components/oioi/OiOiGroupBuyInviteDialog";
+import {
+  GROUP_LOOKUP_DEBOUNCE_MS,
+  GROUP_RESEND_COOLDOWN_SECONDS,
+  OiOiGroupBuyInviteDialog,
+} from "@/components/oioi/OiOiGroupBuyInviteDialog";
 import { OiOiGroupBuyJoinDialog } from "@/components/oioi/OiOiGroupBuyJoinDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
-import { OiOiAnnouncementNotice } from "@/components/oioi/OiOiAnnouncementDialog";
+import {
+  LEADER_GROUP_POLL_INTERVAL_MS,
+  OiOiAnnouncementNotice,
+} from "@/components/oioi/OiOiAnnouncementDialog";
 import { resetOiOiAnnouncementMemoryCacheForTests } from "@/lib/oioiAnnouncement";
+import {
+  resetOiOiGroupCelebrationCacheForTests,
+  trackPendingLeaderGroupBuy,
+} from "@/lib/oioiGroupCelebration";
 import type {
   OiOiCodexPlansView,
   OiOiGroupBuyView,
@@ -169,6 +180,7 @@ describe("OiOi QR checkout & group-buy flow", () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     resetOiOiAnnouncementMemoryCacheForTests();
+    resetOiOiGroupCelebrationCacheForTests();
     mocks.listOrders.mockResolvedValue([]);
     mocks.listGroupBuys.mockResolvedValue([]);
     mocks.openPaymentWindow.mockResolvedValue(true);
@@ -799,7 +811,9 @@ describe("OiOi QR checkout & group-buy flow", () => {
       expect(mocks.toastSuccess).toHaveBeenCalledWith(
         "oioiAccount.groupCompletedReturningHomeToast",
       );
-      expect(mocks.launchCelebrationFireworks).not.toHaveBeenCalled();
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith(
+        "group_done",
+      );
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000);
@@ -954,6 +968,357 @@ describe("OiOi QR checkout & group-buy flow", () => {
         "group_paid",
       );
       expect(mocks.getGroupBuy).toHaveBeenCalledWith(gb.groupNo);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("auto-looks up invitee user after debounce, clears stale preview on edit, and avoids duplicate manual request", async () => {
+    vi.useFakeTimers();
+    try {
+      const gb = makeGroupBuy({
+        groupNo: "GRP-AUTO-LOOKUP",
+        status: "awaiting_invite",
+      });
+      mocks.getGroupBuy.mockResolvedValue(gb);
+      mocks.lookupGroupBuyUser.mockImplementation(async (raw: string) => ({
+        userId: Number(raw),
+        displayName: `好友${raw}`,
+        maskedUsername: `fr***${raw}`,
+        avatarInitial: "F",
+      }));
+
+      render(
+        <OiOiGroupBuyInviteDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          groupBuy={gb}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const input = screen.getByPlaceholderText(
+        "oioiAccount.groupLookupPlaceholder",
+      );
+      const lookupBtn = screen.getByRole("button", {
+        name: "oioiAccount.groupLookupBtn",
+      });
+
+      // 待邀请状态展示头像舞台与圆形 + 号空位，点击可聚焦好友 ID 输入框
+      expect(screen.getByTestId("group-buy-avatar-stage")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("group-invite-plus-slot"));
+      expect(document.activeElement).toBe(input);
+
+      // 空输入手动点击仍提示 empty error
+      fireEvent.click(lookupBtn);
+      expect(
+        screen.getByText("oioiAccount.groupLookupEmptyError"),
+      ).toBeInTheDocument();
+
+      // 输入 "6" 后 100ms 内继续输入 "69"，防抖后仅请求 "69" 一次
+      fireEvent.change(input, { target: { value: "6" } });
+      expect(
+        screen.queryByText("oioiAccount.groupLookupEmptyError"),
+      ).not.toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      fireEvent.change(input, { target: { value: "69" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(GROUP_LOOKUP_DEBOUNCE_MS);
+        await Promise.resolve();
+      });
+
+      expect(mocks.lookupGroupBuyUser).toHaveBeenCalledTimes(1);
+      expect(mocks.lookupGroupBuyUser).toHaveBeenCalledWith("69");
+      expect(screen.getByTestId("group-lookup-preview")).toHaveTextContent(
+        "好友69",
+      );
+
+      // 修改输入为 "70" 后立即清空旧预览，手动点击「查询用户」取消防抖定时器不重复请求
+      fireEvent.change(input, { target: { value: "70" } });
+      expect(
+        screen.queryByTestId("group-lookup-preview"),
+      ).not.toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(lookupBtn);
+        await Promise.resolve();
+      });
+      expect(mocks.lookupGroupBuyUser).toHaveBeenCalledTimes(2);
+      expect(mocks.lookupGroupBuyUser).toHaveBeenLastCalledWith("70");
+      expect(screen.getByTestId("group-lookup-preview")).toHaveTextContent(
+        "好友70",
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(GROUP_LOOKUP_DEBOUNCE_MS);
+      });
+      expect(mocks.lookupGroupBuyUser).toHaveBeenCalledTimes(2);
+
+      // 清空输入不展示空输入错误、不发起请求
+      fireEvent.change(input, { target: { value: "   " } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(GROUP_LOOKUP_DEBOUNCE_MS);
+      });
+      expect(
+        screen.queryByTestId("group-lookup-preview"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("oioiAccount.groupLookupEmptyError"),
+      ).not.toBeInTheDocument();
+      expect(mocks.lookupGroupBuyUser).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows Resend invite button on invited seat card for leader with 10s cooldown and hides it in other states", async () => {
+    vi.useFakeTimers();
+    try {
+      const invitedGb = makeGroupBuy({
+        groupNo: "GRP-RESEND-1",
+        status: "invited",
+        inviteeUserId: 30,
+        inviteeDisplayName: "好友B",
+        inviteePayStatus: "pending",
+        inviteVersion: 1,
+        myRole: "leader",
+      });
+      mocks.getGroupBuy.mockResolvedValue(invitedGb);
+      mocks.inviteGroupBuyUser.mockResolvedValue({
+        groupBuy: { ...invitedGb, inviteVersion: 2 },
+        invitee: {
+          userId: 30,
+          displayName: "好友B",
+          maskedUsername: "fr***B",
+          avatarInitial: "B",
+        },
+      });
+
+      const { rerender } = render(
+        <OiOiGroupBuyInviteDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          groupBuy={invitedGb}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId("group-buy-avatar-stage")).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("group-invite-plus-slot"),
+      ).not.toBeInTheDocument();
+      const resendBtn = screen.getByRole("button", {
+        name: "oioiAccount.groupResendInviteBtn",
+      });
+      expect(resendBtn).toBeEnabled();
+
+      await act(async () => {
+        fireEvent.click(resendBtn);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mocks.inviteGroupBuyUser).toHaveBeenCalledWith("GRP-RESEND-1", 30);
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "oioiAccount.groupInviteResentToast:user=好友B",
+      );
+
+      // 进入 10s 冷却并禁用
+      const coolingBtn = screen.getByRole("button", {
+        name: `oioiAccount.groupResendInviteCooldown:seconds=${GROUP_RESEND_COOLDOWN_SECONDS}`,
+      });
+      expect(coolingBtn).toBeDisabled();
+
+      // 推进 10s 后恢复可用
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(GROUP_RESEND_COOLDOWN_SECONDS * 1000);
+      });
+      expect(
+        screen.getByRole("button", {
+          name: "oioiAccount.groupResendInviteBtn",
+        }),
+      ).toBeEnabled();
+
+      // awaiting_invite / completed / expired / invitee 均不显示「再次发送」
+      for (const hiddenGb of [
+        makeGroupBuy({
+          groupNo: "GRP-RESEND-AWAIT",
+          status: "awaiting_invite",
+        }),
+        makeGroupBuy({
+          groupNo: "GRP-RESEND-DONE",
+          status: "completed",
+          inviteeUserId: 30,
+          inviteePayStatus: "paid",
+        }),
+        makeGroupBuy({
+          groupNo: "GRP-RESEND-EXP",
+          status: "expired",
+          inviteeUserId: 30,
+        }),
+        makeGroupBuy({
+          groupNo: "GRP-RESEND-INVITEE",
+          status: "invited",
+          inviteeUserId: 30,
+          myRole: "invitee",
+        }),
+      ]) {
+        mocks.getGroupBuy.mockResolvedValue(hiddenGb);
+        rerender(
+          <OiOiGroupBuyInviteDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            groupBuy={hiddenGb}
+          />,
+        );
+        expect(
+          screen.queryByRole("button", {
+            name: /oioiAccount\.groupResendInvite/,
+          }),
+        ).not.toBeInTheDocument();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("flushes return-home and subscription refresh when leader closes invite dialog early after completion", async () => {
+    vi.useFakeTimers();
+    try {
+      const invited = makeGroupBuy({
+        groupNo: "GRP-EARLY-CLOSE",
+        status: "invited",
+        inviteeUserId: 30,
+        inviteeDisplayName: "好友B",
+        inviteVersion: 1,
+      });
+      const completed = makeGroupBuy({
+        ...invited,
+        status: "completed",
+        inviteePayStatus: "paid",
+      });
+      mocks.getGroupBuy.mockResolvedValueOnce(completed);
+
+      const onOpenChange = vi.fn();
+      const onCompletedReturnHome = vi.fn();
+      render(
+        <OiOiGroupBuyInviteDialog
+          open={true}
+          onOpenChange={onOpenChange}
+          groupBuy={invited}
+          onCompletedReturnHome={onCompletedReturnHome}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // 成团立即放烟花，提前点关闭按钮也会完整触发回首页刷新
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith(
+        "group_done",
+      );
+      expect(onCompletedReturnHome).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "oioiAccount.subClose" }),
+      );
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onCompletedReturnHome).toHaveBeenCalledWith(completed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("celebrates tracked leader group completion in background on Home without replaying historical completed groups", async () => {
+    vi.useFakeTimers();
+    try {
+      const historicalCompleted = makeGroupBuy({
+        groupNo: "GRP-OLD-DONE",
+        status: "completed",
+        inviteePayStatus: "paid",
+        planName: "历史月卡",
+      });
+      const activeLeaderGroup = makeGroupBuy({
+        groupNo: "GRP-BG-TRACK",
+        status: "invited",
+        inviteeUserId: 30,
+        planName: "钻石月卡",
+      });
+      const completedLeaderGroup = makeGroupBuy({
+        ...activeLeaderGroup,
+        status: "completed",
+        inviteePayStatus: "paid",
+      });
+
+      mocks.getPortalInbox.mockResolvedValue({
+        email: "leader@example.com",
+        emailVerified: true,
+        broadcasts: [],
+        tickets: [],
+        groupInvites: [],
+        groupExpiredNotices: [],
+        unreadCount: 0,
+        origin: "https://oioiart.com",
+      });
+      mocks.listGroupBuys
+        .mockResolvedValueOnce([historicalCompleted, activeLeaderGroup])
+        .mockResolvedValueOnce([historicalCompleted, completedLeaderGroup])
+        .mockResolvedValueOnce([historicalCompleted, completedLeaderGroup]);
+
+      trackPendingLeaderGroupBuy("GRP-BG-TRACK");
+      const onSubscriptionUpdated = vi.fn();
+      const queryClient = createTestQueryClient();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <OiOiAnnouncementNotice
+            enabled={true}
+            originHint="https://oioiart.com"
+            onSubscriptionUpdated={onSubscriptionUpdated}
+          />
+        </QueryClientProvider>,
+      );
+
+      // 首次 seed：不给历史旧成团单放烟花，只追踪进行中的团长单
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        await Promise.resolve();
+        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(mocks.listGroupBuys).toHaveBeenCalledTimes(1);
+      expect(mocks.launchCelebrationFireworks).not.toHaveBeenCalled();
+
+      // 推进 5 秒后台轮询检测到成团：立即放烟花 + toast + 刷新首页额度
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LEADER_GROUP_POLL_INTERVAL_MS);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith(
+        "group_done",
+      );
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "oioiAccount.groupLeaderCompletedBgToast:plan=钻石月卡",
+      );
+      expect(onSubscriptionUpdated).toHaveBeenCalledTimes(1);
+
+      // 再次推进 5 秒不再重复放烟花
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LEADER_GROUP_POLL_INTERVAL_MS);
+        await Promise.resolve();
+      });
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

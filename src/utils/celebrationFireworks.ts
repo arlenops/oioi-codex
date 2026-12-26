@@ -86,6 +86,7 @@ function getOrCreateCanvas(variant: CelebrationVariant): HTMLCanvasElement {
       canvas.setAttribute("aria-hidden", "true");
       canvas.className =
         "fixed inset-0 h-full w-full pointer-events-none z-[120]";
+      canvas.style.zIndex = "9999";
       document.body.appendChild(canvas);
     }
     celebrationCanvas = canvas;
@@ -407,11 +408,11 @@ export function launchCelebrationFireworks(
   };
 
   // Wave 0: 左右双侧礼花炮向中央发射
-  spawnFireworkBurst(0.0, 0.66, isGrand ? 58 : 48, palette, {
+  spawnFireworkBurst(0.0, 0.66, isGrand ? 64 : 48, palette, {
     ...baseOpts,
     angleDeg: -42,
   });
-  spawnFireworkBurst(1.0, 0.66, isGrand ? 58 : 48, palette, {
+  spawnFireworkBurst(1.0, 0.66, isGrand ? 64 : 48, palette, {
     ...baseOpts,
     angleDeg: -138,
   });
@@ -419,24 +420,37 @@ export function launchCelebrationFireworks(
 
   // Wave 1: 稍高位置补发一波
   scheduleCelebrationWave(220, () => {
-    spawnFireworkBurst(0.0, 0.56, isGrand ? 46 : 36, palette, {
+    spawnFireworkBurst(0.0, 0.56, isGrand ? 50 : 36, palette, {
       ...baseOpts,
       angleDeg: -36,
     });
-    spawnFireworkBurst(1.0, 0.56, isGrand ? 46 : 36, palette, {
+    spawnFireworkBurst(1.0, 0.56, isGrand ? 50 : 36, palette, {
       ...baseOpts,
       angleDeg: -144,
     });
   });
 
-  // Wave 2: 拼团成团额外加一波返场
+  // Wave 1.5 & Wave 2: 拼团成团增加居中 360° 大绽放与高位返场
   if (isGrand) {
-    scheduleCelebrationWave(460, () => {
-      spawnFireworkBurst(0.0, 0.48, 38, palette, {
+    scheduleCelebrationWave(340, () => {
+      spawnFireworkBurst(0.5, 0.3, 54, palette, {
+        angleDeg: 0,
+        spreadDeg: 360,
+        minSpeed: 8,
+        maxSpeed: 24,
+        speedScale: spanScale,
+        gravity: 0.18 + 0.1 * spanScale,
+        decay: 0.96,
+        minLife: 96,
+      });
+    });
+
+    scheduleCelebrationWave(560, () => {
+      spawnFireworkBurst(0.0, 0.48, 44, palette, {
         ...baseOpts,
         angleDeg: -32,
       });
-      spawnFireworkBurst(1.0, 0.48, 38, palette, {
+      spawnFireworkBurst(1.0, 0.48, 44, palette, {
         ...baseOpts,
         angleDeg: -148,
       });

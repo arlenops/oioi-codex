@@ -22,6 +22,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { OiOiGroupBuyAvatarPair } from "@/components/oioi/OiOiGroupBuyAvatarPair";
+import {
+  getPendingLeaderGroupBuyNos,
+  hasCelebratedGroupBuy,
+  markGroupBuyCelebrated,
+  setActiveLeaderInviteDialogGroupNo,
+  trackPendingLeaderGroupBuy,
+  untrackPendingLeaderGroupBuy,
+} from "@/lib/oioiGroupCelebration";
 import { toast } from "@/lib/toast";
 import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
@@ -34,6 +43,8 @@ import { cn } from "@/lib/utils";
 
 const GROUP_POLL_INTERVAL_MS = 3000;
 const GROUP_COMPLETE_RETURN_HOME_DELAY_MS = 1000;
+export const GROUP_LOOKUP_DEBOUNCE_MS = 400;
+export const GROUP_RESEND_COOLDOWN_SECONDS = 10;
 
 export interface OiOiGroupBuyInviteDialogProps {
   open: boolean;
@@ -83,6 +94,8 @@ export function OiOiGroupBuyInviteDialog({
     useState<OiOiGroupBuyUserSummary | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [resendingInvite, setResendingInvite] = useState(false);
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
   const [showChangeInvitee, setShowChangeInvitee] = useState(false);
   const [refundNote, setRefundNote] = useState("");
   const [submittingRefund, setSubmittingRefund] = useState(false);
@@ -93,10 +106,20 @@ export function OiOiGroupBuyInviteDialog({
   const celebratedGroupsRef = useRef<Set<string>>(new Set());
   const returnHomeTimerRef = useRef<number | null>(null);
   const pendingReturnHomeRef = useRef<OiOiGroupBuyView | null>(null);
+  const lookupTimerRef = useRef<number | null>(null);
+  const lookupSeqRef = useRef(0);
+  const lookupInputRef = useRef<HTMLInputElement | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const onCompletedReturnHomeRef = useRef(onCompletedReturnHome);
   onCompletedReturnHomeRef.current = onCompletedReturnHome;
+
+  const clearLookupTimer = useCallback(() => {
+    if (lookupTimerRef.current !== null) {
+      window.clearTimeout(lookupTimerRef.current);
+      lookupTimerRef.current = null;
+    }
+  }, []);
 
   const clearReturnHomeTimer = useCallback(() => {
     if (returnHomeTimerRef.current !== null) {
@@ -122,21 +145,56 @@ export function OiOiGroupBuyInviteDialog({
   useEffect(() => {
     return () => {
       clearReturnHomeTimer();
+      clearLookupTimer();
+      lookupSeqRef.current += 1;
     };
-  }, [clearReturnHomeTimer]);
+  }, [clearLookupTimer, clearReturnHomeTimer]);
 
   useEffect(() => {
     clearReturnHomeTimer();
+    clearLookupTimer();
+    lookupSeqRef.current += 1;
     pendingReturnHomeRef.current = null;
     setReturningHome(false);
     setCurrent(groupBuy);
     prevStatusRef.current = groupBuy?.status ?? null;
+    setLookingUp(false);
     setLookupResult(null);
     setLookupError(null);
     setQuery("");
+    setResendingInvite(false);
+    setResendCooldownSec(0);
     setShowChangeInvitee(false);
     setRefundNote("");
-  }, [clearReturnHomeTimer, groupBuy?.groupNo, open]);
+  }, [clearLookupTimer, clearReturnHomeTimer, groupBuy?.groupNo, open]);
+
+  useEffect(() => {
+    if (!open || !groupBuy || groupBuy.myRole === "invitee") {
+      return;
+    }
+    const gno = groupBuy.groupNo;
+    if (
+      groupBuy.status === "awaiting_invite" ||
+      groupBuy.status === "invited"
+    ) {
+      trackPendingLeaderGroupBuy(gno);
+      setActiveLeaderInviteDialogGroupNo(gno);
+      return () => {
+        setActiveLeaderInviteDialogGroupNo(null);
+      };
+    }
+    if (groupBuy.status === "expired") {
+      untrackPendingLeaderGroupBuy(gno);
+    }
+  }, [open, groupBuy?.groupNo, groupBuy?.status, groupBuy?.myRole]);
+
+  useEffect(() => {
+    if (!open || resendCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [open, resendCooldownSec > 0]);
 
   useEffect(() => {
     if (groupBuy && current && groupBuy.groupNo === current.groupNo) {
@@ -176,15 +234,30 @@ export function OiOiGroupBuyInviteDialog({
       prevStatusRef.current = next.status;
       setCurrent(next);
       onGroupBuyUpdated?.(next);
-      if (
-        prevStatus &&
-        prevStatus !== "completed" &&
+      if (next.myRole !== "invitee") {
+        if (next.status === "awaiting_invite" || next.status === "invited") {
+          trackPendingLeaderGroupBuy(next.groupNo);
+        } else if (next.status === "expired") {
+          untrackPendingLeaderGroupBuy(next.groupNo);
+        }
+      }
+      const transitionedToCompleted =
+        prevStatus && prevStatus !== "completed" && next.status === "completed";
+      const pendingLeaderJustCompleted =
+        next.myRole !== "invitee" &&
         next.status === "completed" &&
-        !celebratedGroupsRef.current.has(next.groupNo)
+        getPendingLeaderGroupBuyNos().includes(next.groupNo);
+      if (
+        (transitionedToCompleted || pendingLeaderJustCompleted) &&
+        !celebratedGroupsRef.current.has(next.groupNo) &&
+        !hasCelebratedGroupBuy(next.groupNo)
       ) {
         celebratedGroupsRef.current.add(next.groupNo);
+        markGroupBuyCelebrated(next.groupNo);
         pendingReturnHomeRef.current = next;
         setReturningHome(true);
+        // 检测到成团立即释放礼花，避免等 1s 或用户提前关闭时完全无感
+        launchCelebrationFireworks("group_done");
         toast.success(t("oioiAccount.groupCompletedReturningHomeToast"));
         clearReturnHomeTimer();
         returnHomeTimerRef.current = window.setTimeout(() => {
@@ -197,6 +270,19 @@ export function OiOiGroupBuyInviteDialog({
 
   const applyUpdateRef = useRef(applyUpdate);
   applyUpdateRef.current = applyUpdate;
+
+  // 若打开时该团长单已处于 pending 且恰好已成团，则立刻补放庆祝烟花与回首页刷新
+  useEffect(() => {
+    if (!open || !current) return;
+    if (
+      current.myRole !== "invitee" &&
+      current.status === "completed" &&
+      getPendingLeaderGroupBuyNos().includes(current.groupNo) &&
+      !hasCelebratedGroupBuy(current.groupNo)
+    ) {
+      applyUpdateRef.current(current);
+    }
+  }, [open, current?.groupNo, current?.status, current?.myRole]);
 
   // Poll every 3s while waiting for friend payment, and immediately on window resume.
   useEffect(() => {
@@ -262,23 +348,81 @@ export function OiOiGroupBuyInviteDialog({
     }
   };
 
-  const handleLookup = async () => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setLookupError(t("oioiAccount.groupLookupEmptyError"));
+  const isLeader = current ? current.myRole !== "invitee" : false;
+  const isCompleted = current?.status === "completed";
+  const isExpired = current?.status === "expired";
+  const isInvited = current?.status === "invited";
+  const inviteeAlreadyPaid = current?.inviteePayStatus === "paid";
+  const canEditInvite = Boolean(
+    current &&
+      isLeader &&
+      (current.status === "awaiting_invite" ||
+        (isInvited && !inviteeAlreadyPaid && showChangeInvitee)),
+  );
+  const canResendInvite = Boolean(
+    current &&
+      isLeader &&
+      isInvited &&
+      !inviteeAlreadyPaid &&
+      current.inviteeUserId,
+  );
+
+  const runLookup = useCallback(
+    async (rawQuery: string, options?: { showEmptyError?: boolean }) => {
+      clearLookupTimer();
+      const trimmed = rawQuery.trim();
+      if (!trimmed) {
+        lookupSeqRef.current += 1;
+        setLookingUp(false);
+        setLookupResult(null);
+        setLookupError(
+          options?.showEmptyError
+            ? t("oioiAccount.groupLookupEmptyError")
+            : null,
+        );
+        return;
+      }
+      const seq = ++lookupSeqRef.current;
+      setLookingUp(true);
+      setLookupError(null);
+      setLookupResult(null);
+      try {
+        const user = await oioiAccountApi.lookupGroupBuyUser(trimmed);
+        if (seq !== lookupSeqRef.current) return;
+        setLookupResult(user);
+      } catch (err) {
+        if (seq !== lookupSeqRef.current) return;
+        setLookupError(errMsg(err, t("oioiAccount.groupLookupFailed")));
+      } finally {
+        if (seq === lookupSeqRef.current) {
+          setLookingUp(false);
+        }
+      }
+    },
+    [clearLookupTimer, t],
+  );
+
+  useEffect(() => {
+    clearLookupTimer();
+    if (!open || !canEditInvite) return;
+    if (!query.trim()) {
+      lookupSeqRef.current += 1;
+      setLookingUp(false);
+      setLookupResult(null);
+      setLookupError(null);
       return;
     }
-    setLookingUp(true);
-    setLookupError(null);
-    setLookupResult(null);
-    try {
-      const user = await oioiAccountApi.lookupGroupBuyUser(trimmed);
-      setLookupResult(user);
-    } catch (err) {
-      setLookupError(errMsg(err, t("oioiAccount.groupLookupFailed")));
-    } finally {
-      setLookingUp(false);
-    }
+    lookupTimerRef.current = window.setTimeout(() => {
+      lookupTimerRef.current = null;
+      void runLookup(query, { showEmptyError: false });
+    }, GROUP_LOOKUP_DEBOUNCE_MS);
+    return () => {
+      clearLookupTimer();
+    };
+  }, [open, canEditInvite, query, clearLookupTimer, runLookup]);
+
+  const handleLookup = () => {
+    void runLookup(query, { showEmptyError: true });
   };
 
   const handleSendInvite = async () => {
@@ -289,8 +433,12 @@ export function OiOiGroupBuyInviteDialog({
         current.groupNo,
         lookupResult.userId,
       );
+      clearLookupTimer();
+      lookupSeqRef.current += 1;
       applyUpdate(res.groupBuy);
+      setLookingUp(false);
       setLookupResult(null);
+      setLookupError(null);
       setQuery("");
       setShowChangeInvitee(false);
       toast.success(
@@ -302,6 +450,43 @@ export function OiOiGroupBuyInviteDialog({
       toast.error(errMsg(err, t("oioiAccount.groupInviteSendFailed")));
     } finally {
       setInviting(false);
+    }
+  };
+
+  const handleResendInvite = async () => {
+    if (
+      !current ||
+      !current.inviteeUserId ||
+      resendingInvite ||
+      inviting ||
+      resendCooldownSec > 0
+    ) {
+      return;
+    }
+    setResendingInvite(true);
+    try {
+      const res = await oioiAccountApi.inviteGroupBuyUser(
+        current.groupNo,
+        current.inviteeUserId,
+      );
+      applyUpdate(res.groupBuy);
+      setResendCooldownSec(GROUP_RESEND_COOLDOWN_SECONDS);
+      toast.success(
+        t("oioiAccount.groupInviteResentToast", {
+          user:
+            res.invitee.displayName ||
+            current.inviteeDisplayName ||
+            `#${current.inviteeUserId}`,
+        }),
+      );
+    } catch (err) {
+      toast.error(errMsg(err, t("oioiAccount.groupInviteSendFailed")));
+      void oioiAccountApi
+        .getGroupBuy(current.groupNo)
+        .then((next) => applyUpdateRef.current(next))
+        .catch(() => undefined);
+    } finally {
+      setResendingInvite(false);
     }
   };
 
@@ -328,15 +513,6 @@ export function OiOiGroupBuyInviteDialog({
 
   if (!current) return null;
 
-  const isLeader = current.myRole !== "invitee";
-  const isCompleted = current.status === "completed";
-  const isExpired = current.status === "expired";
-  const isInvited = current.status === "invited";
-  const inviteeAlreadyPaid = current.inviteePayStatus === "paid";
-  const canEditInvite =
-    isLeader &&
-    (current.status === "awaiting_invite" ||
-      (isInvited && !inviteeAlreadyPaid && showChangeInvitee));
   const feePercent = formatFeePercent(current.refundFeeBps);
   const expireHours = current.expireHours || 24;
 
@@ -373,7 +549,7 @@ export function OiOiGroupBuyInviteDialog({
           <button
             type="button"
             aria-label={t("oioiAccount.subCloseAriaLabel")}
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleDialogOpenChange(false)}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-black/[0.05] text-[#555] hover:bg-black/[0.09] dark:bg-white/10 dark:text-[#ccc]"
           >
             <X className="h-4 w-4" />
@@ -383,9 +559,9 @@ export function OiOiGroupBuyInviteDialog({
         {/* Body */}
         <div className="min-h-0 flex-auto space-y-4 overflow-y-auto px-6 py-4">
           {/* Price + Countdown Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.06] bg-white/70 px-4 py-3 dark:border-white/[0.08] dark:bg-white/[0.04]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/20 bg-gradient-to-r from-rose-500/[0.08] via-orange-500/[0.05] to-amber-500/[0.07] px-4 py-3 dark:border-rose-400/20 dark:from-rose-500/[0.14] dark:via-orange-500/[0.08] dark:to-amber-500/[0.1]">
             <div>
-              <div className="text-[11px] text-[#86868b]">
+              <div className="text-[11px] font-medium text-rose-700/80 dark:text-rose-200/80">
                 {t("oioiAccount.groupPriceLabel")}
               </div>
               <div className="flex items-baseline gap-2">
@@ -421,60 +597,115 @@ export function OiOiGroupBuyInviteDialog({
             )}
           </div>
 
-          {/* 2-Seat Progress */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  {t("oioiAccount.groupSeatLeader")}
-                </span>
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              </div>
-              <div className="mt-2 truncate text-xs font-bold text-[#1d1d1f] dark:text-white">
-                {current.leaderDisplayName || `#${current.leaderUserId}`}
-              </div>
-              <div className="mt-0.5 text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                {t("oioiAccount.groupSeatPaid")}
-              </div>
-            </div>
-
+          {/* 2-Seat Avatar Stage (PDD-style circular avatars + dashed plus slot) */}
+          <div
+            data-testid="group-buy-avatar-stage"
+            className="rounded-2xl border border-black/[0.06] bg-white/80 px-4 py-5 dark:border-white/[0.08] dark:bg-white/[0.04]"
+          >
             <div
               className={cn(
-                "rounded-2xl border p-3.5",
+                "mb-4 text-center text-xs font-bold",
                 isCompleted
-                  ? "border-emerald-500/25 bg-emerald-500/[0.06]"
+                  ? "text-emerald-700 dark:text-emerald-300"
                   : isExpired
-                    ? "border-destructive/25 bg-destructive/[0.05]"
-                    : "border-dashed border-rose-400/45 bg-rose-500/[0.04]",
+                    ? "text-[#6e6e73] dark:text-[#a1a1a6]"
+                    : "text-[#1d1d1f] dark:text-white",
               )}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-[#515154] dark:text-[#d2d2d7]">
-                  {t("oioiAccount.groupSeatInvitee")}
-                </span>
-                {isCompleted ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                ) : isInvited ? (
-                  <Clock className="h-4 w-4 text-amber-500" />
-                ) : (
-                  <Users className="h-4 w-4 text-rose-400" />
-                )}
-              </div>
-              <div className="mt-2 truncate text-xs font-bold text-[#1d1d1f] dark:text-white">
-                {current.inviteeUserId
+              {isCompleted
+                ? t("oioiAccount.groupStageHeadlineCompleted")
+                : isExpired
+                  ? t("oioiAccount.groupStageHeadlineExpired")
+                  : isInvited
+                    ? t("oioiAccount.groupStageHeadlineInvited")
+                    : t("oioiAccount.groupStageHeadlineAwaiting")}
+            </div>
+
+            <OiOiGroupBuyAvatarPair
+              size="md"
+              leaderName={
+                current.leaderDisplayName || `#${current.leaderUserId}`
+              }
+              leaderBadge={t("oioiAccount.groupSeatLeader")}
+              leaderStatus={t("oioiAccount.groupSeatPaid")}
+              leaderPaid
+              inviteeState={
+                isCompleted
+                  ? "paid"
+                  : isExpired
+                    ? "expired"
+                    : isInvited
+                      ? "invited"
+                      : "empty"
+              }
+              inviteeName={
+                current.inviteeUserId
                   ? current.inviteeDisplayName || `#${current.inviteeUserId}`
-                  : t("oioiAccount.groupSeatEmptyTitle")}
-              </div>
-              <div className="mt-0.5 text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                {isCompleted
+                  : t("oioiAccount.groupSeatEmptyTitle")
+              }
+              inviteeBadge={
+                isCompleted
+                  ? t("oioiAccount.groupAvatarBadgeMember")
+                  : isExpired
+                    ? t("oioiAccount.groupStageExpiredBadge")
+                    : isInvited
+                      ? t("oioiAccount.groupAvatarBadgePendingPay")
+                      : t("oioiAccount.groupAvatarBadgeInvite")
+              }
+              inviteeStatus={
+                isCompleted
                   ? t("oioiAccount.groupSeatPaid")
                   : isExpired
                     ? t("oioiAccount.groupSeatExpired")
                     : isInvited
                       ? t("oioiAccount.groupSeatInvitedPending")
-                      : t("oioiAccount.groupSeatNeedLookup")}
-              </div>
-            </div>
+                      : t("oioiAccount.groupSeatClickPlusHint")
+              }
+              bridgeLabel={
+                isCompleted
+                  ? t("oioiAccount.groupStageCompletedBadge")
+                  : isExpired
+                    ? t("oioiAccount.groupStageExpiredBadge")
+                    : t("oioiAccount.groupStageNeedOneBadge")
+              }
+              bridgeTone={
+                isCompleted ? "emerald" : isExpired ? "muted" : "rose"
+              }
+              emptySlotTestId="group-invite-plus-slot"
+              emptySlotAriaLabel={t("oioiAccount.groupSeatEmptyTitle")}
+              onEmptySlotClick={
+                canEditInvite
+                  ? () => {
+                      lookupInputRef.current?.focus();
+                    }
+                  : undefined
+              }
+              inviteeFooter={
+                canResendInvite ? (
+                  <button
+                    type="button"
+                    disabled={
+                      resendingInvite || inviting || resendCooldownSec > 0
+                    }
+                    onClick={() => void handleResendInvite()}
+                    className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-rose-500/30 bg-rose-500/[0.08] px-2.5 text-[11px] font-medium text-rose-600 transition-colors hover:bg-rose-500/[0.14] disabled:cursor-not-allowed disabled:opacity-55 dark:border-rose-400/30 dark:bg-rose-400/[0.12] dark:text-rose-300 dark:hover:bg-rose-400/[0.2]"
+                  >
+                    {resendingInvite ? (
+                      <RefreshCw className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Send className="h-3 w-3" />
+                    )}
+                    <span>
+                      {resendCooldownSec > 0
+                        ? t("oioiAccount.groupResendInviteCooldown", {
+                            seconds: resendCooldownSec,
+                          })
+                        : t("oioiAccount.groupResendInviteBtn")}
+                    </span>
+                  </button>
+                ) : undefined
+              }
+            />
           </div>
 
           {/* Refund & Fee Rule Notice */}
@@ -573,8 +804,13 @@ export function OiOiGroupBuyInviteDialog({
 
               <div className="flex items-center gap-2">
                 <Input
+                  ref={lookupInputRef}
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    if (lookupResult) setLookupResult(null);
+                    if (lookupError) setLookupError(null);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -742,7 +978,7 @@ export function OiOiGroupBuyInviteDialog({
             variant="ghost"
             size="sm"
             className="rounded-full"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleDialogOpenChange(false)}
           >
             {t("oioiAccount.subClose")}
           </Button>

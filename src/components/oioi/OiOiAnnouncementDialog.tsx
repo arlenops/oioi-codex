@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { useNewLayoutNoticePending } from "@/components/shell/NewLayoutDialog";
 import { resolveUiLang } from "@/components/oioi/subscriptionFormat";
+import { OiOiGroupBuyAvatarPair } from "@/components/oioi/OiOiGroupBuyAvatarPair";
 import {
   OiOiGroupBuyJoinDialog,
   type GroupBuyJoinTarget,
@@ -40,6 +41,16 @@ import {
   pickUnseenExpiredGroupNotice,
   pickUnseenGroupInvite,
 } from "@/lib/oioiAnnouncement";
+import {
+  PENDING_LEADER_GROUPS_EVENT,
+  getActiveLeaderInviteDialogGroupNo,
+  getPendingLeaderGroupBuyNos,
+  hasCelebratedGroupBuy,
+  markGroupBuyCelebrated,
+  trackPendingLeaderGroupBuy,
+  untrackPendingLeaderGroupBuy,
+} from "@/lib/oioiGroupCelebration";
+import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
 import { useSettingsQuery } from "@/lib/query";
 import {
   WHATS_NEW_ENTRIES,
@@ -49,6 +60,7 @@ import {
 
 export const ANNOUNCEMENT_CHECK_INTERVAL_MS = 30 * 1000;
 export const ANNOUNCEMENT_FOCUS_THROTTLE_MS = 5 * 1000;
+export const LEADER_GROUP_POLL_INTERVAL_MS = 5 * 1000;
 
 function formatAnnouncementTime(
   iso: string | null | undefined,
@@ -246,6 +258,12 @@ export function OiOiAnnouncementNotice({
   const lastCheckNonceRef = useRef(checkNonce);
   const dialogOpenRef = useRef(dialogOpen);
   dialogOpenRef.current = dialogOpen || joinOpen;
+  const leaderGroupInFlightRef = useRef(false);
+  const leaderGroupSeededRef = useRef(false);
+  const onSubscriptionUpdatedRef = useRef(onSubscriptionUpdated);
+  onSubscriptionUpdatedRef.current = onSubscriptionUpdated;
+  const tRef = useRef(t);
+  tRef.current = t;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -401,6 +419,122 @@ export function OiOiAnnouncementNotice({
     };
   }, [readyToCheck, checkAnnouncements]);
 
+  // 团长后台成团庆祝监听：仅在存在进行中的团长拼团单时每 5 秒轮询一次（无待成团单时 0 额外请求）
+  const checkLeaderGroupCompletions = useCallback(async () => {
+    if (
+      !mountedRef.current ||
+      leaderGroupInFlightRef.current ||
+      typeof oioiAccountApi.listGroupBuys !== "function"
+    ) {
+      return;
+    }
+    const isSeedRun = !leaderGroupSeededRef.current;
+    const trackedBefore = getPendingLeaderGroupBuyNos();
+    if (!isSeedRun && trackedBefore.length === 0) {
+      return;
+    }
+    leaderGroupInFlightRef.current = true;
+    try {
+      const list = await oioiAccountApi.listGroupBuys();
+      if (!mountedRef.current) return;
+      leaderGroupSeededRef.current = true;
+      const safeList = Array.isArray(list) ? list : [];
+      const pendingSet = new Set(getPendingLeaderGroupBuyNos());
+      const activeDialogGroupNo = getActiveLeaderInviteDialogGroupNo();
+      let celebratedAny = false;
+      for (const gb of safeList) {
+        if (gb.myRole === "invitee") continue;
+        if (gb.status === "awaiting_invite" || gb.status === "invited") {
+          trackPendingLeaderGroupBuy(gb.groupNo);
+        } else if (gb.status === "expired") {
+          untrackPendingLeaderGroupBuy(gb.groupNo);
+        } else if (
+          !isSeedRun &&
+          gb.status === "completed" &&
+          pendingSet.has(gb.groupNo) &&
+          !hasCelebratedGroupBuy(gb.groupNo) &&
+          activeDialogGroupNo !== gb.groupNo
+        ) {
+          markGroupBuyCelebrated(gb.groupNo);
+          launchCelebrationFireworks("group_done");
+          toast.success(
+            tRef.current("oioiAccount.groupLeaderCompletedBgToast", {
+              plan: gb.planName,
+            }),
+          );
+          celebratedAny = true;
+        }
+      }
+      if (celebratedAny) {
+        onSubscriptionUpdatedRef.current?.();
+      }
+    } catch {
+      // ignore transient background group-buy list errors
+    } finally {
+      leaderGroupInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!readyToCheck) return;
+    if (!leaderGroupSeededRef.current) {
+      void checkLeaderGroupCompletions();
+    }
+    let timer: number | null = null;
+
+    const stopTimer = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const syncTimer = () => {
+      if (getPendingLeaderGroupBuyNos().length > 0) {
+        if (timer === null) {
+          timer = window.setInterval(() => {
+            if (document.visibilityState === "visible") {
+              void checkLeaderGroupCompletions();
+            }
+          }, LEADER_GROUP_POLL_INTERVAL_MS);
+        }
+      } else {
+        stopTimer();
+      }
+    };
+
+    const handleResume = () => {
+      if (
+        document.visibilityState === "visible" &&
+        getPendingLeaderGroupBuyNos().length > 0
+      ) {
+        void checkLeaderGroupCompletions();
+      }
+    };
+
+    syncTimer();
+    window.addEventListener(PENDING_LEADER_GROUPS_EVENT, syncTimer);
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
+
+    return () => {
+      stopTimer();
+      window.removeEventListener(PENDING_LEADER_GROUPS_EVENT, syncTimer);
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
+    };
+  }, [readyToCheck, checkNonce, checkLeaderGroupCompletions]);
+
+  useEffect(() => {
+    if (
+      readyToCheck &&
+      checkNonce > 0 &&
+      getPendingLeaderGroupBuyNos().length > 0
+    ) {
+      void checkLeaderGroupCompletions();
+    }
+  }, [readyToCheck, checkNonce, checkLeaderGroupCompletions]);
+
   const dismissCurrent = useCallback(() => {
     if (active) {
       if (active.kind === "broadcast") {
@@ -512,6 +646,27 @@ export function OiOiAnnouncementNotice({
             </DialogHeader>
 
             <div className="min-h-0 flex-auto space-y-3 overflow-y-auto px-6 py-3">
+              <div className="rounded-2xl border border-rose-500/20 bg-gradient-to-r from-rose-500/[0.07] via-orange-500/[0.04] to-amber-500/[0.06] px-4 py-3.5 dark:border-rose-400/20 dark:from-rose-500/[0.12] dark:to-amber-500/[0.08]">
+                <OiOiGroupBuyAvatarPair
+                  size="sm"
+                  leaderName={
+                    active.invite.leaderDisplayName ||
+                    `#${active.invite.leaderUserId}`
+                  }
+                  leaderBadge={t("oioiAccount.groupSeatLeader")}
+                  leaderStatus={t("oioiAccount.groupSeatPaid")}
+                  leaderPaid
+                  inviteeState="empty"
+                  inviteeName={t("oioiAccount.groupSeatInvitee")}
+                  inviteeBadge={t("oioiAccount.groupAvatarBadgeJoin")}
+                  inviteeStatus={t("oioiAccount.groupSeatYouPaying")}
+                  bridgeLabel={t("oioiAccount.groupStageNeedOneBadge")}
+                  bridgeTone="rose"
+                  emptySlotTestId="group-invite-notice-plus-slot"
+                  emptySlotAriaLabel={t("oioiAccount.groupAvatarBadgeJoin")}
+                  onEmptySlotClick={handleAcceptInvite}
+                />
+              </div>
               <div className="rounded-2xl border border-black/[0.06] bg-subtle/60 p-4 dark:border-white/[0.08] dark:bg-white/[0.04]">
                 <div className="flex items-baseline justify-between gap-3">
                   <div className="min-w-0">

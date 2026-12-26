@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OiOiGroupBuyAvatarPair } from "@/components/oioi/OiOiGroupBuyAvatarPair";
 import { OiOiQrCode } from "@/components/oioi/OiOiQrCode";
 import { toast } from "@/lib/toast";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
@@ -375,32 +376,67 @@ export function OiOiInAppCheckoutPanel({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-xl bg-white/80 px-2.5 py-2 text-[11px] dark:bg-black/25">
-                    <div className="font-semibold text-[#1d1d1f] dark:text-white">
-                      {t("oioiAccount.groupSeatLeader")}
-                    </div>
-                    <div className="truncate text-[#6e6e73] dark:text-[#a1a1a6]">
-                      {groupBuy.role === "leader"
+                <div className="rounded-xl bg-white/80 px-2.5 py-3 dark:bg-black/25">
+                  <OiOiGroupBuyAvatarPair
+                    size="sm"
+                    leaderName={
+                      groupBuy.role === "leader"
+                        ? t("oioiAccount.groupSeatLeader")
+                        : groupBuy.leaderDisplayName ||
+                          t("oioiAccount.groupSeatLeader")
+                    }
+                    leaderBadge={t("oioiAccount.groupSeatLeader")}
+                    leaderStatus={
+                      groupBuy.role === "leader"
                         ? isPaid || isWaitingGroup
                           ? t("oioiAccount.groupSeatPaid")
                           : t("oioiAccount.groupSeatYouPaying")
-                        : groupBuy.leaderDisplayName ||
-                          t("oioiAccount.groupSeatPaid")}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-white/80 px-2.5 py-2 text-[11px] dark:bg-black/25">
-                    <div className="font-semibold text-[#1d1d1f] dark:text-white">
-                      {t("oioiAccount.groupSeatInvitee")}
-                    </div>
-                    <div className="truncate text-[#6e6e73] dark:text-[#a1a1a6]">
-                      {groupBuy.role === "invitee"
-                        ? isPaid || isFulfilled
-                          ? t("oioiAccount.groupSeatPaid")
-                          : t("oioiAccount.groupSeatYouPaying")
-                        : t("oioiAccount.groupSeatWaitingInvite")}
-                    </div>
-                  </div>
+                        : t("oioiAccount.groupSeatPaid")
+                    }
+                    leaderPaid={
+                      groupBuy.role === "invitee" || isPaid || isWaitingGroup
+                    }
+                    inviteeState={
+                      session.fulfillStatus === "group_expired"
+                        ? "expired"
+                        : groupBuy.role === "invitee" && (isPaid || isFulfilled)
+                          ? "paid"
+                          : "empty"
+                    }
+                    inviteeName={t("oioiAccount.groupSeatInvitee")}
+                    inviteeBadge={
+                      session.fulfillStatus === "group_expired"
+                        ? t("oioiAccount.groupStageExpiredBadge")
+                        : groupBuy.role === "invitee" && (isPaid || isFulfilled)
+                          ? t("oioiAccount.groupAvatarBadgeMember")
+                          : groupBuy.role === "invitee"
+                            ? t("oioiAccount.groupAvatarBadgePendingPay")
+                            : t("oioiAccount.groupAvatarBadgeInvite")
+                    }
+                    inviteeStatus={
+                      session.fulfillStatus === "group_expired"
+                        ? t("oioiAccount.groupSeatExpired")
+                        : groupBuy.role === "invitee"
+                          ? isPaid || isFulfilled
+                            ? t("oioiAccount.groupSeatPaid")
+                            : t("oioiAccount.groupSeatYouPaying")
+                          : t("oioiAccount.groupSeatWaitingInvite")
+                    }
+                    bridgeLabel={
+                      session.fulfillStatus === "group_expired"
+                        ? t("oioiAccount.groupStageExpiredBadge")
+                        : isFulfilled
+                          ? t("oioiAccount.groupStageCompletedBadge")
+                          : t("oioiAccount.groupStageNeedOneBadge")
+                    }
+                    bridgeTone={
+                      session.fulfillStatus === "group_expired"
+                        ? "muted"
+                        : isFulfilled
+                          ? "emerald"
+                          : "rose"
+                    }
+                  />
                 </div>
 
                 <p className="text-[11px] leading-relaxed text-rose-800/85 dark:text-rose-200/85">
