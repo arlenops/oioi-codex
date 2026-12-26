@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.56] - 2026-12-26
+
+### Added
+
+- **Low-quota quick stack CTA inside red water tanks**: Updated [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) (and [zh.json](src/i18n/locales/zh.json) / [en.json](src/i18n/locales/en.json)) to display a centered red-orange gradient **Add Plan · Stack Quota** button (or **Redeem Code · Stack Quota** in Agent Edition) inside quota water tanks when remaining quota falls below 20% (`0% < pct < 20%` for single tanks to avoid overlapping the 0% depleted overlay, and `< 20%` for weekly/total dual tanks). Clicking opens the top-up / redeem dialog directly.
+- **Persistent Expired/Inactive Plans drawer & quick-jump active plan overview**: Moved the stowed plans drawer trigger to the bottom-right footer of `#oioi-quota-card` as a permanent button displaying deduplicated exhausted, expired, and inactive subscriptions (`inactive_subscriptions` added compatibly to [oioi_account.rs](src-tauri/src/oioi_account.rs) and [oioiAccount.ts](src/lib/api/oioiAccount.ts)). Upgraded the active plan count pill (`N plans`) into a dropdown overview (`active-plans-popover`) showing stacked remaining USD, expiry, progress bars, and one-click switching.
+
+### Fixed
+
+- **Group-buy and checkout auto-polling resets**: Decoupled polling `useEffect` hooks from inline callback references across [OiOiGroupBuyJoinDialog.tsx](src/components/oioi/OiOiGroupBuyJoinDialog.tsx), [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx), [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx), and [OiOiDesktopZhUnlockDialog.tsx](src/components/oioi/OiOiDesktopZhUnlockDialog.tsx), adding `inFlight` guards, `group_expired` termination, immediate focus/visibility re-polling, a manual refresh button in the leader invite dialog, and faster **3s** group-buy polling. When a group buy completes (leader or invitee), the client shows a returning-home notice, closes checkout dialogs, navigates back to Home, refreshes quota with refill animation, and launches celebration fireworks (`group_done`), wired via `subscriptionRefreshNonce` in [App.tsx](src/App.tsx).
+
+### Improved
+
+- **Multi-plan switcher layout, auto-compacting `#1/#2` pills, and pinned top-right Refresh button**: Added [OiOiPlanTabsRail.tsx](src/components/oioi/OiOiPlanTabsRail.tsx) and updated [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) with `min-w-0` grid guards, horizontal scrolling with left/right chevron buttons and wheel-to-scroll support, automatic `#1` / `#2` / `#3` compact labels (preserving full names via `title` and `aria-label`) when plan count or width exceeds bounds via heuristic threshold + `ResizeObserver` hysteresis, and an absolutely positioned top-right Refresh button locked inside `#oioi-quota-card` (`pr-24` safe area in the header row). Expanded regression coverage in [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx) and [OiOiGroupBuyFlow.test.tsx](tests/components/OiOiGroupBuyFlow.test.tsx).
+
 ## [0.4.55] - 2026-12-25
 
 ### Improved

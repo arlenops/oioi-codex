@@ -555,6 +555,8 @@ pub struct OiOiSubscriptionSummary {
     pub next_reset_time: i64,
     #[serde(default)]
     pub active_subscriptions: Vec<OiOiActiveSubscriptionItem>,
+    #[serde(default)]
+    pub inactive_subscriptions: Vec<OiOiActiveSubscriptionItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

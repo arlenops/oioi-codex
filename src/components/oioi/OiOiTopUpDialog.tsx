@@ -272,6 +272,8 @@ export function OiOiTopUpDialog({
   const [internalInviteOpen, setInternalInviteOpen] = useState(false);
 
   const notifiedOrdersRef = useRef<Set<string>>(new Set());
+  const activeOrderGroupNoRef = useRef("");
+  activeOrderGroupNoRef.current = activeOrder?.groupBuy?.groupNo ?? "";
 
   const ownedIdentifiers = useMemo(() => {
     const planIds = new Set<number>();
@@ -530,6 +532,14 @@ export function OiOiTopUpDialog({
         next[idx] = updated;
         return next;
       });
+      if (updated.fulfillStatus === "group_expired") {
+        setPolling(false);
+        setPollExpired(false);
+        if (typeof oioiAccountApi.closePaymentWindow === "function") {
+          void oioiAccountApi.closePaymentWindow().catch(() => {});
+        }
+        return;
+      }
       if (updated.fulfillStatus === "waiting_group") {
         setPolling(false);
         setPollExpired(false);
@@ -540,7 +550,8 @@ export function OiOiTopUpDialog({
           notifiedOrdersRef.current.add(updated.orderNo);
           launchCelebrationFireworks("group_paid");
           toast.success(t("oioiAccount.groupLeaderPaidToast"));
-          const groupNo = updated.groupBuyNo || "";
+          const groupNo =
+            updated.groupBuyNo || activeOrderGroupNoRef.current || "";
           setActiveOrder(null);
           setTab("orders");
           void loadOrders();
@@ -571,59 +582,79 @@ export function OiOiTopUpDialog({
     [loadOrders, onSubscriptionUpdated, openGroupBuyInviteForOrder, t],
   );
 
+  const applyOrderUpdateRef = useRef(applyOrderUpdate);
+  applyOrderUpdateRef.current = applyOrderUpdate;
+
   useEffect(() => {
     if (
       !open ||
       !activeOrder ||
       activeOrder.fulfillStatus === "fulfilled" ||
-      activeOrder.fulfillStatus === "waiting_group"
+      activeOrder.fulfillStatus === "waiting_group" ||
+      activeOrder.fulfillStatus === "group_expired"
     ) {
       setPolling(false);
       return;
     }
+    const orderNo = activeOrder.orderNo;
     setPolling(true);
     setPollExpired(false);
     let cancelled = false;
+    let inFlight = false;
     let attempts = 0;
 
-    const timer = window.setInterval(() => {
-      if (cancelled) return;
-      attempts += 1;
-      if (attempts > MAX_POLL_ATTEMPTS) {
-        window.clearInterval(timer);
-        if (!cancelled) {
-          setPolling(false);
-          setPollExpired(true);
-        }
-        return;
-      }
-      oioiAccountApi
-        .getOrder(activeOrder.orderNo)
-        .then((res) => {
-          if (cancelled) return;
-          applyOrderUpdate(res);
-          if (
-            res.fulfillStatus === "fulfilled" ||
-            res.fulfillStatus === "waiting_group"
-          ) {
-            window.clearInterval(timer);
+    const runPoll = async (fromResume: boolean) => {
+      if (cancelled || inFlight) return;
+      if (!fromResume) {
+        attempts += 1;
+        if (attempts > MAX_POLL_ATTEMPTS) {
+          window.clearInterval(timer);
+          if (!cancelled) {
+            setPolling(false);
+            setPollExpired(true);
           }
-        })
-        .catch(() => {
-          // continue polling on transient errors
-        });
+          return;
+        }
+      }
+      inFlight = true;
+      try {
+        const res = await oioiAccountApi.getOrder(orderNo);
+        if (cancelled) return;
+        applyOrderUpdateRef.current(res);
+        if (
+          res.fulfillStatus === "fulfilled" ||
+          res.fulfillStatus === "waiting_group" ||
+          res.fulfillStatus === "group_expired"
+        ) {
+          window.clearInterval(timer);
+        }
+      } catch {
+        // continue polling on transient errors
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void runPoll(false);
     }, POLL_INTERVAL_MS);
+
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        void runPoll(true);
+      }
+    };
+
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
     };
-  }, [
-    open,
-    activeOrder?.orderNo,
-    activeOrder?.fulfillStatus,
-    applyOrderUpdate,
-  ]);
+  }, [open, activeOrder?.orderNo, activeOrder?.fulfillStatus]);
 
   const handleBuyPlan = async (plan: OiOiCodexPlan) => {
     setCreatingPlanId(plan.id);
@@ -1786,6 +1817,12 @@ export function OiOiTopUpDialog({
             void loadOrders();
           }
         }}
+        onCompletedReturnHome={() => {
+          setGroupBuyModalOpen(false);
+          onOpenChange(false);
+          onSubscriptionUpdated();
+          void loadOrders();
+        }}
         onOpenTickets={onOpenInvoiceTicket}
       />
 
@@ -1795,6 +1832,8 @@ export function OiOiTopUpDialog({
         target={joinTarget}
         availablePayChannels={plansData?.availablePayChannels}
         onCompleted={(sub, bal) => {
+          setJoinDialogOpen(false);
+          onOpenChange(false);
           onSubscriptionUpdated(sub, bal);
           void loadOrders();
         }}

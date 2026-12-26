@@ -32,13 +32,15 @@ import {
 } from "@/lib/api/oioiAccount";
 import { cn } from "@/lib/utils";
 
-const GROUP_POLL_INTERVAL_MS = 5000;
+const GROUP_POLL_INTERVAL_MS = 3000;
+const GROUP_COMPLETE_RETURN_HOME_DELAY_MS = 1000;
 
 export interface OiOiGroupBuyInviteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   groupBuy: OiOiGroupBuyView | null;
   onGroupBuyUpdated?: (next: OiOiGroupBuyView) => void;
+  onCompletedReturnHome?: (next: OiOiGroupBuyView) => void;
   onOpenTickets?: () => void;
 }
 
@@ -70,6 +72,7 @@ export function OiOiGroupBuyInviteDialog({
   onOpenChange,
   groupBuy,
   onGroupBuyUpdated,
+  onCompletedReturnHome,
   onOpenTickets,
 }: OiOiGroupBuyInviteDialogProps) {
   const { t } = useTranslation();
@@ -83,11 +86,49 @@ export function OiOiGroupBuyInviteDialog({
   const [showChangeInvitee, setShowChangeInvitee] = useState(false);
   const [refundNote, setRefundNote] = useState("");
   const [submittingRefund, setSubmittingRefund] = useState(false);
+  const [refreshingProgress, setRefreshingProgress] = useState(false);
+  const [returningHome, setReturningHome] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState(0);
   const prevStatusRef = useRef<string | null>(null);
   const celebratedGroupsRef = useRef<Set<string>>(new Set());
+  const returnHomeTimerRef = useRef<number | null>(null);
+  const pendingReturnHomeRef = useRef<OiOiGroupBuyView | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const onCompletedReturnHomeRef = useRef(onCompletedReturnHome);
+  onCompletedReturnHomeRef.current = onCompletedReturnHome;
+
+  const clearReturnHomeTimer = useCallback(() => {
+    if (returnHomeTimerRef.current !== null) {
+      window.clearTimeout(returnHomeTimerRef.current);
+      returnHomeTimerRef.current = null;
+    }
+  }, []);
+
+  const flushReturnHome = useCallback(
+    (fallback?: OiOiGroupBuyView) => {
+      clearReturnHomeTimer();
+      const targetGroup = pendingReturnHomeRef.current ?? fallback ?? null;
+      if (!targetGroup || !pendingReturnHomeRef.current) return;
+      pendingReturnHomeRef.current = null;
+      setReturningHome(false);
+      onOpenChangeRef.current(false);
+      onCompletedReturnHomeRef.current?.(targetGroup);
+      launchCelebrationFireworks("group_done");
+    },
+    [clearReturnHomeTimer],
+  );
 
   useEffect(() => {
+    return () => {
+      clearReturnHomeTimer();
+    };
+  }, [clearReturnHomeTimer]);
+
+  useEffect(() => {
+    clearReturnHomeTimer();
+    pendingReturnHomeRef.current = null;
+    setReturningHome(false);
     setCurrent(groupBuy);
     prevStatusRef.current = groupBuy?.status ?? null;
     setLookupResult(null);
@@ -95,7 +136,7 @@ export function OiOiGroupBuyInviteDialog({
     setQuery("");
     setShowChangeInvitee(false);
     setRefundNote("");
-  }, [groupBuy?.groupNo, open]);
+  }, [clearReturnHomeTimer, groupBuy?.groupNo, open]);
 
   useEffect(() => {
     if (groupBuy && current && groupBuy.groupNo === current.groupNo) {
@@ -142,37 +183,84 @@ export function OiOiGroupBuyInviteDialog({
         !celebratedGroupsRef.current.has(next.groupNo)
       ) {
         celebratedGroupsRef.current.add(next.groupNo);
-        launchCelebrationFireworks("group_done");
-        toast.success(
-          t("oioiAccount.groupCompletedToast", { plan: next.planName }),
-        );
+        pendingReturnHomeRef.current = next;
+        setReturningHome(true);
+        toast.success(t("oioiAccount.groupCompletedReturningHomeToast"));
+        clearReturnHomeTimer();
+        returnHomeTimerRef.current = window.setTimeout(() => {
+          flushReturnHome(next);
+        }, GROUP_COMPLETE_RETURN_HOME_DELAY_MS);
       }
     },
-    [onGroupBuyUpdated, t],
+    [clearReturnHomeTimer, flushReturnHome, onGroupBuyUpdated, t],
   );
 
-  // Poll every 5s while waiting for friend payment.
+  const applyUpdateRef = useRef(applyUpdate);
+  applyUpdateRef.current = applyUpdate;
+
+  // Poll every 3s while waiting for friend payment, and immediately on window resume.
   useEffect(() => {
     if (!open || !current) return;
     if (current.status !== "invited" && current.status !== "awaiting_invite") {
       return;
     }
+    const groupNo = current.groupNo;
     let cancelled = false;
+    let inFlight = false;
+
+    const runPoll = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const next = await oioiAccountApi.getGroupBuy(groupNo);
+        if (cancelled) return;
+        applyUpdateRef.current(next);
+        if (next.status === "completed" || next.status === "expired") {
+          window.clearInterval(timer);
+        }
+      } catch {
+        // ignore transient poll errors
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    // Sync immediately when opening instead of waiting for the first interval tick.
+    void runPoll();
+
     const timer = window.setInterval(() => {
-      oioiAccountApi
-        .getGroupBuy(current.groupNo)
-        .then((next) => {
-          if (!cancelled) applyUpdate(next);
-        })
-        .catch(() => {
-          // ignore transient poll errors
-        });
+      void runPoll();
     }, GROUP_POLL_INTERVAL_MS);
+
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        void runPoll();
+      }
+    };
+
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
+
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
     };
-  }, [open, current?.groupNo, current?.status, applyUpdate]);
+  }, [open, current?.groupNo, current?.status]);
+
+  const handleRefreshProgress = async () => {
+    if (!current || refreshingProgress) return;
+    setRefreshingProgress(true);
+    try {
+      const next = await oioiAccountApi.getGroupBuy(current.groupNo);
+      applyUpdateRef.current(next);
+    } catch (err) {
+      toast.error(errMsg(err, t("oioiAccount.statusRefreshFailed")));
+    } finally {
+      setRefreshingProgress(false);
+    }
+  };
 
   const handleLookup = async () => {
     const trimmed = query.trim();
@@ -252,8 +340,16 @@ export function OiOiGroupBuyInviteDialog({
   const feePercent = formatFeePercent(current.refundFeeBps);
   const expireHours = current.expireHours || 24;
 
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && pendingReturnHomeRef.current) {
+      flushReturnHome(pendingReturnHomeRef.current);
+      return;
+    }
+    onOpenChange(nextOpen);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         className="apple-modal flex max-h-[90vh] w-[calc(100%-24px)] max-w-[540px] flex-col gap-0 overflow-hidden rounded-[26px] border-0 p-0 shadow-2xl [&>button]:hidden"
         zIndex="top"
@@ -395,8 +491,15 @@ export function OiOiGroupBuyInviteDialog({
               <div className="text-sm font-bold text-emerald-800 dark:text-emerald-200">
                 {t("oioiAccount.groupCompletedTitle")}
               </div>
-              <p className="mt-1 text-xs text-emerald-700/85 dark:text-emerald-300/85">
-                {t("oioiAccount.groupCompletedDesc")}
+              <p className="mt-1 inline-flex items-center justify-center gap-1.5 text-xs text-emerald-700/85 dark:text-emerald-300/85">
+                {returningHome ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                <span>
+                  {returningHome
+                    ? t("oioiAccount.groupCompletedReturningHomeDesc")
+                    : t("oioiAccount.groupCompletedDesc")}
+                </span>
               </p>
             </div>
           ) : null}
@@ -409,17 +512,35 @@ export function OiOiGroupBuyInviteDialog({
                   <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-500" />
                   <span>{t("oioiAccount.groupWaitingFriendPay")}</span>
                 </div>
-                {isLeader && !inviteeAlreadyPaid ? (
+                <div className="flex shrink-0 items-center gap-1.5">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     className="h-7 rounded-full text-[11px]"
-                    onClick={() => setShowChangeInvitee(true)}
+                    disabled={refreshingProgress}
+                    onClick={() => void handleRefreshProgress()}
                   >
-                    {t("oioiAccount.groupChangeInviteeBtn")}
+                    <RefreshCw
+                      className={cn(
+                        "me-1 h-3 w-3",
+                        refreshingProgress && "animate-spin",
+                      )}
+                    />
+                    {t("oioiAccount.groupRefreshProgressBtn")}
                   </Button>
-                ) : null}
+                  {isLeader && !inviteeAlreadyPaid ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 rounded-full text-[11px]"
+                      onClick={() => setShowChangeInvitee(true)}
+                    >
+                      {t("oioiAccount.groupChangeInviteeBtn")}
+                    </Button>
+                  ) : null}
+                </div>
               </div>
               <p className="text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
                 {t("oioiAccount.groupInvitedPopupTip", {

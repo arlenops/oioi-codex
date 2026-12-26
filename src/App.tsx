@@ -300,6 +300,7 @@ function App() {
   const [oioiLoginRequestNonce, setOioiLoginRequestNonce] = useState(0);
   const [unreadPortalCount, setUnreadPortalCount] = useState(0);
   const [inboxCheckNonce, setInboxCheckNonce] = useState(0);
+  const [subscriptionRefreshNonce, setSubscriptionRefreshNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -1985,6 +1986,7 @@ function App() {
                     : undefined
                 }
                 loginRequestNonce={oioiLoginRequestNonce}
+                subscriptionRefreshNonce={subscriptionRefreshNonce}
                 onToggleExtendedMode={handleToggleCodexExtendedMode}
                 extendedModePending={codexModeActions.pending}
               />
@@ -2039,6 +2041,7 @@ function App() {
                   : undefined
               }
               loginRequestNonce={oioiLoginRequestNonce}
+              subscriptionRefreshNonce={subscriptionRefreshNonce}
               onToggleExtendedMode={handleToggleCodexExtendedMode}
               extendedModePending={codexModeActions.pending}
             />
@@ -2265,6 +2268,8 @@ function App() {
             onUnreadCountChange={setUnreadPortalCount}
             onSubscriptionUpdated={() => {
               void handleOiOiProvidersMutated();
+              setSubscriptionRefreshNonce((n) => n + 1);
+              selectApp("codex");
             }}
           />
         );
@@ -2493,6 +2498,8 @@ function App() {
         onViewAllAnnouncements={openAnnouncementsPage}
         onSubscriptionUpdated={() => {
           void handleOiOiProvidersMutated();
+          setSubscriptionRefreshNonce((n) => n + 1);
+          selectApp("codex");
         }}
         onOpenTickets={() => openTicketsPage("billing")}
       />

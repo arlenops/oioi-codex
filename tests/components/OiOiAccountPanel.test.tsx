@@ -626,9 +626,19 @@ describe("OiOiAccountPanel", () => {
     const { unmount } = render(<OiOiAccountPanel />);
     await flushTimers();
 
+    const stowedBtn = screen.getByRole("button", {
+      name: /oioiAccount\.stowedExhaustedButton/,
+    });
+    expect(stowedBtn).toBeInTheDocument();
+    fireEvent.click(stowedBtn);
+    expect(screen.getByTestId("stowed-plans-popover")).toBeInTheDocument();
     expect(
-      screen.getByText("oioiAccount.autoRefreshQuotaHint"),
+      screen.getByText("oioiAccount.stowedEmptyTitle"),
     ).toBeInTheDocument();
+    fireEvent.click(stowedBtn);
+    expect(
+      screen.queryByTestId("stowed-plans-popover"),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("oioiAccount.launchpadTitle")).toBeInTheDocument();
     expect(
       screen.getByText("oioiAccount.defaultModelShort"),
@@ -890,6 +900,7 @@ describe("OiOiAccountPanel", () => {
       "flex-1",
     );
     expect(tablist).toHaveClass("self-start");
+    expect(tablist).toHaveAttribute("data-plan-tabs-compact", "false");
     expect(
       container.querySelector('[data-quota-bar="weekly"]'),
     ).toHaveAttribute("data-quota-theme", "blue");
@@ -904,6 +915,7 @@ describe("OiOiAccountPanel", () => {
 
     // 切换到无周限制的周卡 7$：仅显示绿色总额度液态卡片，不显示周限额/每周刷新/倒计时，且展示整数百分比与已用额度
     const weekTab = screen.getByRole("tab", { name: "周卡 7$" });
+    expect(weekTab).toHaveTextContent("周卡 7$");
     await act(async () => {
       fireEvent.click(weekTab);
       await Promise.resolve();
@@ -1130,6 +1142,10 @@ describe("OiOiAccountPanel", () => {
     expect(screen.getByText("11%")).toBeInTheDocument();
     expect(screen.getByText("3%")).toBeInTheDocument();
     expect(screen.getByText("oioiAccount.weeklyLowBadge")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("low-quota-stack-cta-weekly"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("low-quota-stack-cta-total")).toBeInTheDocument();
 
     // 点击红色「即将消耗殆尽」胶囊可手动打开弹窗，且弹窗保留 fixed 定位不被 relative 覆盖
     fireEvent.click(
@@ -2312,6 +2328,28 @@ describe("OiOiAccountPanel", () => {
       allowWalletOverflow: false,
     };
 
+    const expiredSub: OiOiActiveSubscriptionItem = {
+      id: 503,
+      planId: 52,
+      planTitle: "上月过期卡",
+      status: "expired",
+      unlimitedQuota: false,
+      amountTotalUnits: 5_000_000,
+      amountUsedUnits: 2_500_000,
+      amountRemainUnits: 2_500_000,
+      totalUsd: 10,
+      usedUsd: 5,
+      remainingUsd: 5,
+      startTime: nowSec - 35 * 86400,
+      endTime: nowSec - 5 * 86400,
+      lastResetTime: 0,
+      nextResetTime: 0,
+      durationUnit: "month",
+      durationValue: 1,
+      quotaResetPeriod: "never",
+      allowWalletOverflow: false,
+    };
+
     mocks.bootstrap.mockResolvedValue(
       makeBootstrap({
         subscription: {
@@ -2329,6 +2367,7 @@ describe("OiOiAccountPanel", () => {
           primaryPlanTitle: "体验周卡",
           primaryEndTime: availableSub.endTime,
           activeSubscriptions: [availableSub, exhaustedSub],
+          inactiveSubscriptions: [expiredSub],
         },
       }),
     );
@@ -2336,22 +2375,30 @@ describe("OiOiAccountPanel", () => {
     render(<OiOiAccountPanel />);
     await flushTimers();
 
-    // Available count badge reflects 1 available plan, and exhausted plan is stowed
+    // Available count badge reflects 1 available plan, and exhausted + expired plans are stowed
     expect(
       screen.getByText("oioiAccount.activePlanCount:1"),
     ).toBeInTheDocument();
     const stowedTrigger = screen.getByRole("button", {
       name: /oioiAccount\.stowedExhaustedButton/,
     });
-    expect(stowedTrigger).toHaveTextContent("1");
+    expect(stowedTrigger).toHaveTextContent("2");
     expect(screen.getByRole("tab", { name: "体验周卡" })).toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: "旧体验卡" }),
     ).not.toBeInTheDocument();
 
-    // Open drawer and preview exhausted plan
+    // Open drawer and verify both depleted and expired entries appear
     fireEvent.click(stowedTrigger);
     expect(screen.getByTestId("stowed-plans-popover")).toBeInTheDocument();
+    expect(screen.getByText("旧体验卡")).toBeInTheDocument();
+    expect(screen.getByText("上月过期卡")).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.stowedStatusExhausted"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.stowedStatusExpired"),
+    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "oioiAccount.stowedPreview" }),
     );
@@ -2510,5 +2557,245 @@ describe("OiOiAccountPanel", () => {
       window.localStorage.getItem(OIOI_ACCOUNT_PANEL_CACHE_STORAGE_KEY),
     ).toBeNull();
     expect(onAuthStateChange).toHaveBeenCalledWith(false);
+  });
+
+  it("renders a bounded scrollable plan rail and quick-jump popover when there are many active plans", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const manyPlans: OiOiActiveSubscriptionItem[] = Array.from(
+      { length: 8 },
+      (_, idx) => {
+        const remainingUsd = 10 - idx;
+        const usedUsd = idx;
+        return {
+          id: 900 + idx,
+          planId: 90,
+          planTitle: "体验月卡",
+          status: "active",
+          unlimitedQuota: false,
+          amountTotalUnits: 5_000_000,
+          amountUsedUnits: usedUsd * 500_000,
+          amountRemainUnits: remainingUsd * 500_000,
+          totalUsd: 10,
+          usedUsd,
+          remainingUsd,
+          startTime: nowSec - 86400,
+          endTime: nowSec + (30 - idx) * 86400,
+          lastResetTime: 0,
+          nextResetTime: 0,
+          durationUnit: "month",
+          durationValue: 1,
+          quotaResetPeriod: "never",
+          allowWalletOverflow: false,
+        };
+      },
+    );
+
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: manyPlans.length,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 80,
+          usedUsd: 28,
+          remainingUsd: 52,
+          totalQuotaUnits: 40_000_000,
+          usedQuotaUnits: 14_000_000,
+          remainQuotaUnits: 26_000_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "体验月卡",
+          primaryEndTime: manyPlans[0].endTime,
+          activeSubscriptions: manyPlans,
+          inactiveSubscriptions: [],
+        },
+      }),
+    );
+
+    const { container } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    const quotaCard = container.querySelector("#oioi-quota-card");
+    expect(quotaCard).toHaveClass("relative", "min-w-0");
+
+    const refreshBtn = screen.getByRole("button", {
+      name: "oioiAccount.resync",
+    });
+    expect(refreshBtn).toHaveClass(
+      "absolute",
+      "right-5",
+      "top-5",
+      "sm:right-6",
+      "sm:top-6",
+    );
+    expect(refreshBtn.parentElement).toBe(quotaCard);
+
+    const railWrapper = container.querySelector(
+      '[data-plan-switcher-layout="rail"]',
+    );
+    expect(railWrapper).toBeInTheDocument();
+
+    const tablist = screen.getByRole("tablist", {
+      name: "oioiAccount.activePlansTabList",
+    });
+    expect(tablist).toHaveClass(
+      "min-w-0",
+      "max-w-full",
+      "flex-nowrap",
+      "overflow-x-auto",
+      "no-scrollbar",
+      "self-start",
+    );
+    expect(tablist).toHaveAttribute("data-plan-tabs-compact", "true");
+    expect(tablist).not.toHaveClass("shrink-0");
+    expect(tablist).not.toHaveClass("flex-wrap");
+
+    for (let i = 1; i <= 8; i += 1) {
+      const tab = screen.getByRole("tab", { name: `体验月卡 #${i}` });
+      expect(tab).toBeInTheDocument();
+      expect(tab).toHaveTextContent(`#${i}`);
+      expect(tab).toHaveAttribute("title", `体验月卡 #${i}`);
+    }
+
+    // 默认选中 #1 ($10.00)，点击 #8 切换为 $3.00
+    expect(screen.getByText("$10.00")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "体验月卡 #8" }));
+    expect(screen.getByText("$3.00")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "体验月卡 #8" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 点击「8 个套餐」按钮展开全部套餐总览浮层（合计剩余 $52.00）
+    const countLabel = screen.getByText("oioiAccount.activePlanCount:8");
+    const countTrigger = countLabel.closest("button");
+    expect(countTrigger).not.toBeNull();
+    fireEvent.click(countTrigger as HTMLButtonElement);
+
+    const popover = screen.getByTestId("active-plans-popover");
+    expect(popover).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.activePlansTotalRemaining:$52.00"),
+    ).toBeInTheDocument();
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(8);
+
+    // 点击浮层中的 #3 切换并关闭浮层
+    fireEvent.click(screen.getByRole("option", { name: /体验月卡 #3/ }));
+    expect(
+      screen.queryByTestId("active-plans-popover"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("$8.00")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "体验月卡 #3" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 再次展开后点击底部「失效/过期套餐」按钮应关闭全部套餐浮层（互斥）
+    fireEvent.click(countTrigger as HTMLButtonElement);
+    expect(screen.getByTestId("active-plans-popover")).toBeInTheDocument();
+    const stowedTrigger = screen.getByRole("button", {
+      name: /oioiAccount\.stowedExhaustedButton/,
+    });
+    fireEvent.click(stowedTrigger);
+    expect(
+      screen.queryByTestId("active-plans-popover"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("stowed-plans-popover")).toBeInTheDocument();
+  });
+
+  it("shows stack-quota CTA only when single water tank turns red (between 0% and 20%) and opens TopUpDialog on click", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const makeSinglePlan = (
+      id: number,
+      title: string,
+      remainingUsd: number,
+      totalUsd: number,
+      endOffsetDays: number,
+    ): OiOiActiveSubscriptionItem => ({
+      id,
+      planId: 91,
+      planTitle: title,
+      status: "active",
+      unlimitedQuota: false,
+      amountTotalUnits: totalUsd * 500_000,
+      amountUsedUnits: (totalUsd - remainingUsd) * 500_000,
+      amountRemainUnits: remainingUsd * 500_000,
+      totalUsd,
+      usedUsd: totalUsd - remainingUsd,
+      remainingUsd,
+      startTime: nowSec - 86400,
+      endTime: nowSec + endOffsetDays * 86400,
+      lastResetTime: 0,
+      nextResetTime: 0,
+      durationUnit: "month",
+      durationValue: 1,
+      quotaResetPeriod: "never",
+      allowWalletOverflow: false,
+    });
+
+    const healthyPlan = makeSinglePlan(951, "健康月卡", 63, 100, 30);
+    const redPlan = makeSinglePlan(952, "告警月卡", 15, 100, 20);
+    const emptyPlan = makeSinglePlan(953, "耗尽月卡", 0, 100, 10);
+
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: true,
+          activeCount: 3,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 300,
+          usedUsd: 222,
+          remainingUsd: 78,
+          totalQuotaUnits: 150_000_000,
+          usedQuotaUnits: 111_000_000,
+          remainQuotaUnits: 39_000_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "健康月卡",
+          primaryEndTime: healthyPlan.endTime,
+          activeSubscriptions: [healthyPlan, redPlan, emptyPlan],
+          inactiveSubscriptions: [],
+        },
+      }),
+    );
+
+    const { container } = render(<OiOiAccountPanel />);
+    await flushTimers();
+
+    // 健康绿色水位（63%）不显示
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveAttribute(
+      "data-quota-theme",
+      "emerald",
+    );
+    expect(screen.queryByTestId("low-quota-stack-cta")).not.toBeInTheDocument();
+
+    // 切到红色水位（15%）：显示按钮，点击打开充值弹窗
+    fireEvent.click(screen.getByRole("tab", { name: "告警月卡" }));
+    expect(container.querySelector('[data-quota-bar="total"]')).toHaveAttribute(
+      "data-quota-theme",
+      "red",
+    );
+    const ctaBtn = screen.getByTestId("low-quota-stack-cta");
+    expect(ctaBtn).toHaveTextContent("oioiAccount.lowQuotaStackCta");
+    expect(screen.queryByTestId("oioi-topup-dialog")).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(ctaBtn);
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("oioi-topup-dialog")).toBeInTheDocument();
+
+    // 打开「失效/过期套餐」抽屉查看 0% 耗尽套餐：已有耗尽遮罩，不重复显示按钮
+    const stowedTrigger = screen.getByRole("button", {
+      name: /oioiAccount\.stowedExhaustedButton/,
+    });
+    fireEvent.click(stowedTrigger);
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.stowedPreview" }),
+    );
+    expect(
+      screen.getByText("oioiAccount.emptyTankDepletedHint"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("low-quota-stack-cta")).not.toBeInTheDocument();
   });
 });

@@ -147,49 +147,69 @@ export function OiOiDesktopZhUnlockDialog({
     [fullPrice, onOpenChange, onUnlocked, t],
   );
 
+  const applyOrderUpdateRef = useRef(applyOrderUpdate);
+  applyOrderUpdateRef.current = applyOrderUpdate;
+
   useEffect(() => {
     if (!open || !activeOrder || activeOrder.fulfillStatus === "fulfilled") {
       setPolling(false);
       return;
     }
+    const orderNo = activeOrder.orderNo;
     setPolling(true);
     setPollExpired(false);
     let cancelled = false;
+    let inFlight = false;
     let attempts = 0;
 
-    const timer = window.setInterval(() => {
-      if (cancelled) return;
-      attempts += 1;
-      if (attempts > MAX_POLL_ATTEMPTS) {
-        window.clearInterval(timer);
-        if (!cancelled) {
-          setPolling(false);
-          setPollExpired(true);
-        }
-        return;
-      }
-      oioiAccountApi
-        .getOrder(activeOrder.orderNo)
-        .then((updated) => {
+    const runPoll = async (fromResume: boolean) => {
+      if (cancelled || inFlight) return;
+      if (!fromResume) {
+        attempts += 1;
+        if (attempts > MAX_POLL_ATTEMPTS) {
+          window.clearInterval(timer);
           if (!cancelled) {
-            applyOrderUpdate(updated);
+            setPolling(false);
+            setPollExpired(true);
           }
-        })
-        .catch(() => {
-          // 轮询期间忽略瞬时网络波动
-        });
+          return;
+        }
+      }
+      inFlight = true;
+      try {
+        const updated = await oioiAccountApi.getOrder(orderNo);
+        if (cancelled) return;
+        applyOrderUpdateRef.current(updated);
+        if (updated.fulfillStatus === "fulfilled") {
+          window.clearInterval(timer);
+        }
+      } catch {
+        // 轮询期间忽略瞬时网络波动
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void runPoll(false);
     }, POLL_INTERVAL_MS);
+
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        void runPoll(true);
+      }
+    };
+
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
     };
-  }, [
-    open,
-    activeOrder?.orderNo,
-    activeOrder?.fulfillStatus,
-    applyOrderUpdate,
-  ]);
+  }, [open, activeOrder?.orderNo, activeOrder?.fulfillStatus]);
 
   const handleCreateOrder = async () => {
     if (creatingOrder || !paymentAvailable) return;

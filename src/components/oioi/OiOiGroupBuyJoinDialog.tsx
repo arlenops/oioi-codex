@@ -26,6 +26,7 @@ import {
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_ATTEMPTS = 150;
+const GROUP_COMPLETE_RETURN_HOME_DELAY_MS = 1000;
 
 export interface GroupBuyJoinTarget {
   groupNo: string;
@@ -75,24 +76,61 @@ export function OiOiGroupBuyJoinDialog({
   const [polling, setPolling] = useState(false);
   const [pollExpired, setPollExpired] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [returningHome, setReturningHome] = useState(false);
   const celebratedRef = useRef<Set<string>>(new Set());
   const mountedRef = useRef(true);
+  const returnHomeTimerRef = useRef<number | null>(null);
+  const pendingCompletionRef = useRef<{
+    subscription?: OiOiSubscriptionSummary | null;
+    balance?: OiOiBalanceSummary | null;
+    groupBuy?: OiOiGroupBuyView | null;
+  } | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const onCompletedRef = useRef(onCompleted);
+  onCompletedRef.current = onCompleted;
   const tRef = useRef(t);
   tRef.current = t;
   const targetRef = useRef(target);
   targetRef.current = target;
   const activeGroupNo = target?.groupNo ?? "";
 
+  const clearReturnHomeTimer = useCallback(() => {
+    if (returnHomeTimerRef.current !== null) {
+      window.clearTimeout(returnHomeTimerRef.current);
+      returnHomeTimerRef.current = null;
+    }
+  }, []);
+
+  const flushReturnHome = useCallback(() => {
+    clearReturnHomeTimer();
+    const payload = pendingCompletionRef.current;
+    if (!payload) return;
+    pendingCompletionRef.current = null;
+    setReturningHome(false);
+    onOpenChangeRef.current(false);
+    onCompletedRef.current?.(
+      payload.subscription,
+      payload.balance,
+      payload.groupBuy,
+    );
+    launchCelebrationFireworks("group_done");
+  }, [clearReturnHomeTimer]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      clearReturnHomeTimer();
     };
-  }, []);
+  }, [clearReturnHomeTimer]);
 
   const initJoinOrder = useCallback(async () => {
     const currentTarget = targetRef.current;
     if (!currentTarget) return;
+    clearReturnHomeTimer();
+    pendingCompletionRef.current = null;
+    setReturningHome(false);
     setCreating(true);
     setErrorMsg(null);
     setSession(null);
@@ -158,65 +196,106 @@ export function OiOiGroupBuyJoinDialog({
             }
           : prev,
       );
+      if (updated.fulfillStatus === "group_expired") {
+        setPolling(false);
+        setPollExpired(false);
+        void oioiAccountApi.closePaymentWindow().catch(() => {});
+        return;
+      }
       if (updated.fulfillStatus === "fulfilled") {
         setPolling(false);
         setPollExpired(false);
         void oioiAccountApi.closePaymentWindow().catch(() => {});
         if (!celebratedRef.current.has(updated.orderNo)) {
           celebratedRef.current.add(updated.orderNo);
-          launchCelebrationFireworks("group_done");
-          toast.success(
-            t("oioiAccount.groupCompletedToast", {
-              plan: updated.planName || target?.planName || "",
-            }),
-          );
-          onCompleted?.(updated.subscription, updated.balance, groupBuy);
+          pendingCompletionRef.current = {
+            subscription: updated.subscription,
+            balance: updated.balance,
+            groupBuy,
+          };
+          setReturningHome(true);
+          toast.success(t("oioiAccount.groupCompletedReturningHomeToast"));
+          clearReturnHomeTimer();
+          returnHomeTimerRef.current = window.setTimeout(() => {
+            flushReturnHome();
+          }, GROUP_COMPLETE_RETURN_HOME_DELAY_MS);
         }
       }
     },
-    [groupBuy, onCompleted, t, target?.planName],
+    [clearReturnHomeTimer, flushReturnHome, groupBuy, t],
   );
 
+  const applyOrderRef = useRef(applyOrder);
+  applyOrderRef.current = applyOrder;
+
   useEffect(() => {
-    if (!open || !session || session.fulfillStatus === "fulfilled") {
+    if (
+      !open ||
+      !session ||
+      session.fulfillStatus === "fulfilled" ||
+      session.fulfillStatus === "group_expired"
+    ) {
       setPolling(false);
       return;
     }
+    const orderNo = session.orderNo;
     setPolling(true);
     setPollExpired(false);
     let cancelled = false;
+    let inFlight = false;
     let attempts = 0;
 
-    const timer = window.setInterval(() => {
-      if (cancelled) return;
-      attempts += 1;
-      if (attempts > MAX_POLL_ATTEMPTS) {
-        window.clearInterval(timer);
-        if (!cancelled) {
-          setPolling(false);
-          setPollExpired(true);
-        }
-        return;
-      }
-      oioiAccountApi
-        .getOrder(session.orderNo)
-        .then((res) => {
-          if (cancelled) return;
-          applyOrder(res);
-          if (res.fulfillStatus === "fulfilled") {
-            window.clearInterval(timer);
+    const runPoll = async (fromResume: boolean) => {
+      if (cancelled || inFlight) return;
+      if (!fromResume) {
+        attempts += 1;
+        if (attempts > MAX_POLL_ATTEMPTS) {
+          window.clearInterval(timer);
+          if (!cancelled) {
+            setPolling(false);
+            setPollExpired(true);
           }
-        })
-        .catch(() => {
-          // ignore transient poll errors
-        });
+          return;
+        }
+      }
+      inFlight = true;
+      try {
+        const res = await oioiAccountApi.getOrder(orderNo);
+        if (cancelled) return;
+        applyOrderRef.current(res);
+        if (
+          res.fulfillStatus === "fulfilled" ||
+          res.fulfillStatus === "group_expired"
+        ) {
+          window.clearInterval(timer);
+        }
+      } catch {
+        // ignore transient poll errors
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void runPoll(false);
     }, POLL_INTERVAL_MS);
+
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        void runPoll(true);
+      }
+    };
+
+    window.addEventListener("focus", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
     };
-  }, [open, session?.orderNo, session?.fulfillStatus, applyOrder]);
+  }, [open, session?.orderNo, session?.fulfillStatus]);
 
   const handleCheckNow = async () => {
     if (!session || checking) return;
@@ -240,8 +319,16 @@ export function OiOiGroupBuyJoinDialog({
 
   if (!target) return null;
 
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && pendingCompletionRef.current) {
+      flushReturnHome();
+      return;
+    }
+    onOpenChange(nextOpen);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         className="apple-modal flex max-h-[92vh] w-[calc(100%-24px)] max-w-[820px] flex-col gap-0 overflow-hidden rounded-[26px] border-0 p-0 shadow-2xl [&>button]:hidden"
         zIndex="top"
@@ -315,7 +402,11 @@ export function OiOiGroupBuyJoinDialog({
                 expiresAt: groupBuy?.expiresAt ?? target.expiresAt,
               }}
               settledTitle={t("oioiAccount.groupCompletedTitle")}
-              settledDescription={t("oioiAccount.groupCompletedDesc")}
+              settledDescription={
+                returningHome
+                  ? t("oioiAccount.groupCompletedReturningHomeDesc")
+                  : t("oioiAccount.groupCompletedDesc")
+              }
               onSessionChange={(patch) =>
                 setSession((prev) => (prev ? { ...prev, ...patch } : prev))
               }

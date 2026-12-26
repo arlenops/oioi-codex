@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OiOiQrCode } from "@/components/oioi/OiOiQrCode";
 import { OiOiInAppCheckoutPanel } from "@/components/oioi/OiOiInAppCheckoutPanel";
 import { OiOiGroupBuyInviteDialog } from "@/components/oioi/OiOiGroupBuyInviteDialog";
+import { OiOiGroupBuyJoinDialog } from "@/components/oioi/OiOiGroupBuyJoinDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
 import { OiOiAnnouncementNotice } from "@/components/oioi/OiOiAnnouncementDialog";
 import { resetOiOiAnnouncementMemoryCacheForTests } from "@/lib/oioiAnnouncement";
@@ -48,17 +50,19 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-i18next")>();
+  const stableT = (key: string, options?: Record<string, unknown>) => {
+    if (!options) return key;
+    const pairs = Object.entries(options)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join(",");
+    return pairs ? `${key}:${pairs}` : key;
+  };
+  const stableI18n = { language: "zh", resolvedLanguage: "zh" };
   return {
     ...actual,
     useTranslation: () => ({
-      t: (key: string, options?: Record<string, unknown>) => {
-        if (!options) return key;
-        const pairs = Object.entries(options)
-          .map(([k, v]) => `${k}=${String(v)}`)
-          .join(",");
-        return pairs ? `${key}:${pairs}` : key;
-      },
-      i18n: { language: "zh", resolvedLanguage: "zh" },
+      t: stableT,
+      i18n: stableI18n,
     }),
   };
 });
@@ -587,10 +591,371 @@ describe("OiOi QR checkout & group-buy flow", () => {
       screen.getByRole("button", { name: "oioiAccount.checkoutCheckPaidBtn" }),
     );
     await waitFor(() => {
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "oioiAccount.groupCompletedReturningHomeToast",
+      );
+    });
+    await waitFor(
+      () => {
+        expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith(
+          "group_done",
+        );
+        expect(onSubscriptionUpdated).toHaveBeenCalled();
+      },
+      { timeout: 2500 },
+    );
+  });
+
+  it("auto-polls join order to completion even when parent rerenders every second with a fresh onCompleted callback", async () => {
+    vi.useFakeTimers();
+    try {
+      const target = {
+        groupNo: "CXG202612250003",
+        planName: "钻石月卡",
+        planSpec: "$480.00 · 1 个月",
+        leaderDisplayName: "团长A",
+        groupAmount: "232.20",
+        discountBps: 9000,
+        refundFeeBps: 500,
+        expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+      };
+      mocks.joinGroupBuyOrder.mockResolvedValue({
+        groupBuy: makeGroupBuy({
+          groupNo: target.groupNo,
+          status: "invited",
+          myRole: "invitee",
+        }),
+        order: {
+          orderNo: "ORD-INVITEE-AUTO-1",
+          planId: 2,
+          planCode: "diamond-monthly",
+          planName: "钻石月卡",
+          planType: "subscription",
+          quotaCents: 48000,
+          quotaUsd: 480,
+          quotaUnits: 240000000,
+          amountFen: 23220,
+          amount: "232.20",
+          provider: "dulupay",
+          payStatus: "pending",
+          fulfillStatus: "pending",
+          createdAt: "2026-12-25T04:05:00Z",
+        },
+        orderNo: "ORD-INVITEE-AUTO-1",
+        paymentUrl: "https://pay.example.test/join-auto",
+        checkoutMode: "qrcode",
+        payChannel: "wxpay",
+        qrCodeUrl: "weixin://wxpay/bizpayurl?pr=JOINAUTO",
+        payUrl: "https://pay.example.test/join-auto",
+        payStatus: "pending",
+        fulfillStatus: "pending",
+        amountFen: 23220,
+        amount: "232.20",
+        createdAt: "2026-12-25T04:05:00Z",
+      });
+      mocks.getOrder.mockResolvedValue({
+        orderNo: "ORD-INVITEE-AUTO-1",
+        planId: 2,
+        planCode: "diamond-monthly",
+        planName: "钻石月卡",
+        planType: "subscription",
+        quotaCents: 48000,
+        quotaUsd: 480,
+        quotaUnits: 240000000,
+        amountFen: 23220,
+        amount: "232.20",
+        provider: "dulupay",
+        payStatus: "paid",
+        fulfillStatus: "fulfilled",
+        createdAt: "2026-12-25T04:05:00Z",
+      });
+
+      const onCompleted = vi.fn();
+      const onOpenChange = vi.fn();
+      const { rerender } = render(
+        <OiOiGroupBuyJoinDialog
+          open={true}
+          onOpenChange={onOpenChange}
+          target={target}
+          onCompleted={(...args) => onCompleted(...args)}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mocks.joinGroupBuyOrder).toHaveBeenCalledTimes(1);
+
+      // 模拟父组件在 1 秒时因代理状态轮询重渲染并传入新的内联 onCompleted
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      rerender(
+        <OiOiGroupBuyJoinDialog
+          open={true}
+          onOpenChange={onOpenChange}
+          target={target}
+          onCompleted={(...args) => onCompleted(...args)}
+        />,
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(mocks.getOrder).toHaveBeenCalledWith("ORD-INVITEE-AUTO-1");
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "oioiAccount.groupCompletedReturningHomeToast",
+      );
+      expect(onOpenChange).not.toHaveBeenCalledWith(false);
+      expect(mocks.launchCelebrationFireworks).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onCompleted).toHaveBeenCalledTimes(1);
       expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith(
         "group_done",
       );
-      expect(onSubscriptionUpdated).toHaveBeenCalled();
-    });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("auto-polls invited group buy to completion every 3s even when parent rerenders every second", async () => {
+    vi.useFakeTimers();
+    try {
+      const invited = makeGroupBuy({
+        groupNo: "CXG202612250004",
+        status: "invited",
+        inviteeUserId: 30,
+        inviteeDisplayName: "好友B",
+        inviteVersion: 1,
+      });
+      const completed = makeGroupBuy({
+        ...invited,
+        status: "completed",
+        inviteePayStatus: "paid",
+      });
+      mocks.getGroupBuy
+        .mockResolvedValueOnce(invited)
+        .mockResolvedValueOnce(completed);
+
+      const onUpdated = vi.fn();
+      const onOpenChange = vi.fn();
+      const onCompletedReturnHome = vi.fn();
+      const { rerender } = render(
+        <OiOiGroupBuyInviteDialog
+          open={true}
+          onOpenChange={onOpenChange}
+          groupBuy={invited}
+          onGroupBuyUpdated={(next) => onUpdated(next)}
+          onCompletedReturnHome={onCompletedReturnHome}
+        />,
+      );
+
+      // 打开弹窗立即同步第 1 次进度
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mocks.getGroupBuy).toHaveBeenCalledTimes(1);
+      expect(mocks.getGroupBuy).toHaveBeenCalledWith("CXG202612250004");
+
+      // 每秒重渲染一次并传入新的内联 onGroupBuyUpdated
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      rerender(
+        <OiOiGroupBuyInviteDialog
+          open={true}
+          onOpenChange={onOpenChange}
+          groupBuy={invited}
+          onGroupBuyUpdated={(next) => onUpdated(next)}
+          onCompletedReturnHome={onCompletedReturnHome}
+        />,
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      rerender(
+        <OiOiGroupBuyInviteDialog
+          open={true}
+          onOpenChange={onOpenChange}
+          groupBuy={invited}
+          onGroupBuyUpdated={(next) => onUpdated(next)}
+          onCompletedReturnHome={onCompletedReturnHome}
+        />,
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(mocks.getGroupBuy).toHaveBeenCalledTimes(2);
+      expect(onUpdated).toHaveBeenCalledWith(completed);
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "oioiAccount.groupCompletedReturningHomeToast",
+      );
+      expect(mocks.launchCelebrationFireworks).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onCompletedReturnHome).toHaveBeenCalledWith(completed);
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith(
+        "group_done",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("auto-detects leader group payment waiting_group on window focus and opens invite modal without manual click", async () => {
+    vi.useFakeTimers();
+    try {
+      const gb = makeGroupBuy({
+        groupNo: "CXG202612250005",
+        status: "awaiting_invite",
+      });
+      mocks.listPlans.mockResolvedValue({
+        currency: "CNY",
+        paymentAvailable: true,
+        paymentUnavailableReason: "",
+        availablePayChannels: ["wxpay", "alipay"],
+        items: [
+          {
+            id: 2,
+            code: "diamond-monthly",
+            name: "钻石月卡",
+            description: "主力推荐",
+            planType: "subscription",
+            quotaCents: 48000,
+            quotaUsd: 480,
+            amountFen: 25800,
+            amount: "258.00",
+            badge: "推荐",
+            sortOrder: 1,
+            enabled: true,
+            newapiPlanId: 102,
+            unlimitedQuota: false,
+            totalQuotaUnits: 240000000,
+            durationUnit: "month",
+            durationValue: 1,
+            groupBuyEnabled: true,
+            groupBuyDiscountBps: 9000,
+            groupBuySize: 2,
+            groupBuyAmountFen: 23220,
+            groupBuyAmount: "232.20",
+            groupBuyExpireHours: 24,
+            groupBuyRefundFeeBps: 500,
+          },
+        ],
+      });
+      mocks.createGroupBuy.mockResolvedValue({
+        groupBuy: makeGroupBuy({
+          groupNo: gb.groupNo,
+          status: "pending_leader_pay",
+        }),
+        order: {
+          orderNo: "ORD-LEADER-AUTO-1",
+          planId: 2,
+          planCode: "diamond-monthly",
+          planName: "钻石月卡",
+          planType: "subscription",
+          quotaCents: 48000,
+          quotaUsd: 480,
+          quotaUnits: 240000000,
+          amountFen: 23220,
+          amount: "232.20",
+          provider: "dulupay",
+          payStatus: "pending",
+          fulfillStatus: "pending",
+          createdAt: "2026-12-25T04:00:00Z",
+        },
+        orderNo: "ORD-LEADER-AUTO-1",
+        paymentUrl: "https://pay.example.test/leader-auto",
+        checkoutMode: "qrcode",
+        payChannel: "wxpay",
+        qrCodeUrl: "weixin://wxpay/bizpayurl?pr=LEADERAUTO",
+        payUrl: "https://pay.example.test/leader-auto",
+        payStatus: "pending",
+        fulfillStatus: "pending",
+        amountFen: 23220,
+        amount: "232.20",
+        createdAt: "2026-12-25T04:00:00Z",
+      });
+      mocks.getOrder.mockResolvedValue({
+        orderNo: "ORD-LEADER-AUTO-1",
+        planId: 2,
+        planCode: "diamond-monthly",
+        planName: "钻石月卡",
+        planType: "subscription",
+        quotaCents: 48000,
+        quotaUsd: 480,
+        quotaUnits: 240000000,
+        amountFen: 23220,
+        amount: "232.20",
+        provider: "dulupay",
+        payStatus: "paid",
+        fulfillStatus: "waiting_group",
+        groupBuyNo: gb.groupNo,
+        createdAt: "2026-12-25T04:00:00Z",
+      });
+      mocks.getGroupBuy.mockResolvedValue(gb);
+
+      const onSubUpdated = vi.fn();
+      const { rerender } = render(
+        <OiOiTopUpDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          subscription={null}
+          onSubscriptionUpdated={(sub, bal) => onSubUpdated(sub, bal)}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const groupBtn = screen.getByRole("button", {
+        name: /oioiAccount\.subGroupBuyButton:discount=9折/,
+      });
+      await act(async () => {
+        fireEvent.click(groupBtn);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mocks.createGroupBuy).toHaveBeenCalledTimes(1);
+
+      // 重渲染并触发窗口 focus（切回前台立即查询）
+      rerender(
+        <OiOiTopUpDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          subscription={null}
+          onSubscriptionUpdated={(sub, bal) => onSubUpdated(sub, bal)}
+        />,
+      );
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(mocks.getOrder).toHaveBeenCalledWith("ORD-LEADER-AUTO-1");
+      expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith(
+        "group_paid",
+      );
+      expect(mocks.getGroupBuy).toHaveBeenCalledWith(gb.groupNo);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

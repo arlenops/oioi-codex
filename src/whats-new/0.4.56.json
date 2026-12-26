@@ -1,0 +1,25 @@
+{
+  "version": "0.4.56",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复拼团与支付自动轮询被重置的问题，成团后自动回首页刷新额度并放烟花",
+      "en": "Fixed group-buy and checkout polling resets; auto-returns Home with fireworks on completion"
+    },
+    {
+      "type": "improve",
+      "zh": "首页额度卡优化多套餐横向滚动与超宽自动缩略（#1/#2），并新增套餐总览快速切换",
+      "en": "Optimized multi-plan switcher with compact #1/#2 pills, horizontal scroll, and quick-jump list"
+    },
+    {
+      "type": "improve",
+      "zh": "右上角刷新按钮改为固定位置不位移，右下角常驻「失效/过期套餐」记录抽屉",
+      "en": "Pinned Home refresh button to top-right and added a permanent Expired/Inactive Plans drawer"
+    },
+    {
+      "type": "new",
+      "zh": "额度水位低于 20% 变红时，液态卡片居中显示「加购套餐，立即叠加额度」快捷入口",
+      "en": "Added a quick Add Plan CTA inside red (<20%) quota tanks to stack extra subscription quota"
+    }
+  ]
+}

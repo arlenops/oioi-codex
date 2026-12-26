@@ -83,6 +83,7 @@ export interface OiOiSubscriptionSummary {
   primaryEndTime?: number;
   nextResetTime?: number;
   activeSubscriptions: OiOiActiveSubscriptionItem[];
+  inactiveSubscriptions?: OiOiActiveSubscriptionItem[];
 }
 
 export interface OiOiGroupOption {
