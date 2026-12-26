@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   listRedemptions: vi.fn<() => Promise<OiOiRedemptionHistoryItem[]>>(),
   toastSuccess: vi.fn<(msg: string) => void>(),
   toastError: vi.fn<(msg: string) => void>(),
+  launchCelebrationFireworks: vi.fn<(variant?: string) => void>(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -49,6 +50,10 @@ vi.mock("@/lib/toast", () => ({
     success: mocks.toastSuccess,
     error: mocks.toastError,
   },
+}));
+
+vi.mock("@/utils/celebrationFireworks", () => ({
+  launchCelebrationFireworks: mocks.launchCelebrationFireworks,
 }));
 
 function makeRedeemView(
@@ -104,6 +109,7 @@ describe("OiOiRedeemDialog", () => {
     mocks.listRedemptions.mockReset();
     mocks.toastSuccess.mockReset();
     mocks.toastError.mockReset();
+    mocks.launchCelebrationFireworks.mockReset();
   });
 
   afterEach(() => {
@@ -149,6 +155,8 @@ describe("OiOiRedeemDialog", () => {
       view.subscription,
       view.balance,
     );
+    expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
+    expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith("new_plan");
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "oioiAccount.redeemSuccessToast:代理月卡 Pro",
     );
@@ -197,6 +205,7 @@ describe("OiOiRedeemDialog", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("激活码已被使用");
     expect(mocks.toastError).toHaveBeenCalledWith("激活码已被使用");
+    expect(mocks.launchCelebrationFireworks).not.toHaveBeenCalled();
   });
 
   it("loads redemption history including fulfill_failed reason when switching tab", async () => {

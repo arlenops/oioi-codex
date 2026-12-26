@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1008,8 +1009,30 @@ describe("OiOi QR checkout & group-buy flow", () => {
         name: "oioiAccount.groupLookupBtn",
       });
 
+      // 宽屏左右分栏：左侧为头像舞台与成团限制，右侧为剩余时间与搜索用户入口
+      const leftPane = screen.getByTestId("group-invite-left-pane");
+      const rightPane = screen.getByTestId("group-invite-right-pane");
+      expect(
+        within(leftPane).getByTestId("group-buy-avatar-stage"),
+      ).toBeInTheDocument();
+      expect(
+        within(leftPane).getByText(/oioiAccount\.groupRefundRuleHint/),
+      ).toBeInTheDocument();
+      expect(
+        within(rightPane).getByText("oioiAccount.groupCountdownLabel"),
+      ).toBeInTheDocument();
+      expect(
+        within(rightPane).getByPlaceholderText(
+          "oioiAccount.groupLookupPlaceholder",
+        ),
+      ).toBe(input);
+      expect(
+        within(rightPane).getByRole("button", {
+          name: "oioiAccount.groupLookupBtn",
+        }),
+      ).toBe(lookupBtn);
+
       // 待邀请状态展示头像舞台与圆形 + 号空位，点击可聚焦好友 ID 输入框
-      expect(screen.getByTestId("group-buy-avatar-stage")).toBeInTheDocument();
       fireEvent.click(screen.getByTestId("group-invite-plus-slot"));
       expect(document.activeElement).toBe(input);
 

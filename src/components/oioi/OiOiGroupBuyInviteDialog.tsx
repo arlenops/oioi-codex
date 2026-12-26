@@ -527,7 +527,7 @@ export function OiOiGroupBuyInviteDialog({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
-        className="apple-modal flex max-h-[90vh] w-[calc(100%-24px)] max-w-[540px] flex-col gap-0 overflow-hidden rounded-[26px] border-0 p-0 shadow-2xl [&>button]:hidden"
+        className="apple-modal flex max-h-[90vh] w-[calc(100%-32px)] max-w-[860px] flex-col gap-0 overflow-hidden rounded-[26px] border-0 p-0 shadow-2xl [&>button]:hidden"
         zIndex="top"
       >
         {/* Header */}
@@ -557,418 +557,444 @@ export function OiOiGroupBuyInviteDialog({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-auto space-y-4 overflow-y-auto px-6 py-4">
-          {/* Price + Countdown Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/20 bg-gradient-to-r from-rose-500/[0.08] via-orange-500/[0.05] to-amber-500/[0.07] px-4 py-3 dark:border-rose-400/20 dark:from-rose-500/[0.14] dark:via-orange-500/[0.08] dark:to-amber-500/[0.1]">
-            <div>
-              <div className="text-[11px] font-medium text-rose-700/80 dark:text-rose-200/80">
-                {t("oioiAccount.groupPriceLabel")}
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="font-mono text-xl font-bold text-rose-600 dark:text-rose-300">
-                  ¥{current.groupAmount}
-                </span>
-                <span className="font-mono text-xs text-[#86868b] line-through">
-                  ¥{current.originalAmount}
-                </span>
-              </div>
-            </div>
-
-            {isCompleted ? (
-              <Badge className="rounded-full bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300">
-                <CheckCircle2 className="me-1 h-3 w-3" />
-                {t("oioiAccount.groupStatusCompleted")}
-              </Badge>
-            ) : isExpired ? (
-              <Badge variant="destructive" className="rounded-full text-[11px]">
-                <AlertTriangle className="me-1 h-3 w-3" />
-                {t("oioiAccount.groupStatusExpired")}
-              </Badge>
-            ) : (
-              <div className="text-right">
-                <div className="text-[10px] text-[#86868b]">
-                  {t("oioiAccount.groupCountdownLabel")}
-                </div>
-                <div className="inline-flex items-center gap-1 font-mono text-sm font-bold text-amber-600 dark:text-amber-300">
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>{formatCountdown(countdownSeconds)}</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 2-Seat Avatar Stage (PDD-style circular avatars + dashed plus slot) */}
-          <div
-            data-testid="group-buy-avatar-stage"
-            className="rounded-2xl border border-black/[0.06] bg-white/80 px-4 py-5 dark:border-white/[0.08] dark:bg-white/[0.04]"
-          >
+        <div className="min-h-0 flex-auto overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+          <div className="apple-inner-card grid grid-cols-1 overflow-hidden rounded-[22px] border border-black/[0.06] dark:border-white/[0.08] md:grid-cols-[1.04fr_0.96fr]">
+            {/* Left Pane: 2-Seat Avatar Progress Stage + Group Rule Notice */}
             <div
-              className={cn(
-                "mb-4 text-center text-xs font-bold",
-                isCompleted
-                  ? "text-emerald-700 dark:text-emerald-300"
-                  : isExpired
-                    ? "text-[#6e6e73] dark:text-[#a1a1a6]"
-                    : "text-[#1d1d1f] dark:text-white",
-              )}
+              data-testid="group-invite-left-pane"
+              className="flex flex-col justify-between gap-4 border-b border-black/[0.06] bg-white/55 p-5 dark:border-white/[0.08] dark:bg-white/[0.03] md:border-b-0 md:border-e sm:p-6"
             >
-              {isCompleted
-                ? t("oioiAccount.groupStageHeadlineCompleted")
-                : isExpired
-                  ? t("oioiAccount.groupStageHeadlineExpired")
-                  : isInvited
-                    ? t("oioiAccount.groupStageHeadlineInvited")
-                    : t("oioiAccount.groupStageHeadlineAwaiting")}
-            </div>
-
-            <OiOiGroupBuyAvatarPair
-              size="md"
-              leaderName={
-                current.leaderDisplayName || `#${current.leaderUserId}`
-              }
-              leaderBadge={t("oioiAccount.groupSeatLeader")}
-              leaderStatus={t("oioiAccount.groupSeatPaid")}
-              leaderPaid
-              inviteeState={
-                isCompleted
-                  ? "paid"
-                  : isExpired
-                    ? "expired"
-                    : isInvited
-                      ? "invited"
-                      : "empty"
-              }
-              inviteeName={
-                current.inviteeUserId
-                  ? current.inviteeDisplayName || `#${current.inviteeUserId}`
-                  : t("oioiAccount.groupSeatEmptyTitle")
-              }
-              inviteeBadge={
-                isCompleted
-                  ? t("oioiAccount.groupAvatarBadgeMember")
-                  : isExpired
-                    ? t("oioiAccount.groupStageExpiredBadge")
-                    : isInvited
-                      ? t("oioiAccount.groupAvatarBadgePendingPay")
-                      : t("oioiAccount.groupAvatarBadgeInvite")
-              }
-              inviteeStatus={
-                isCompleted
-                  ? t("oioiAccount.groupSeatPaid")
-                  : isExpired
-                    ? t("oioiAccount.groupSeatExpired")
-                    : isInvited
-                      ? t("oioiAccount.groupSeatInvitedPending")
-                      : t("oioiAccount.groupSeatClickPlusHint")
-              }
-              bridgeLabel={
-                isCompleted
-                  ? t("oioiAccount.groupStageCompletedBadge")
-                  : isExpired
-                    ? t("oioiAccount.groupStageExpiredBadge")
-                    : t("oioiAccount.groupStageNeedOneBadge")
-              }
-              bridgeTone={
-                isCompleted ? "emerald" : isExpired ? "muted" : "rose"
-              }
-              emptySlotTestId="group-invite-plus-slot"
-              emptySlotAriaLabel={t("oioiAccount.groupSeatEmptyTitle")}
-              onEmptySlotClick={
-                canEditInvite
-                  ? () => {
-                      lookupInputRef.current?.focus();
-                    }
-                  : undefined
-              }
-              inviteeFooter={
-                canResendInvite ? (
-                  <button
-                    type="button"
-                    disabled={
-                      resendingInvite || inviting || resendCooldownSec > 0
-                    }
-                    onClick={() => void handleResendInvite()}
-                    className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-rose-500/30 bg-rose-500/[0.08] px-2.5 text-[11px] font-medium text-rose-600 transition-colors hover:bg-rose-500/[0.14] disabled:cursor-not-allowed disabled:opacity-55 dark:border-rose-400/30 dark:bg-rose-400/[0.12] dark:text-rose-300 dark:hover:bg-rose-400/[0.2]"
-                  >
-                    {resendingInvite ? (
-                      <RefreshCw className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <Send className="h-3 w-3" />
-                    )}
-                    <span>
-                      {resendCooldownSec > 0
-                        ? t("oioiAccount.groupResendInviteCooldown", {
-                            seconds: resendCooldownSec,
-                          })
-                        : t("oioiAccount.groupResendInviteBtn")}
-                    </span>
-                  </button>
-                ) : undefined
-              }
-            />
-          </div>
-
-          {/* Refund & Fee Rule Notice */}
-          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200/90">
-            {t("oioiAccount.groupRefundRuleHint", {
-              hours: expireHours,
-              feePercent,
-            })}
-          </div>
-
-          {/* State: Completed */}
-          {isCompleted ? (
-            <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-center">
-              <div className="text-sm font-bold text-emerald-800 dark:text-emerald-200">
-                {t("oioiAccount.groupCompletedTitle")}
-              </div>
-              <p className="mt-1 inline-flex items-center justify-center gap-1.5 text-xs text-emerald-700/85 dark:text-emerald-300/85">
-                {returningHome ? (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                ) : null}
-                <span>
-                  {returningHome
-                    ? t("oioiAccount.groupCompletedReturningHomeDesc")
-                    : t("oioiAccount.groupCompletedDesc")}
-                </span>
-              </p>
-            </div>
-          ) : null}
-
-          {/* State: Invited (Waiting Friend) */}
-          {isInvited && !canEditInvite ? (
-            <div className="space-y-3 rounded-2xl border border-black/[0.06] bg-white/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.04]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-medium text-[#1d1d1f] dark:text-white">
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-500" />
-                  <span>{t("oioiAccount.groupWaitingFriendPay")}</span>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 rounded-full text-[11px]"
-                    disabled={refreshingProgress}
-                    onClick={() => void handleRefreshProgress()}
-                  >
-                    <RefreshCw
-                      className={cn(
-                        "me-1 h-3 w-3",
-                        refreshingProgress && "animate-spin",
-                      )}
-                    />
-                    {t("oioiAccount.groupRefreshProgressBtn")}
-                  </Button>
-                  {isLeader && !inviteeAlreadyPaid ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 rounded-full text-[11px]"
-                      onClick={() => setShowChangeInvitee(true)}
-                    >
-                      {t("oioiAccount.groupChangeInviteeBtn")}
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-              <p className="text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                {t("oioiAccount.groupInvitedPopupTip", {
-                  user:
-                    current.inviteeDisplayName || `#${current.inviteeUserId}`,
-                })}
-              </p>
-            </div>
-          ) : null}
-
-          {/* State: Lookup & Send Invite */}
-          {canEditInvite ? (
-            <div className="space-y-3 rounded-2xl border border-black/[0.06] bg-white/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.04]">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#1d1d1f] dark:text-white">
-                  {isInvited
-                    ? t("oioiAccount.groupChangeInviteeTitle")
-                    : t("oioiAccount.groupInviteInputTitle")}
-                </span>
-                {showChangeInvitee ? (
-                  <button
-                    type="button"
-                    className="cursor-pointer text-[11px] text-[#86868b] hover:text-[#1d1d1f] dark:hover:text-white"
-                    onClick={() => setShowChangeInvitee(false)}
-                  >
-                    {t("common.cancel")}
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Input
-                  ref={lookupInputRef}
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    if (lookupResult) setLookupResult(null);
-                    if (lookupError) setLookupError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void handleLookup();
-                    }
-                  }}
-                  placeholder={t("oioiAccount.groupLookupPlaceholder")}
-                  className="h-9 rounded-xl text-xs"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-9 shrink-0 rounded-xl"
-                  disabled={lookingUp}
-                  onClick={() => void handleLookup()}
-                >
-                  {lookingUp ? (
-                    <RefreshCw className="me-1 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Search className="me-1 h-3.5 w-3.5" />
-                  )}
-                  {t("oioiAccount.groupLookupBtn")}
-                </Button>
-              </div>
-
-              {lookupError ? (
-                <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
-                  {lookupError}
-                </div>
-              ) : null}
-
-              {lookupResult ? (
+              {/* 2-Seat Avatar Stage (PDD-style circular avatars + dashed plus slot) */}
+              <div
+                data-testid="group-buy-avatar-stage"
+                className="flex flex-1 flex-col justify-center rounded-2xl border border-black/[0.06] bg-white/80 px-4 py-5 dark:border-white/[0.08] dark:bg-white/[0.04]"
+              >
                 <div
-                  data-testid="group-lookup-preview"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5"
+                  className={cn(
+                    "mb-4 text-center text-xs font-bold",
+                    isCompleted
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : isExpired
+                        ? "text-[#6e6e73] dark:text-[#a1a1a6]"
+                        : "text-[#1d1d1f] dark:text-white",
+                  )}
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1d1d1f] text-xs font-bold text-white dark:bg-white dark:text-[#1d1d1f]">
-                      {lookupResult.avatarInitial ||
-                        lookupResult.displayName.slice(0, 1)}
+                  {isCompleted
+                    ? t("oioiAccount.groupStageHeadlineCompleted")
+                    : isExpired
+                      ? t("oioiAccount.groupStageHeadlineExpired")
+                      : isInvited
+                        ? t("oioiAccount.groupStageHeadlineInvited")
+                        : t("oioiAccount.groupStageHeadlineAwaiting")}
+                </div>
+
+                <OiOiGroupBuyAvatarPair
+                  size="md"
+                  leaderName={
+                    current.leaderDisplayName || `#${current.leaderUserId}`
+                  }
+                  leaderBadge={t("oioiAccount.groupSeatLeader")}
+                  leaderStatus={t("oioiAccount.groupSeatPaid")}
+                  leaderPaid
+                  inviteeState={
+                    isCompleted
+                      ? "paid"
+                      : isExpired
+                        ? "expired"
+                        : isInvited
+                          ? "invited"
+                          : "empty"
+                  }
+                  inviteeName={
+                    current.inviteeUserId
+                      ? current.inviteeDisplayName ||
+                        `#${current.inviteeUserId}`
+                      : t("oioiAccount.groupSeatEmptyTitle")
+                  }
+                  inviteeBadge={
+                    isCompleted
+                      ? t("oioiAccount.groupAvatarBadgeMember")
+                      : isExpired
+                        ? t("oioiAccount.groupStageExpiredBadge")
+                        : isInvited
+                          ? t("oioiAccount.groupAvatarBadgePendingPay")
+                          : t("oioiAccount.groupAvatarBadgeInvite")
+                  }
+                  inviteeStatus={
+                    isCompleted
+                      ? t("oioiAccount.groupSeatPaid")
+                      : isExpired
+                        ? t("oioiAccount.groupSeatExpired")
+                        : isInvited
+                          ? t("oioiAccount.groupSeatInvitedPending")
+                          : t("oioiAccount.groupSeatClickPlusHint")
+                  }
+                  bridgeLabel={
+                    isCompleted
+                      ? t("oioiAccount.groupStageCompletedBadge")
+                      : isExpired
+                        ? t("oioiAccount.groupStageExpiredBadge")
+                        : t("oioiAccount.groupStageNeedOneBadge")
+                  }
+                  bridgeTone={
+                    isCompleted ? "emerald" : isExpired ? "muted" : "rose"
+                  }
+                  emptySlotTestId="group-invite-plus-slot"
+                  emptySlotAriaLabel={t("oioiAccount.groupSeatEmptyTitle")}
+                  onEmptySlotClick={
+                    canEditInvite
+                      ? () => {
+                          lookupInputRef.current?.focus();
+                        }
+                      : undefined
+                  }
+                  inviteeFooter={
+                    canResendInvite ? (
+                      <button
+                        type="button"
+                        disabled={
+                          resendingInvite || inviting || resendCooldownSec > 0
+                        }
+                        onClick={() => void handleResendInvite()}
+                        className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-rose-500/30 bg-rose-500/[0.08] px-2.5 text-[11px] font-medium text-rose-600 transition-colors hover:bg-rose-500/[0.14] disabled:cursor-not-allowed disabled:opacity-55 dark:border-rose-400/30 dark:bg-rose-400/[0.12] dark:text-rose-300 dark:hover:bg-rose-400/[0.2]"
+                      >
+                        {resendingInvite ? (
+                          <RefreshCw className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Send className="h-3 w-3" />
+                        )}
+                        <span>
+                          {resendCooldownSec > 0
+                            ? t("oioiAccount.groupResendInviteCooldown", {
+                                seconds: resendCooldownSec,
+                              })
+                            : t("oioiAccount.groupResendInviteBtn")}
+                        </span>
+                      </button>
+                    ) : undefined
+                  }
+                />
+              </div>
+
+              {/* Refund & Fee Rule Notice */}
+              <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200/90">
+                {t("oioiAccount.groupRefundRuleHint", {
+                  hours: expireHours,
+                  feePercent,
+                })}
+              </div>
+            </div>
+
+            {/* Right Pane: Price + Countdown Strip & Invite / Progress Actions */}
+            <div
+              data-testid="group-invite-right-pane"
+              className="flex flex-col gap-4 bg-white/80 p-5 dark:bg-transparent sm:p-6"
+            >
+              {/* Price + Countdown Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/20 bg-gradient-to-r from-rose-500/[0.08] via-orange-500/[0.05] to-amber-500/[0.07] px-4 py-3 dark:border-rose-400/20 dark:from-rose-500/[0.14] dark:via-orange-500/[0.08] dark:to-amber-500/[0.1]">
+                <div>
+                  <div className="text-[11px] font-medium text-rose-700/80 dark:text-rose-200/80">
+                    {t("oioiAccount.groupPriceLabel")}
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-mono text-xl font-bold text-rose-600 dark:text-rose-300">
+                      ¥{current.groupAmount}
                     </span>
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#1d1d1f] dark:text-white">
-                        <span>{lookupResult.displayName}</span>
-                        <UserCheck className="h-3.5 w-3.5 text-emerald-500" />
-                      </div>
-                      <div className="font-mono text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                        ID: {lookupResult.userId} ·{" "}
-                        {lookupResult.maskedUsername}
-                      </div>
+                    <span className="font-mono text-xs text-[#86868b] line-through">
+                      ¥{current.originalAmount}
+                    </span>
+                  </div>
+                </div>
+
+                {isCompleted ? (
+                  <Badge className="rounded-full bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300">
+                    <CheckCircle2 className="me-1 h-3 w-3" />
+                    {t("oioiAccount.groupStatusCompleted")}
+                  </Badge>
+                ) : isExpired ? (
+                  <Badge
+                    variant="destructive"
+                    className="rounded-full text-[11px]"
+                  >
+                    <AlertTriangle className="me-1 h-3 w-3" />
+                    {t("oioiAccount.groupStatusExpired")}
+                  </Badge>
+                ) : (
+                  <div className="text-right">
+                    <div className="text-[10px] text-[#86868b]">
+                      {t("oioiAccount.groupCountdownLabel")}
+                    </div>
+                    <div className="inline-flex items-center gap-1 font-mono text-sm font-bold text-amber-600 dark:text-amber-300">
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>{formatCountdown(countdownSeconds)}</span>
                     </div>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={inviting}
-                    onClick={() => void handleSendInvite()}
-                  >
-                    {inviting ? (
-                      <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Send className="me-1.5 h-3.5 w-3.5" />
-                    )}
-                    {t("oioiAccount.groupSendInviteBtn")}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* State: Expired Refund */}
-          {isExpired && isLeader ? (
-            <div className="space-y-3 rounded-2xl border border-destructive/25 bg-destructive/[0.05] p-4">
-              <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="rounded-xl bg-white/80 p-2.5 dark:bg-black/20">
-                  <div className="text-[10px] text-[#86868b]">
-                    {t("oioiAccount.groupPaidAmountLabel")}
-                  </div>
-                  <div className="mt-0.5 font-mono font-bold text-[#1d1d1f] dark:text-white">
-                    ¥{current.groupAmount}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-white/80 p-2.5 dark:bg-black/20">
-                  <div className="text-[10px] text-[#86868b]">
-                    {t("oioiAccount.groupFeeDeductionLabel", { feePercent })}
-                  </div>
-                  <div className="mt-0.5 font-mono font-bold text-rose-600 dark:text-rose-300">
-                    -¥{current.refundFeeAmount}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-white/80 p-2.5 dark:bg-black/20">
-                  <div className="text-[10px] text-[#86868b]">
-                    {t("oioiAccount.groupRefundableLabel")}
-                  </div>
-                  <div className="mt-0.5 font-mono font-bold text-emerald-600 dark:text-emerald-300">
-                    ¥{current.refundableAmount}
-                  </div>
-                </div>
+                )}
               </div>
 
-              {current.refundStatus === "none" ? (
-                <div className="space-y-2.5">
-                  <Textarea
-                    value={refundNote}
-                    onChange={(e) => setRefundNote(e.target.value)}
-                    placeholder={t("oioiAccount.groupRefundNotePlaceholder")}
-                    rows={2}
-                    maxLength={300}
-                    className="rounded-xl text-xs"
-                  />
-                  <Button
-                    type="button"
-                    className="w-full rounded-full"
-                    disabled={submittingRefund}
-                    onClick={() => void handleSubmitRefund()}
-                  >
-                    {submittingRefund ? (
-                      <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Ticket className="me-1.5 h-3.5 w-3.5" />
-                    )}
-                    {t("oioiAccount.groupSubmitRefundBtn")}
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/80 px-3 py-2.5 text-xs dark:bg-black/20">
-                  <div>
-                    <span className="font-semibold text-[#1d1d1f] dark:text-white">
-                      {current.refundStatus === "refunded"
-                        ? t("oioiAccount.groupRefundStatusDone")
-                        : t("oioiAccount.groupRefundStatusSubmitted")}
-                    </span>
-                    {current.refundTicketNo ? (
-                      <span className="ms-2 font-mono text-[11px] text-[#86868b]">
-                        {current.refundTicketNo}
+              {/* Action / State Area */}
+              <div className="flex flex-1 flex-col justify-center gap-3">
+                {/* State: Completed */}
+                {isCompleted ? (
+                  <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-center">
+                    <div className="text-sm font-bold text-emerald-800 dark:text-emerald-200">
+                      {t("oioiAccount.groupCompletedTitle")}
+                    </div>
+                    <p className="mt-1 inline-flex items-center justify-center gap-1.5 text-xs text-emerald-700/85 dark:text-emerald-300/85">
+                      {returningHome ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      <span>
+                        {returningHome
+                          ? t("oioiAccount.groupCompletedReturningHomeDesc")
+                          : t("oioiAccount.groupCompletedDesc")}
                       </span>
+                    </p>
+                  </div>
+                ) : null}
+
+                {/* State: Invited (Waiting Friend) */}
+                {isInvited && !canEditInvite ? (
+                  <div className="space-y-3 rounded-2xl border border-black/[0.06] bg-white/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.04]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-medium text-[#1d1d1f] dark:text-white">
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-500" />
+                        <span>{t("oioiAccount.groupWaitingFriendPay")}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 rounded-full text-[11px]"
+                          disabled={refreshingProgress}
+                          onClick={() => void handleRefreshProgress()}
+                        >
+                          <RefreshCw
+                            className={cn(
+                              "me-1 h-3 w-3",
+                              refreshingProgress && "animate-spin",
+                            )}
+                          />
+                          {t("oioiAccount.groupRefreshProgressBtn")}
+                        </Button>
+                        {isLeader && !inviteeAlreadyPaid ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 rounded-full text-[11px]"
+                            onClick={() => setShowChangeInvitee(true)}
+                          >
+                            {t("oioiAccount.groupChangeInviteeBtn")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
+                      {t("oioiAccount.groupInvitedPopupTip", {
+                        user:
+                          current.inviteeDisplayName ||
+                          `#${current.inviteeUserId}`,
+                      })}
+                    </p>
+                  </div>
+                ) : null}
+
+                {/* State: Lookup & Send Invite */}
+                {canEditInvite ? (
+                  <div className="space-y-3 rounded-2xl border border-black/[0.06] bg-white/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.04]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#1d1d1f] dark:text-white">
+                        {isInvited
+                          ? t("oioiAccount.groupChangeInviteeTitle")
+                          : t("oioiAccount.groupInviteInputTitle")}
+                      </span>
+                      {showChangeInvitee ? (
+                        <button
+                          type="button"
+                          className="cursor-pointer text-[11px] text-[#86868b] hover:text-[#1d1d1f] dark:hover:text-white"
+                          onClick={() => setShowChangeInvitee(false)}
+                        >
+                          {t("common.cancel")}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Input
+                        ref={lookupInputRef}
+                        value={query}
+                        onChange={(e) => {
+                          setQuery(e.target.value);
+                          if (lookupResult) setLookupResult(null);
+                          if (lookupError) setLookupError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleLookup();
+                          }
+                        }}
+                        placeholder={t("oioiAccount.groupLookupPlaceholder")}
+                        className="h-9 rounded-xl text-xs"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-9 shrink-0 rounded-xl"
+                        disabled={lookingUp}
+                        onClick={() => void handleLookup()}
+                      >
+                        {lookingUp ? (
+                          <RefreshCw className="me-1 h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Search className="me-1 h-3.5 w-3.5" />
+                        )}
+                        {t("oioiAccount.groupLookupBtn")}
+                      </Button>
+                    </div>
+
+                    {lookupError ? (
+                      <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+                        {lookupError}
+                      </div>
+                    ) : null}
+
+                    {lookupResult ? (
+                      <div
+                        data-testid="group-lookup-preview"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1d1d1f] text-xs font-bold text-white dark:bg-white dark:text-[#1d1d1f]">
+                            {lookupResult.avatarInitial ||
+                              lookupResult.displayName.slice(0, 1)}
+                          </span>
+                          <div>
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1d1d1f] dark:text-white">
+                              <span>{lookupResult.displayName}</span>
+                              <UserCheck className="h-3.5 w-3.5 text-emerald-500" />
+                            </div>
+                            <div className="font-mono text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
+                              ID: {lookupResult.userId} ·{" "}
+                              {lookupResult.maskedUsername}
+                            </div>
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="rounded-full"
+                          disabled={inviting}
+                          onClick={() => void handleSendInvite()}
+                        >
+                          {inviting ? (
+                            <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="me-1.5 h-3.5 w-3.5" />
+                          )}
+                          {t("oioiAccount.groupSendInviteBtn")}
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
-                  {onOpenTickets ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 rounded-full text-[11px]"
-                      onClick={() => {
-                        onOpenChange(false);
-                        onOpenTickets();
-                      }}
-                    >
-                      {t("oioiAccount.groupViewTicketBtn")}
-                    </Button>
-                  ) : null}
-                </div>
-              )}
+                ) : null}
+
+                {/* State: Expired Refund */}
+                {isExpired && isLeader ? (
+                  <div className="space-y-3 rounded-2xl border border-destructive/25 bg-destructive/[0.05] p-4">
+                    <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                      <div className="rounded-xl bg-white/80 p-2.5 dark:bg-black/20">
+                        <div className="text-[10px] text-[#86868b]">
+                          {t("oioiAccount.groupPaidAmountLabel")}
+                        </div>
+                        <div className="mt-0.5 font-mono font-bold text-[#1d1d1f] dark:text-white">
+                          ¥{current.groupAmount}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white/80 p-2.5 dark:bg-black/20">
+                        <div className="text-[10px] text-[#86868b]">
+                          {t("oioiAccount.groupFeeDeductionLabel", {
+                            feePercent,
+                          })}
+                        </div>
+                        <div className="mt-0.5 font-mono font-bold text-rose-600 dark:text-rose-300">
+                          -¥{current.refundFeeAmount}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white/80 p-2.5 dark:bg-black/20">
+                        <div className="text-[10px] text-[#86868b]">
+                          {t("oioiAccount.groupRefundableLabel")}
+                        </div>
+                        <div className="mt-0.5 font-mono font-bold text-emerald-600 dark:text-emerald-300">
+                          ¥{current.refundableAmount}
+                        </div>
+                      </div>
+                    </div>
+
+                    {current.refundStatus === "none" ? (
+                      <div className="space-y-2.5">
+                        <Textarea
+                          value={refundNote}
+                          onChange={(e) => setRefundNote(e.target.value)}
+                          placeholder={t(
+                            "oioiAccount.groupRefundNotePlaceholder",
+                          )}
+                          rows={2}
+                          maxLength={300}
+                          className="rounded-xl text-xs"
+                        />
+                        <Button
+                          type="button"
+                          className="w-full rounded-full"
+                          disabled={submittingRefund}
+                          onClick={() => void handleSubmitRefund()}
+                        >
+                          {submittingRefund ? (
+                            <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Ticket className="me-1.5 h-3.5 w-3.5" />
+                          )}
+                          {t("oioiAccount.groupSubmitRefundBtn")}
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/80 px-3 py-2.5 text-xs dark:bg-black/20">
+                        <div>
+                          <span className="font-semibold text-[#1d1d1f] dark:text-white">
+                            {current.refundStatus === "refunded"
+                              ? t("oioiAccount.groupRefundStatusDone")
+                              : t("oioiAccount.groupRefundStatusSubmitted")}
+                          </span>
+                          {current.refundTicketNo ? (
+                            <span className="ms-2 font-mono text-[11px] text-[#86868b]">
+                              {current.refundTicketNo}
+                            </span>
+                          ) : null}
+                        </div>
+                        {onOpenTickets ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 rounded-full text-[11px]"
+                            onClick={() => {
+                              onOpenChange(false);
+                              onOpenTickets();
+                            }}
+                          >
+                            {t("oioiAccount.groupViewTicketBtn")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </div>
             </div>
-          ) : null}
+          </div>
         </div>
 
         {/* Footer */}

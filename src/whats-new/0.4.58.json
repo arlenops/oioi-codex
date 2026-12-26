@@ -1,0 +1,20 @@
+{
+  "version": "0.4.58",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复首页全部生效套餐与失效/过期套餐浮层被卡片裁切遮挡的问题",
+      "en": "Fixed Home active and expired plan popovers getting clipped by the card container via Portal"
+    },
+    {
+      "type": "improve",
+      "zh": "拼团邀请弹窗升级宽屏左右分栏布局，左栏进度与规则、右栏倒计时与搜人",
+      "en": "Upgraded group-buy invite modal to a wide two-column layout so user lookup stays always visible"
+    },
+    {
+      "type": "new",
+      "zh": "代理卡密兑换成功及检测到后台新增套餐时，自动燃放新套餐专属烟花并提示",
+      "en": "Added celebratory fireworks and arrival alerts for code redemptions and backend-granted plans"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
 import {
   Activity,
   Archive,
@@ -34,6 +35,12 @@ import { Switch } from "@/components/ui/switch";
 import { settingsApi } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
+import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
+import {
+  reconcileKnownSubscriptions,
+  resolveSubscriptionOwnerKey,
+  type DetectedSubscriptionEntry,
+} from "@/lib/oioiSubscriptionCelebration";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import { syncCodexImageCapabilityForProvider } from "@/components/oioi/imageCapabilitySync";
 import { OIOI_MANAGED_PROVIDER_ID } from "@/components/providers/codexModeDisplay";
@@ -311,9 +318,6 @@ export function OiOiAccountPanel({
   }, []);
 
   const burstNonceRef = useRef(0);
-  const stowedPopoverRef = useRef<HTMLDivElement | null>(null);
-  const activePlansTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const activePlansPopoverRef = useRef<HTMLDivElement | null>(null);
 
   const triggerBarBubbleBurst = useCallback(
     (barId: "weekly" | "total", originLeftPct = 50, count = 4) => {
@@ -363,52 +367,6 @@ export function OiOiAccountPanel({
     [triggerBarBubbleBurst],
   );
 
-  useEffect(() => {
-    if (!stowedPopoverOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      const container = stowedPopoverRef.current;
-      if (container && !container.contains(event.target as Node)) {
-        setStowedPopoverOpen(false);
-      }
-    };
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setStowedPopoverOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEsc);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEsc);
-    };
-  }, [stowedPopoverOpen]);
-
-  useEffect(() => {
-    if (!activePlansPopoverOpen) return;
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (
-        activePlansPopoverRef.current?.contains(target) ||
-        activePlansTriggerRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setActivePlansPopoverOpen(false);
-    };
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setActivePlansPopoverOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEsc);
-    return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEsc);
-    };
-  }, [activePlansPopoverOpen]);
-
   const copyTimerRef = useRef<number | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const refillTimerRef = useRef<number | null>(null);
@@ -418,6 +376,8 @@ export function OiOiAccountPanel({
   const syncingRef = useRef(false);
   const refreshingStatusRef = useRef(false);
   const hasBootstrapRef = useRef(false);
+  const bootstrapRef = useRef<OiOiBootstrapView | null>(bootstrap);
+  const tRef = useRef(t);
   const lastStatusRefreshAtRef = useRef(
     initialSnapshot?.lastStatusRefreshAt ?? 0,
   );
@@ -426,6 +386,59 @@ export function OiOiAccountPanel({
 
   syncingRef.current = syncing;
   hasBootstrapRef.current = Boolean(bootstrap);
+  bootstrapRef.current = bootstrap;
+  tRef.current = t;
+
+  useEffect(() => {
+    const snap = initialHydrationRef.current.snapshot;
+    if (!snap?.bootstrap) return;
+    const ownerKey = resolveSubscriptionOwnerKey(
+      snap.bootstrap.account?.oioiUserId,
+      snap.bootstrap.user?.id,
+      snap.bootstrap.account?.id,
+    );
+    reconcileKnownSubscriptions(ownerKey, snap.bootstrap.subscription, {
+      mode: "seed_only",
+    });
+  }, []);
+
+  const celebrateNewPlansArrival = useCallback(
+    (newPlans: DetectedSubscriptionEntry[], existingRefillDelta = 0) => {
+      if (newPlans.length === 0) return;
+      launchCelebrationFireworks("new_plan");
+      setPreviewingExhaustedId(null);
+      const firstNewId = newPlans.find((item) => item.id && item.id > 0)?.id;
+      if (firstNewId) {
+        setSelectedSubId(firstNewId);
+      }
+      triggerWaterRiseAnimation();
+      if (existingRefillDelta <= 0) {
+        const addedUsd = newPlans.reduce(
+          (sum, item) =>
+            item.unlimitedQuota || item.remainingUsd <= 0
+              ? sum
+              : sum + item.remainingUsd,
+          0,
+        );
+        if (addedUsd >= 0.01) {
+          triggerRefillAnimation(addedUsd);
+        }
+      }
+      const translate = tRef.current;
+      const leadPlanName =
+        newPlans[0]?.title ||
+        translate("oioiAccount.activeSubscriptionFallback");
+      toast.success(
+        newPlans.length === 1
+          ? translate("oioiAccount.newPlanArrivedToast", { plan: leadPlanName })
+          : translate("oioiAccount.newPlansArrivedToast", {
+              count: newPlans.length,
+              plan: leadPlanName,
+            }),
+      );
+    },
+    [triggerRefillAnimation, triggerWaterRiseAnimation],
+  );
 
   useEffect(() => {
     if (!session?.authenticated || !bootstrap) return;
@@ -530,12 +543,26 @@ export function OiOiAccountPanel({
           nextRemaining - prevRemaining >= 0.01
             ? nextRemaining - prevRemaining
             : 0;
+        const ownerKey = resolveSubscriptionOwnerKey(
+          nextData.account?.oioiUserId,
+          nextData.user?.id,
+          nextData.account?.id,
+        );
+        const { newPlans } = reconcileKnownSubscriptions(
+          ownerKey,
+          nextData.subscription,
+          { mode: "detect" },
+        );
         setBootstrap(nextData);
-        if (refillDelta > 0) {
-          triggerRefillAnimation(refillDelta);
-        }
-        if (shouldAnimateWater || refillDelta > 0) {
-          triggerWaterRiseAnimation();
+        if (newPlans.length > 0) {
+          celebrateNewPlansArrival(newPlans, refillDelta);
+        } else {
+          if (refillDelta > 0) {
+            triggerRefillAnimation(refillDelta);
+          }
+          if (shouldAnimateWater || refillDelta > 0) {
+            triggerWaterRiseAnimation();
+          }
         }
         if (
           nextData.desktopZhEntitlement?.paywallEnabled &&
@@ -578,7 +605,7 @@ export function OiOiAccountPanel({
               }
             })
             .catch(() => undefined);
-        } else {
+        } else if (newPlans.length === 0) {
           toast.success(
             nextData.syncedToLive === false
               ? "已刷新 OiOi 托管配置（当前仍保持其他算力模式）"
@@ -610,6 +637,7 @@ export function OiOiAccountPanel({
       }
     },
     [
+      celebrateNewPlansArrival,
       onAuthStateChange,
       onProvidersMutated,
       onUnreadPortalCountChange,
@@ -785,8 +813,22 @@ export function OiOiAccountPanel({
       const nowMs = Date.now();
       lastStatusRefreshAtRef.current = nowMs;
       setNowUnixSeconds(Math.floor(nowMs / 1000));
+      const ownerKey = resolveSubscriptionOwnerKey(
+        nextData.account?.oioiUserId,
+        nextData.user?.id,
+        nextData.account?.id,
+      );
+      const { newPlans } = reconcileKnownSubscriptions(
+        ownerKey,
+        nextData.subscription,
+        { mode: "detect" },
+      );
       setBootstrap(nextData);
-      triggerWaterRiseAnimation();
+      if (newPlans.length > 0) {
+        celebrateNewPlansArrival(newPlans);
+      } else {
+        triggerWaterRiseAnimation();
+      }
       setSession({
         authenticated: true,
         origin: nextData.origin,
@@ -804,6 +846,7 @@ export function OiOiAccountPanel({
       setLoggingIn(false);
     }
   }, [
+    celebrateNewPlansArrival,
     onAuthStateChange,
     onProvidersMutated,
     onSkillsMutated,
@@ -825,6 +868,22 @@ export function OiOiAccountPanel({
     }
   }, [handleLogin, loggingIn, loginRequestNonce, session?.authenticated]);
 
+  const loadPlanCatalog = useCallback(async (force = false) => {
+    if (typeof oioiAccountApi.listPlans !== "function") return;
+    if (plansFetchingRef.current) return;
+    if (plansLoadedRef.current && !force) return;
+    plansFetchingRef.current = true;
+    try {
+      const res = await oioiAccountApi.listPlans();
+      setPlansByNewapiId(buildPlansMap(res.items));
+      plansLoadedRef.current = true;
+    } catch {
+      // 套餐展示规格拉取失败时静默降级，使用订阅自带数据推算
+    } finally {
+      plansFetchingRef.current = false;
+    }
+  }, []);
+
   const refreshStatus = useCallback(
     async (silent = false) => {
       if (
@@ -844,6 +903,20 @@ export function OiOiAccountPanel({
         setOiOiModelSyncContext({
           currentGroup: next.account.currentGroup,
         });
+        const prevBootstrap = bootstrapRef.current;
+        const mergedAccount = prevBootstrap
+          ? mergeAccountSummary(prevBootstrap.account, next.account)
+          : next.account;
+        const ownerKey = resolveSubscriptionOwnerKey(
+          mergedAccount?.oioiUserId,
+          prevBootstrap?.user?.id,
+          mergedAccount?.id,
+        );
+        const { newPlans } = reconcileKnownSubscriptions(
+          ownerKey,
+          next.subscription,
+          { mode: "detect" },
+        );
         const nowMs = Date.now();
         lastStatusRefreshAtRef.current = nowMs;
         setNowUnixSeconds(Math.floor(nowMs / 1000));
@@ -871,7 +944,13 @@ export function OiOiAccountPanel({
         if (typeof next.unreadPortalCount === "number") {
           onUnreadPortalCountChange?.(next.unreadPortalCount);
         }
-        if (!silent) {
+        if (newPlans.length > 0) {
+          celebrateNewPlansArrival(newPlans);
+          void loadPlanCatalog(true);
+          if (!silent) {
+            onManualRefresh?.();
+          }
+        } else if (!silent) {
           triggerWaterRiseAnimation();
           onManualRefresh?.();
           toast.success(t("oioiAccount.statusRefreshed"));
@@ -887,28 +966,19 @@ export function OiOiAccountPanel({
         setRefreshingStatus(false);
       }
     },
-    [onManualRefresh, onUnreadPortalCountChange, t, triggerWaterRiseAnimation],
+    [
+      celebrateNewPlansArrival,
+      loadPlanCatalog,
+      onManualRefresh,
+      onUnreadPortalCountChange,
+      t,
+      triggerWaterRiseAnimation,
+    ],
   );
 
   const isAuthenticated = Boolean(session?.authenticated);
   const hasBootstrap = Boolean(bootstrap);
   const hasActiveSub = Boolean(bootstrap?.subscription?.hasActive);
-
-  const loadPlanCatalog = useCallback(async (force = false) => {
-    if (typeof oioiAccountApi.listPlans !== "function") return;
-    if (plansFetchingRef.current) return;
-    if (plansLoadedRef.current && !force) return;
-    plansFetchingRef.current = true;
-    try {
-      const res = await oioiAccountApi.listPlans();
-      setPlansByNewapiId(buildPlansMap(res.items));
-      plansLoadedRef.current = true;
-    } catch {
-      // 套餐展示规格拉取失败时静默降级，使用订阅自带数据推算
-    } finally {
-      plansFetchingRef.current = false;
-    }
-  }, []);
 
   useEffect(() => {
     if (!isAuthenticated || !hasBootstrap || !hasActiveSub) return;
@@ -1311,6 +1381,17 @@ export function OiOiAccountPanel({
       ) {
         triggerRefillAnimation(immediateRemaining - prevRemaining);
       }
+      if (nextSubscription) {
+        const currentBootstrap = bootstrapRef.current;
+        const ownerKey = resolveSubscriptionOwnerKey(
+          currentBootstrap?.account?.oioiUserId,
+          currentBootstrap?.user?.id,
+          currentBootstrap?.account?.id,
+        );
+        reconcileKnownSubscriptions(ownerKey, nextSubscription, {
+          mode: "absorb",
+        });
+      }
       if (nextSubscription || nextBalance) {
         setBootstrap((prev) =>
           prev
@@ -1325,6 +1406,18 @@ export function OiOiAccountPanel({
       void oioiAccountApi
         .status()
         .then((next) => {
+          const prevBootstrap = bootstrapRef.current;
+          const mergedAccount = prevBootstrap
+            ? mergeAccountSummary(prevBootstrap.account, next.account)
+            : next.account;
+          const ownerKey = resolveSubscriptionOwnerKey(
+            mergedAccount?.oioiUserId,
+            prevBootstrap?.user?.id,
+            mergedAccount?.id,
+          );
+          reconcileKnownSubscriptions(ownerKey, next.subscription, {
+            mode: "absorb",
+          });
           const nextRemaining =
             next.subscription?.hasActive &&
             typeof next.subscription.remainingUsd === "number"
@@ -2191,37 +2284,240 @@ export function OiOiAccountPanel({
                               : t("oioiAccount.currentSubscription")}
                         </span>
                         {hasSub && availableSubs.length > 1 ? (
-                          <button
-                            ref={activePlansTriggerRef}
-                            type="button"
-                            aria-expanded={activePlansPopoverOpen}
-                            aria-haspopup="listbox"
-                            title={t("oioiAccount.activePlansToggleTip")}
-                            onClick={() => {
-                              setStowedPopoverOpen(false);
-                              setActivePlansPopoverOpen((open) => !open);
+                          <PopoverPrimitive.Root
+                            open={activePlansPopoverOpen}
+                            onOpenChange={(nextOpen) => {
+                              if (nextOpen) {
+                                setStowedPopoverOpen(false);
+                              }
+                              setActivePlansPopoverOpen(nextOpen);
                             }}
-                            className={cn(
-                              "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors",
-                              activePlansPopoverOpen
-                                ? "bg-black/[0.08] text-[#1d1d1f] dark:bg-white/[0.16] dark:text-white"
-                                : "bg-black/[0.04] text-[#6e6e73] hover:bg-black/[0.07] hover:text-[#1d1d1f] dark:bg-white/[0.08] dark:text-[#a1a1a6] dark:hover:bg-white/[0.14] dark:hover:text-white",
-                            )}
                           >
-                            <span>
-                              {t("oioiAccount.activePlanCount", {
-                                count: availableSubs.length,
-                              })}
-                            </span>
-                            <ChevronDown
-                              className={cn(
-                                "h-3 w-3 opacity-75 transition-transform duration-200",
-                                activePlansPopoverOpen && "rotate-180",
-                              )}
-                              strokeWidth={2.2}
-                              aria-hidden="true"
-                            />
-                          </button>
+                            <PopoverPrimitive.Trigger asChild>
+                              <button
+                                type="button"
+                                title={t("oioiAccount.activePlansToggleTip")}
+                                className={cn(
+                                  "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors",
+                                  activePlansPopoverOpen
+                                    ? "bg-black/[0.08] text-[#1d1d1f] dark:bg-white/[0.16] dark:text-white"
+                                    : "bg-black/[0.04] text-[#6e6e73] hover:bg-black/[0.07] hover:text-[#1d1d1f] dark:bg-white/[0.08] dark:text-[#a1a1a6] dark:hover:bg-white/[0.14] dark:hover:text-white",
+                                )}
+                              >
+                                <span>
+                                  {t("oioiAccount.activePlanCount", {
+                                    count: availableSubs.length,
+                                  })}
+                                </span>
+                                <ChevronDown
+                                  className={cn(
+                                    "h-3 w-3 opacity-75 transition-transform duration-200",
+                                    activePlansPopoverOpen && "rotate-180",
+                                  )}
+                                  strokeWidth={2.2}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            </PopoverPrimitive.Trigger>
+                            <PopoverPrimitive.Portal>
+                              <PopoverPrimitive.Content
+                                data-testid="active-plans-popover"
+                                side="bottom"
+                                align="start"
+                                sideOffset={8}
+                                collisionPadding={12}
+                                avoidCollisions
+                                onOpenAutoFocus={(event) =>
+                                  event.preventDefault()
+                                }
+                                className="stowed-popover-animate z-[100] w-[min(calc(100vw-24px),340px)] overflow-hidden rounded-[20px] border border-black/[0.08] bg-white/95 shadow-[0_18px_46px_rgba(15,23,42,0.16)] backdrop-blur-xl outline-none dark:border-white/10 dark:bg-[#1a1f2c]/95"
+                              >
+                                <div className="flex items-start justify-between gap-2 border-b border-black/[0.05] px-4 py-3 dark:border-white/[0.07]">
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="text-xs font-bold text-[#111827] dark:text-white">
+                                        {t(
+                                          "oioiAccount.activePlansPopoverTitle",
+                                        )}
+                                      </span>
+                                      <span className="rounded-full bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">
+                                        {availablePlanItems.length}
+                                      </span>
+                                      <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                        {t(
+                                          "oioiAccount.activePlansTotalRemaining",
+                                          {
+                                            value: hasUnlimitedActivePlan
+                                              ? "∞"
+                                              : formatShortQuotaUsd(
+                                                  stackedRemainingUsd,
+                                                ),
+                                          },
+                                        )}
+                                      </span>
+                                    </div>
+                                    <p className="mt-1 text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
+                                      {t("oioiAccount.activePlansPopoverDesc")}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    aria-label={t("common.close")}
+                                    onClick={() =>
+                                      setActivePlansPopoverOpen(false)
+                                    }
+                                    className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#86868b] transition-colors hover:bg-black/[0.05] hover:text-[#1d1d1f] dark:hover:bg-white/[0.1] dark:hover:text-white"
+                                  >
+                                    <X
+                                      className="h-3.5 w-3.5"
+                                      strokeWidth={2}
+                                    />
+                                  </button>
+                                </div>
+
+                                <div
+                                  role="listbox"
+                                  aria-label={t(
+                                    "oioiAccount.activePlansPopoverTitle",
+                                  )}
+                                  className="max-h-[min(320px,calc(var(--radix-popover-content-available-height,420px)-88px))] space-y-1.5 overflow-y-auto p-2.5"
+                                >
+                                  {availablePlanItems.map(
+                                    ({
+                                      item,
+                                      tabLabel,
+                                      resolved: itemQuota,
+                                    }) => {
+                                      const isSelected =
+                                        !isViewingExhausted &&
+                                        activeItem?.id === item.id;
+                                      const isItemLow =
+                                        (!itemQuota.unlimitedTotal &&
+                                          itemQuota.totalCapUsd > 0 &&
+                                          itemQuota.totalPct < 20) ||
+                                        (itemQuota.hasWeeklyLimit &&
+                                          itemQuota.weeklyTotalUsd > 0 &&
+                                          itemQuota.weeklyPct < 20);
+                                      const progressPct =
+                                        itemQuota.unlimitedTotal
+                                          ? 100
+                                          : Math.max(
+                                              0,
+                                              Math.min(100, itemQuota.totalPct),
+                                            );
+                                      return (
+                                        <button
+                                          key={item.id}
+                                          type="button"
+                                          role="option"
+                                          aria-selected={isSelected}
+                                          onClick={() =>
+                                            handleSelectActiveSub(item.id)
+                                          }
+                                          className={cn(
+                                            "w-full cursor-pointer rounded-2xl border p-2.5 text-left transition-colors",
+                                            isSelected
+                                              ? "border-emerald-400/50 bg-emerald-50/70 dark:border-emerald-400/35 dark:bg-emerald-500/[0.1]"
+                                              : "border-black/[0.05] bg-[#f8f9fc] hover:border-black/[0.1] hover:bg-black/[0.03] dark:border-white/[0.07] dark:bg-[#131722] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.06]",
+                                          )}
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <div className="flex min-w-0 items-center gap-1.5">
+                                              {isSelected ? (
+                                                <Check
+                                                  className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                                                  strokeWidth={2.5}
+                                                />
+                                              ) : (
+                                                <span
+                                                  className={cn(
+                                                    "h-1.5 w-1.5 shrink-0 rounded-full",
+                                                    isItemLow
+                                                      ? "bg-red-400"
+                                                      : "bg-emerald-400",
+                                                  )}
+                                                />
+                                              )}
+                                              <span className="truncate text-xs font-semibold text-[#1d1d1f] dark:text-white">
+                                                {tabLabel}
+                                              </span>
+                                              {isSelected ? (
+                                                <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                                                  {t(
+                                                    "oioiAccount.activePlanCurrentBadge",
+                                                  )}
+                                                </span>
+                                              ) : null}
+                                            </div>
+                                            <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-[#64748b] dark:text-slate-400">
+                                              {formatRemainingDays(
+                                                item.endTime,
+                                                nowUnixSeconds,
+                                                uiLang,
+                                              )}
+                                            </span>
+                                          </div>
+
+                                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
+                                            <div
+                                              className={cn(
+                                                "h-full rounded-full transition-all",
+                                                isItemLow
+                                                  ? "bg-red-400"
+                                                  : "bg-emerald-500",
+                                              )}
+                                              style={{
+                                                width: `${progressPct}%`,
+                                              }}
+                                            />
+                                          </div>
+
+                                          <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
+                                            <span className="truncate text-[#515154] dark:text-slate-300">
+                                              {itemQuota.unlimitedTotal
+                                                ? t(
+                                                    "oioiAccount.unlimitedQuota",
+                                                  )
+                                                : `${formatShortQuotaUsd(itemQuota.totalRemainingUsd)} / ${formatShortQuotaUsd(itemQuota.totalCapUsd)}`}
+                                            </span>
+                                            <div className="flex shrink-0 items-center gap-1.5">
+                                              {itemQuota.hasWeeklyLimit ? (
+                                                <span className="text-[#2563eb] dark:text-blue-300">
+                                                  {t(
+                                                    "oioiAccount.activePlanWeeklyLeft",
+                                                    {
+                                                      value:
+                                                        formatShortQuotaUsd(
+                                                          itemQuota.weeklyRemainingUsd,
+                                                        ),
+                                                    },
+                                                  )}
+                                                </span>
+                                              ) : null}
+                                              <span
+                                                className={cn(
+                                                  "font-semibold",
+                                                  isItemLow
+                                                    ? "text-red-500 dark:text-red-400"
+                                                    : "text-emerald-600 dark:text-emerald-400",
+                                                )}
+                                              >
+                                                {itemQuota.unlimitedTotal
+                                                  ? "∞"
+                                                  : formatQuotaPercent(
+                                                      itemQuota.totalPct,
+                                                    )}
+                                              </span>
+                                            </div>
+                                          </div>
+                                        </button>
+                                      );
+                                    },
+                                  )}
+                                </div>
+                              </PopoverPrimitive.Content>
+                            </PopoverPrimitive.Portal>
+                          </PopoverPrimitive.Root>
                         ) : hasSub && exhaustedSubs.length > 0 ? (
                           <span className="shrink-0 whitespace-nowrap rounded-full bg-black/[0.04] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] dark:bg-white/[0.08] dark:text-[#a1a1a6]">
                             {t("oioiAccount.activePlanCount", {
@@ -2244,165 +2540,6 @@ export function OiOiAccountPanel({
                       />
                     ) : null}
                   </div>
-
-                  {activePlansPopoverOpen && availablePlanItems.length > 1 ? (
-                    <div
-                      ref={activePlansPopoverRef}
-                      data-testid="active-plans-popover"
-                      className="stowed-popover-animate absolute left-0 top-full z-40 mt-2 w-full max-w-full overflow-hidden rounded-[20px] border border-black/[0.08] bg-white/95 shadow-[0_18px_46px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1a1f2c]/95 sm:w-[340px]"
-                    >
-                      <div className="flex items-start justify-between gap-2 border-b border-black/[0.05] px-4 py-3 dark:border-white/[0.07]">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-bold text-[#111827] dark:text-white">
-                              {t("oioiAccount.activePlansPopoverTitle")}
-                            </span>
-                            <span className="rounded-full bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">
-                              {availablePlanItems.length}
-                            </span>
-                            <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                              {t("oioiAccount.activePlansTotalRemaining", {
-                                value: hasUnlimitedActivePlan
-                                  ? "∞"
-                                  : formatShortQuotaUsd(stackedRemainingUsd),
-                              })}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-[11px] text-[#6e6e73] dark:text-[#a1a1a6]">
-                            {t("oioiAccount.activePlansPopoverDesc")}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={t("common.close")}
-                          onClick={() => setActivePlansPopoverOpen(false)}
-                          className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#86868b] transition-colors hover:bg-black/[0.05] hover:text-[#1d1d1f] dark:hover:bg-white/[0.1] dark:hover:text-white"
-                        >
-                          <X className="h-3.5 w-3.5" strokeWidth={2} />
-                        </button>
-                      </div>
-
-                      <div
-                        role="listbox"
-                        aria-label={t("oioiAccount.activePlansPopoverTitle")}
-                        className="max-h-[268px] space-y-1.5 overflow-y-auto p-2.5"
-                      >
-                        {availablePlanItems.map(
-                          ({ item, tabLabel, resolved: itemQuota }) => {
-                            const isSelected =
-                              !isViewingExhausted && activeItem?.id === item.id;
-                            const isItemLow =
-                              (!itemQuota.unlimitedTotal &&
-                                itemQuota.totalCapUsd > 0 &&
-                                itemQuota.totalPct < 20) ||
-                              (itemQuota.hasWeeklyLimit &&
-                                itemQuota.weeklyTotalUsd > 0 &&
-                                itemQuota.weeklyPct < 20);
-                            const progressPct = itemQuota.unlimitedTotal
-                              ? 100
-                              : Math.max(0, Math.min(100, itemQuota.totalPct));
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => handleSelectActiveSub(item.id)}
-                                className={cn(
-                                  "w-full cursor-pointer rounded-2xl border p-2.5 text-left transition-colors",
-                                  isSelected
-                                    ? "border-emerald-400/50 bg-emerald-50/70 dark:border-emerald-400/35 dark:bg-emerald-500/[0.1]"
-                                    : "border-black/[0.05] bg-[#f8f9fc] hover:border-black/[0.1] hover:bg-black/[0.03] dark:border-white/[0.07] dark:bg-[#131722] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.06]",
-                                )}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-1.5">
-                                    {isSelected ? (
-                                      <Check
-                                        className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-                                        strokeWidth={2.5}
-                                      />
-                                    ) : (
-                                      <span
-                                        className={cn(
-                                          "h-1.5 w-1.5 shrink-0 rounded-full",
-                                          isItemLow
-                                            ? "bg-red-400"
-                                            : "bg-emerald-400",
-                                        )}
-                                      />
-                                    )}
-                                    <span className="truncate text-xs font-semibold text-[#1d1d1f] dark:text-white">
-                                      {tabLabel}
-                                    </span>
-                                    {isSelected ? (
-                                      <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                                        {t(
-                                          "oioiAccount.activePlanCurrentBadge",
-                                        )}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                  <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-[#64748b] dark:text-slate-400">
-                                    {formatRemainingDays(
-                                      item.endTime,
-                                      nowUnixSeconds,
-                                      uiLang,
-                                    )}
-                                  </span>
-                                </div>
-
-                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
-                                  <div
-                                    className={cn(
-                                      "h-full rounded-full transition-all",
-                                      isItemLow
-                                        ? "bg-red-400"
-                                        : "bg-emerald-500",
-                                    )}
-                                    style={{ width: `${progressPct}%` }}
-                                  />
-                                </div>
-
-                                <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
-                                  <span className="truncate text-[#515154] dark:text-slate-300">
-                                    {itemQuota.unlimitedTotal
-                                      ? t("oioiAccount.unlimitedQuota")
-                                      : `${formatShortQuotaUsd(itemQuota.totalRemainingUsd)} / ${formatShortQuotaUsd(itemQuota.totalCapUsd)}`}
-                                  </span>
-                                  <div className="flex shrink-0 items-center gap-1.5">
-                                    {itemQuota.hasWeeklyLimit ? (
-                                      <span className="text-[#2563eb] dark:text-blue-300">
-                                        {t("oioiAccount.activePlanWeeklyLeft", {
-                                          value: formatShortQuotaUsd(
-                                            itemQuota.weeklyRemainingUsd,
-                                          ),
-                                        })}
-                                      </span>
-                                    ) : null}
-                                    <span
-                                      className={cn(
-                                        "font-semibold",
-                                        isItemLow
-                                          ? "text-red-500 dark:text-red-400"
-                                          : "text-emerald-600 dark:text-emerald-400",
-                                      )}
-                                    >
-                                      {itemQuota.unlimitedTotal
-                                        ? "∞"
-                                        : formatQuotaPercent(
-                                            itemQuota.totalPct,
-                                          )}
-                                    </span>
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          },
-                        )}
-                      </div>
-                    </div>
-                  ) : null}
                 </div>
 
                 {/* Inner Quota Display Area */}
@@ -2940,10 +3077,7 @@ export function OiOiAccountPanel({
                 )}
 
                 {/* Card Footer: Remaining Days + Weekly Reset Countdown / Expiry + Persistent Inactive/Expired Drawer */}
-                <div
-                  ref={stowedPopoverRef}
-                  className="relative flex shrink-0 flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[#86868b]"
-                >
+                <div className="relative flex shrink-0 flex-wrap items-center justify-between gap-2 pt-1 text-xs text-[#86868b]">
                   {hasSub ? (
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <HoverTip content={tipParts.join(" · ")}>
@@ -3001,236 +3135,251 @@ export function OiOiAccountPanel({
                     <div />
                   )}
 
-                  <button
-                    type="button"
-                    aria-expanded={stowedPopoverOpen}
-                    onClick={() => {
-                      setActivePlansPopoverOpen(false);
-                      setStowedPopoverOpen((open) => !open);
+                  <PopoverPrimitive.Root
+                    open={stowedPopoverOpen}
+                    onOpenChange={(nextOpen) => {
+                      if (nextOpen) {
+                        setActivePlansPopoverOpen(false);
+                      }
+                      setStowedPopoverOpen(nextOpen);
                     }}
-                    className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-black/[0.06] bg-[#f3f4f6] px-2.5 py-1 text-[11px] font-medium text-[#52525b] transition-all hover:bg-[#e5e7eb]/80 dark:border-white/[0.08] dark:bg-white/[0.07] dark:text-gray-300 dark:hover:bg-white/[0.12]"
                   >
-                    <Archive
-                      className="h-3.5 w-3.5 text-[#6b7280] dark:text-gray-400"
-                      strokeWidth={1.9}
-                      aria-hidden="true"
-                    />
-                    <span>{t("oioiAccount.stowedExhaustedButton")}</span>
-                    {stowedEntries.length > 0 ? (
-                      <span className="rounded-full bg-black/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-[#374151] dark:bg-white/15 dark:text-white">
-                        {stowedEntries.length}
-                      </span>
-                    ) : null}
-                    <ChevronDown
-                      className={cn(
-                        "h-3 w-3 text-gray-400 transition-transform duration-200",
-                        stowedPopoverOpen && "rotate-180",
-                      )}
-                      strokeWidth={2.2}
-                      aria-hidden="true"
-                    />
-                  </button>
-
-                  {stowedPopoverOpen ? (
-                    <div
-                      data-testid="stowed-plans-popover"
-                      className="stowed-popover-animate absolute bottom-full right-0 z-40 mb-2 w-full max-w-full overflow-hidden rounded-[20px] border border-black/[0.08] bg-white/95 shadow-[0_18px_46px_rgba(15,23,42,0.16)] backdrop-blur-xl dark:border-white/10 dark:bg-[#1a1f2c]/95 sm:w-[360px]"
-                    >
-                      <div className="flex items-start justify-between gap-2 border-b border-black/[0.05] px-4 py-3 dark:border-white/[0.07]">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-bold text-[#111827] dark:text-white">
-                              {t("oioiAccount.stowedExhaustedTitle")}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-[11px] leading-snug text-[#6e6e73] dark:text-gray-400">
-                            {t("oioiAccount.stowedExhaustedDesc")}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={t("common.close")}
-                          onClick={() => setStowedPopoverOpen(false)}
-                          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-black/[0.06] hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-white"
-                        >
-                          <X className="h-3.5 w-3.5" strokeWidth={2} />
-                        </button>
-                      </div>
-
-                      <div className="max-h-[240px] space-y-2 overflow-y-auto p-3">
-                        {stowedEntries.length === 0 ? (
-                          <div className="flex flex-col items-center justify-center gap-1.5 py-6 text-center">
-                            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-black/[0.04] text-[#86868b] dark:bg-white/[0.06] dark:text-gray-400">
-                              <Archive className="h-4 w-4" strokeWidth={1.8} />
-                            </span>
-                            <div className="text-xs font-semibold text-[#374151] dark:text-gray-200">
-                              {t("oioiAccount.stowedEmptyTitle")}
+                    <PopoverPrimitive.Trigger asChild>
+                      <button
+                        type="button"
+                        className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border border-black/[0.06] bg-[#f3f4f6] px-2.5 py-1 text-[11px] font-medium text-[#52525b] transition-all hover:bg-[#e5e7eb]/80 dark:border-white/[0.08] dark:bg-white/[0.07] dark:text-gray-300 dark:hover:bg-white/[0.12]"
+                      >
+                        <Archive
+                          className="h-3.5 w-3.5 text-[#6b7280] dark:text-gray-400"
+                          strokeWidth={1.9}
+                          aria-hidden="true"
+                        />
+                        <span>{t("oioiAccount.stowedExhaustedButton")}</span>
+                        {stowedEntries.length > 0 ? (
+                          <span className="rounded-full bg-black/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-[#374151] dark:bg-white/15 dark:text-white">
+                            {stowedEntries.length}
+                          </span>
+                        ) : null}
+                        <ChevronDown
+                          className={cn(
+                            "h-3 w-3 text-gray-400 transition-transform duration-200",
+                            stowedPopoverOpen && "rotate-180",
+                          )}
+                          strokeWidth={2.2}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </PopoverPrimitive.Trigger>
+                    <PopoverPrimitive.Portal>
+                      <PopoverPrimitive.Content
+                        data-testid="stowed-plans-popover"
+                        side="top"
+                        align="end"
+                        sideOffset={8}
+                        collisionPadding={12}
+                        avoidCollisions
+                        onOpenAutoFocus={(event) => event.preventDefault()}
+                        className="stowed-popover-animate z-[100] w-[min(calc(100vw-24px),360px)] overflow-hidden rounded-[20px] border border-black/[0.08] bg-white/95 shadow-[0_18px_46px_rgba(15,23,42,0.16)] backdrop-blur-xl outline-none dark:border-white/10 dark:bg-[#1a1f2c]/95"
+                      >
+                        <div className="flex items-start justify-between gap-2 border-b border-black/[0.05] px-4 py-3 dark:border-white/[0.07]">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#111827] dark:text-white">
+                                {t("oioiAccount.stowedExhaustedTitle")}
+                              </span>
                             </div>
-                            <p className="max-w-[240px] text-[11px] leading-snug text-[#8e8e93] dark:text-gray-400">
-                              {t("oioiAccount.stowedEmptyDesc")}
+                            <p className="mt-0.5 text-[11px] leading-snug text-[#6e6e73] dark:text-gray-400">
+                              {t("oioiAccount.stowedExhaustedDesc")}
                             </p>
                           </div>
-                        ) : (
-                          stowedEntries.map(({ item, kind }) => {
-                            const itemPlan =
-                              item.planId > 0
-                                ? plansByNewapiId[item.planId]
-                                : undefined;
-                            const q = resolveSubscriptionQuota(
-                              item,
-                              itemPlan,
-                              nowUnixSeconds,
-                            );
-                            const isPreviewing =
-                              kind === "exhausted" &&
-                              activeItem?.id === item.id;
-                            const usedRatio =
-                              kind === "exhausted"
-                                ? 100
-                                : !q.unlimitedTotal && q.totalCapUsd > 0
-                                  ? Math.min(
-                                      100,
-                                      Math.max(
-                                        0,
-                                        (Math.max(
+                          <button
+                            type="button"
+                            aria-label={t("common.close")}
+                            onClick={() => setStowedPopoverOpen(false)}
+                            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-black/[0.06] hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-white"
+                          >
+                            <X className="h-3.5 w-3.5" strokeWidth={2} />
+                          </button>
+                        </div>
+
+                        <div className="max-h-[min(280px,calc(var(--radix-popover-content-available-height,360px)-88px))] space-y-2 overflow-y-auto p-3">
+                          {stowedEntries.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center gap-1.5 py-6 text-center">
+                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-black/[0.04] text-[#86868b] dark:bg-white/[0.06] dark:text-gray-400">
+                                <Archive
+                                  className="h-4 w-4"
+                                  strokeWidth={1.8}
+                                />
+                              </span>
+                              <div className="text-xs font-semibold text-[#374151] dark:text-gray-200">
+                                {t("oioiAccount.stowedEmptyTitle")}
+                              </div>
+                              <p className="max-w-[240px] text-[11px] leading-snug text-[#8e8e93] dark:text-gray-400">
+                                {t("oioiAccount.stowedEmptyDesc")}
+                              </p>
+                            </div>
+                          ) : (
+                            stowedEntries.map(({ item, kind }) => {
+                              const itemPlan =
+                                item.planId > 0
+                                  ? plansByNewapiId[item.planId]
+                                  : undefined;
+                              const q = resolveSubscriptionQuota(
+                                item,
+                                itemPlan,
+                                nowUnixSeconds,
+                              );
+                              const isPreviewing =
+                                kind === "exhausted" &&
+                                activeItem?.id === item.id;
+                              const usedRatio =
+                                kind === "exhausted"
+                                  ? 100
+                                  : !q.unlimitedTotal && q.totalCapUsd > 0
+                                    ? Math.min(
+                                        100,
+                                        Math.max(
                                           0,
-                                          q.totalCapUsd - q.totalRemainingUsd,
-                                        ) /
-                                          q.totalCapUsd) *
-                                          100,
-                                      ),
-                                    )
-                                  : 0;
-                            const statusLabel =
-                              kind === "exhausted"
-                                ? t("oioiAccount.stowedStatusExhausted")
-                                : kind === "expired"
-                                  ? t("oioiAccount.stowedStatusExpired")
-                                  : t("oioiAccount.stowedStatusInactive");
-                            const statusBadgeClass =
-                              kind === "exhausted"
-                                ? "bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
-                                : kind === "expired"
-                                  ? "bg-rose-500/12 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
-                                  : "bg-slate-500/12 text-slate-600 dark:bg-white/10 dark:text-slate-300";
-                            const itemExpiredDateText =
-                              item.endTime > 0
-                                ? formatUnixDate(item.endTime, uiLang, true)
-                                : "";
-                            const usedAmountUsd = Math.max(
-                              0,
-                              q.totalCapUsd - q.totalRemainingUsd,
-                            );
-                            return (
-                              <div
-                                key={`${kind}-${item.id}`}
-                                className={cn(
-                                  "rounded-2xl border p-3 transition-colors",
-                                  isPreviewing
-                                    ? "border-slate-300 bg-slate-100/90 dark:border-white/20 dark:bg-white/[0.08]"
-                                    : "border-black/[0.05] bg-[#f8f9fc] dark:border-white/[0.08] dark:bg-[#131722]",
-                                )}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex min-w-0 items-center gap-1.5">
-                                    <span
-                                      className={cn(
-                                        "h-1.5 w-1.5 shrink-0 rounded-full",
-                                        kind === "exhausted"
-                                          ? "bg-amber-400"
-                                          : kind === "expired"
-                                            ? "bg-rose-400"
-                                            : "bg-slate-400",
-                                      )}
-                                    />
-                                    <span className="truncate text-xs font-bold text-[#1f2937] dark:text-white">
-                                      {item.planTitle}
-                                    </span>
-                                    <span
-                                      className={cn(
-                                        "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none",
-                                        statusBadgeClass,
-                                      )}
-                                    >
-                                      {statusLabel}
-                                    </span>
-                                  </div>
-                                  {kind === "exhausted" ? (
-                                    <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-[#64748b] dark:text-slate-400">
-                                      {formatRemainingDays(
-                                        item.endTime,
-                                        nowUnixSeconds,
-                                        uiLang,
-                                      )}
-                                    </span>
-                                  ) : itemExpiredDateText ? (
-                                    <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-[#64748b] dark:text-slate-400">
-                                      {t("oioiAccount.stowedExpiredAtPrefix")}
-                                      {itemExpiredDateText}
-                                    </span>
-                                  ) : null}
-                                </div>
-                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
-                                  <div
-                                    className={cn(
-                                      "h-full rounded-full",
-                                      kind === "exhausted"
-                                        ? "bg-amber-400/80"
-                                        : kind === "expired"
-                                          ? "bg-rose-400/70"
-                                          : "bg-slate-400/70 dark:bg-slate-500/70",
-                                    )}
-                                    style={{ width: `${usedRatio}%` }}
-                                  />
-                                </div>
-                                <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
-                                  <span className="font-mono text-[#64748b] dark:text-slate-400">
-                                    {q.unlimitedTotal
-                                      ? t("oioiAccount.unlimitedQuota")
-                                      : `${formatShortQuotaUsd(usedAmountUsd)} / ${formatShortQuotaUsd(q.totalCapUsd)}`}
-                                  </span>
-                                  <div className="flex items-center gap-1.5">
+                                          (Math.max(
+                                            0,
+                                            q.totalCapUsd - q.totalRemainingUsd,
+                                          ) /
+                                            q.totalCapUsd) *
+                                            100,
+                                        ),
+                                      )
+                                    : 0;
+                              const statusLabel =
+                                kind === "exhausted"
+                                  ? t("oioiAccount.stowedStatusExhausted")
+                                  : kind === "expired"
+                                    ? t("oioiAccount.stowedStatusExpired")
+                                    : t("oioiAccount.stowedStatusInactive");
+                              const statusBadgeClass =
+                                kind === "exhausted"
+                                  ? "bg-amber-500/12 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+                                  : kind === "expired"
+                                    ? "bg-rose-500/12 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
+                                    : "bg-slate-500/12 text-slate-600 dark:bg-white/10 dark:text-slate-300";
+                              const itemExpiredDateText =
+                                item.endTime > 0
+                                  ? formatUnixDate(item.endTime, uiLang, true)
+                                  : "";
+                              const usedAmountUsd = Math.max(
+                                0,
+                                q.totalCapUsd - q.totalRemainingUsd,
+                              );
+                              return (
+                                <div
+                                  key={`${kind}-${item.id}`}
+                                  className={cn(
+                                    "rounded-2xl border p-3 transition-colors",
+                                    isPreviewing
+                                      ? "border-slate-300 bg-slate-100/90 dark:border-white/20 dark:bg-white/[0.08]"
+                                      : "border-black/[0.05] bg-[#f8f9fc] dark:border-white/[0.08] dark:bg-[#131722]",
+                                  )}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                      <span
+                                        className={cn(
+                                          "h-1.5 w-1.5 shrink-0 rounded-full",
+                                          kind === "exhausted"
+                                            ? "bg-amber-400"
+                                            : kind === "expired"
+                                              ? "bg-rose-400"
+                                              : "bg-slate-400",
+                                        )}
+                                      />
+                                      <span className="truncate text-xs font-bold text-[#1f2937] dark:text-white">
+                                        {item.planTitle}
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none",
+                                          statusBadgeClass,
+                                        )}
+                                      >
+                                        {statusLabel}
+                                      </span>
+                                    </div>
                                     {kind === "exhausted" ? (
+                                      <span className="shrink-0 whitespace-nowrap text-[10px] font-medium text-[#64748b] dark:text-slate-400">
+                                        {formatRemainingDays(
+                                          item.endTime,
+                                          nowUnixSeconds,
+                                          uiLang,
+                                        )}
+                                      </span>
+                                    ) : itemExpiredDateText ? (
+                                      <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-[#64748b] dark:text-slate-400">
+                                        {t("oioiAccount.stowedExpiredAtPrefix")}
+                                        {itemExpiredDateText}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
+                                    <div
+                                      className={cn(
+                                        "h-full rounded-full",
+                                        kind === "exhausted"
+                                          ? "bg-amber-400/80"
+                                          : kind === "expired"
+                                            ? "bg-rose-400/70"
+                                            : "bg-slate-400/70 dark:bg-slate-500/70",
+                                      )}
+                                      style={{ width: `${usedRatio}%` }}
+                                    />
+                                  </div>
+                                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="font-mono text-[#64748b] dark:text-slate-400">
+                                      {q.unlimitedTotal
+                                        ? t("oioiAccount.unlimitedQuota")
+                                        : `${formatShortQuotaUsd(usedAmountUsd)} / ${formatShortQuotaUsd(q.totalCapUsd)}`}
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      {kind === "exhausted" ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setPreviewingExhaustedId(item.id);
+                                            setStowedPopoverOpen(false);
+                                          }}
+                                          className="cursor-pointer rounded-lg border border-black/[0.08] bg-white px-2 py-0.5 font-semibold text-[#374151] hover:bg-gray-50 dark:border-white/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
+                                        >
+                                          {isPreviewing
+                                            ? t("oioiAccount.stowedPreviewing")
+                                            : t("oioiAccount.stowedPreview")}
+                                        </button>
+                                      ) : null}
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          setPreviewingExhaustedId(item.id);
                                           setStowedPopoverOpen(false);
+                                          setTopUpOpen(true);
                                         }}
-                                        className="cursor-pointer rounded-lg border border-black/[0.08] bg-white px-2 py-0.5 font-semibold text-[#374151] hover:bg-gray-50 dark:border-white/10 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
+                                        className="cursor-pointer rounded-lg bg-[#141417] px-2 py-0.5 font-bold text-white hover:opacity-90 dark:bg-white dark:text-[#141417]"
                                       >
-                                        {isPreviewing
-                                          ? t("oioiAccount.stowedPreviewing")
-                                          : t("oioiAccount.stowedPreview")}
+                                        {IS_AGENT_EDITION
+                                          ? t("oioiAccount.redeemCodeButton")
+                                          : t("oioiAccount.stowedRenew")}
                                       </button>
-                                    ) : null}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setStowedPopoverOpen(false);
-                                        setTopUpOpen(true);
-                                      }}
-                                      className="cursor-pointer rounded-lg bg-[#141417] px-2 py-0.5 font-bold text-white hover:opacity-90 dark:bg-white dark:text-[#141417]"
-                                    >
-                                      {IS_AGENT_EDITION
-                                        ? t("oioiAccount.redeemCodeButton")
-                                        : t("oioiAccount.stowedRenew")}
-                                    </button>
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
+                              );
+                            })
+                          )}
+                        </div>
 
-                      <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f7f8fb] px-3.5 py-2.5 text-[11px] dark:border-white/[0.07] dark:bg-[#131722]/90">
-                        <span className="text-[#8e8e93] dark:text-gray-400">
-                          {t("oioiAccount.stowedExhaustedFooterHint")}
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
+                        <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f7f8fb] px-3.5 py-2.5 text-[11px] dark:border-white/[0.07] dark:bg-[#131722]/90">
+                          <span className="text-[#8e8e93] dark:text-gray-400">
+                            {t("oioiAccount.stowedExhaustedFooterHint")}
+                          </span>
+                        </div>
+                      </PopoverPrimitive.Content>
+                    </PopoverPrimitive.Portal>
+                  </PopoverPrimitive.Root>
                 </div>
               </div>
             );

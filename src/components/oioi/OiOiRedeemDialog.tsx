@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
+import { launchCelebrationFireworks } from "@/utils/celebrationFireworks";
 import { sanitizeUpstreamBrandingText } from "@/utils/errorUtils";
 import {
   oioiAccountApi,
@@ -135,6 +136,7 @@ export function OiOiRedeemDialog({
       setCodeInput("");
       setRedeemResult(res);
       historyLoadedRef.current = false;
+      launchCelebrationFireworks("new_plan");
       onSubscriptionUpdated?.(res.subscription, res.balance);
       toast.success(
         t("oioiAccount.redeemSuccessToast", {

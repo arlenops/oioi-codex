@@ -62,6 +62,29 @@ describe("celebrationFireworks", () => {
     expect(document.getElementById("oioi-celebration-canvas")).toBeNull();
   });
 
+  it("supports new_plan variant including the centered starburst wave", () => {
+    vi.useFakeTimers();
+    const ctx = createMockContext2D();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx);
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn().mockReturnValue({ matches: false }),
+    });
+
+    launchCelebrationFireworks("new_plan");
+
+    const canvas = document.getElementById(
+      "oioi-celebration-canvas",
+    ) as HTMLCanvasElement | null;
+    expect(canvas).not.toBeNull();
+    expect(canvas?.dataset.celebrationVariant).toBe("new_plan");
+    expect(canvas?.style.zIndex).toBe("9999");
+
+    vi.advanceTimersByTime(400);
+    stopCelebrationFireworks();
+    expect(document.getElementById("oioi-celebration-canvas")).toBeNull();
+  });
+
   it("does not create canvas when prefers-reduced-motion is enabled", () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
     Object.defineProperty(window, "matchMedia", {

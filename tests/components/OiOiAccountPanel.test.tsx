@@ -71,6 +71,7 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn<(msg: string) => void>(),
   toastError: vi.fn<(msg: string) => void>(),
   toastInfo: vi.fn<(msg: string) => void>(),
+  launchCelebrationFireworks: vi.fn<(variant?: string) => void>(),
 }));
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -84,6 +85,11 @@ vi.mock("react-i18next", async (importOriginal) => {
         if (options && "value" in options) return `${key}:${options.value}`;
         if (options && "count" in options) return `${key}:${options.count}`;
         if (options && "price" in options) return `${key}:${options.price}`;
+        if (options && "plan" in options) {
+          return options.count
+            ? `${key}:${options.count}:${options.plan}`
+            : `${key}:${options.plan}`;
+        }
         return key;
       },
       i18n: {
@@ -166,6 +172,10 @@ vi.mock("@/lib/toast", () => ({
   },
 }));
 
+vi.mock("@/utils/celebrationFireworks", () => ({
+  launchCelebrationFireworks: mocks.launchCelebrationFireworks,
+}));
+
 vi.mock("@/components/ConfirmDialog", () => ({
   ConfirmDialog: ({
     isOpen,
@@ -199,8 +209,67 @@ vi.mock("@/components/ConfirmDialog", () => ({
 }));
 
 vi.mock("@/components/oioi/OiOiTopUpDialog", () => ({
-  OiOiTopUpDialog: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="oioi-topup-dialog" /> : null,
+  OiOiTopUpDialog: ({
+    open,
+    onSubscriptionUpdated,
+  }: {
+    open: boolean;
+    onSubscriptionUpdated?: (
+      subscription?: OiOiBootstrapView["subscription"],
+      balance?: OiOiBootstrapView["balance"],
+    ) => void;
+  }) =>
+    open ? (
+      <div data-testid="oioi-topup-dialog">
+        <button
+          type="button"
+          onClick={() => {
+            const nowSec = Math.floor(Date.now() / 1000);
+            onSubscriptionUpdated?.({
+              hasActive: true,
+              activeCount: 1,
+              billingPreference: "subscription",
+              unlimitedQuota: false,
+              totalUsd: 50,
+              usedUsd: 0,
+              remainingUsd: 50,
+              totalQuotaUnits: 25_000_000,
+              usedQuotaUnits: 0,
+              remainQuotaUnits: 25_000_000,
+              quotaPerUnit: 500000,
+              primaryPlanTitle: "站内新购月卡",
+              primaryEndTime: nowSec + 30 * 86400,
+              activeSubscriptions: [
+                {
+                  id: 999,
+                  planId: 20,
+                  planTitle: "站内新购月卡",
+                  status: "active",
+                  startTime: nowSec,
+                  endTime: nowSec + 30 * 86400,
+                  totalUsd: 50,
+                  usedUsd: 0,
+                  remainingUsd: 50,
+                  unlimitedQuota: false,
+                  amountTotalUnits: 25_000_000,
+                  amountUsedUnits: 0,
+                  amountRemainUnits: 25_000_000,
+                  lastResetTime: 0,
+                  nextResetTime: 0,
+                  durationUnit: "month",
+                  durationValue: 1,
+                  quotaResetPeriod: "never",
+                  allowWalletOverflow: false,
+                },
+              ],
+              inactiveSubscriptions: [],
+            });
+          }}
+        >
+          mock-sub-updated
+        </button>
+      </div>
+    ) : null,
 }));
 
 vi.mock("@/components/oioi/OiOiEnvCheckDialog", () => ({
@@ -2684,6 +2753,8 @@ describe("OiOiAccountPanel", () => {
 
     const popover = screen.getByTestId("active-plans-popover");
     expect(popover).toBeInTheDocument();
+    expect(document.body.contains(popover)).toBe(true);
+    expect(quotaCard?.closest("section")?.contains(popover)).toBe(false);
     expect(
       screen.getByText("oioiAccount.activePlansTotalRemaining:$52.00"),
     ).toBeInTheDocument();
@@ -2717,7 +2788,10 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.queryByTestId("active-plans-popover"),
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId("stowed-plans-popover")).toBeInTheDocument();
+    const stowedPopover = screen.getByTestId("stowed-plans-popover");
+    expect(stowedPopover).toBeInTheDocument();
+    expect(document.body.contains(stowedPopover)).toBe(true);
+    expect(quotaCard?.closest("section")?.contains(stowedPopover)).toBe(false);
   });
 
   it("shows stack-quota CTA only when single water tank turns red (between 0% and 20%) and opens TopUpDialog on click", async () => {
@@ -2813,5 +2887,131 @@ describe("OiOiAccountPanel", () => {
       screen.getByText("oioiAccount.emptyTankDepletedHint"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("low-quota-stack-cta")).not.toBeInTheDocument();
+  });
+
+  it("fires new_plan fireworks once on newly detected backend plans and absorbs onSubscriptionUpdated silently", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const makeSubItem = (id: number, title: string, remainingUsd: number) => ({
+      id,
+      planId: id,
+      planTitle: title,
+      status: "active",
+      startTime: nowSec - 60,
+      endTime: nowSec + 30 * 86400,
+      totalUsd: remainingUsd,
+      usedUsd: 0,
+      remainingUsd,
+      unlimitedQuota: false,
+      amountTotalUnits: remainingUsd * 500000,
+      amountUsedUnits: 0,
+      amountRemainUnits: remainingUsd * 500000,
+      lastResetTime: 0,
+      nextResetTime: 0,
+      durationUnit: "month",
+      durationValue: 1,
+      quotaResetPeriod: "never",
+      allowWalletOverflow: false,
+    });
+
+    // 1) 首次加载为空套餐，仅建立基线不放烟花
+    mocks.bootstrap.mockResolvedValueOnce(
+      makeBootstrap({
+        subscription: {
+          hasActive: false,
+          activeCount: 0,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 0,
+          usedUsd: 0,
+          remainingUsd: 0,
+          totalQuotaUnits: 0,
+          usedQuotaUnits: 0,
+          remainQuotaUnits: 0,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: "",
+          primaryEndTime: 0,
+          activeSubscriptions: [],
+          inactiveSubscriptions: [],
+        },
+      }),
+    );
+
+    render(<OiOiAccountPanel />);
+    await flushTimers();
+    expect(mocks.launchCelebrationFireworks).not.toHaveBeenCalled();
+
+    // 2) 5 分钟静默轮询检测到后台加的第一个套餐：触发烟花 + Toast + 自动切到新套餐
+    const adminPlan = makeSubItem(701, "后台赠礼月卡", 100);
+    mocks.status.mockResolvedValue(
+      makeStatus({
+        subscription: {
+          hasActive: true,
+          activeCount: 1,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 100,
+          usedUsd: 0,
+          remainingUsd: 100,
+          totalQuotaUnits: 50_000_000,
+          usedQuotaUnits: 0,
+          remainQuotaUnits: 50_000_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: adminPlan.planTitle,
+          primaryEndTime: adminPlan.endTime,
+          activeSubscriptions: [adminPlan],
+          inactiveSubscriptions: [],
+        },
+      }),
+    );
+
+    await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
+    expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
+    expect(mocks.launchCelebrationFireworks).toHaveBeenCalledWith("new_plan");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.newPlanArrivedToast:后台赠礼月卡",
+    );
+    expect(screen.getByText("$100.00")).toBeInTheDocument();
+
+    // 3) 再次静默轮询同一套餐不重复燃放烟花
+    await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
+    expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
+
+    // 4) 通过站内购包/卡密兑换 onSubscriptionUpdated 传入新套餐：静默吸收基线，不重复放烟花或弹双份 Toast
+    const selfBuyPlan = makeSubItem(999, "站内新购月卡", 50);
+    mocks.status.mockResolvedValue(
+      makeStatus({
+        subscription: {
+          hasActive: true,
+          activeCount: 2,
+          billingPreference: "subscription",
+          unlimitedQuota: false,
+          totalUsd: 150,
+          usedUsd: 0,
+          remainingUsd: 150,
+          totalQuotaUnits: 75_000_000,
+          usedQuotaUnits: 0,
+          remainQuotaUnits: 75_000_000,
+          quotaPerUnit: 500000,
+          primaryPlanTitle: adminPlan.planTitle,
+          primaryEndTime: adminPlan.endTime,
+          activeSubscriptions: [adminPlan, selfBuyPlan],
+          inactiveSubscriptions: [],
+        },
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.rechargeButton" }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "mock-sub-updated" }));
+      await Promise.resolve();
+    });
+    expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1);
+
+    // 5) 后续静默轮询再看到该站内新购套餐，也已被基线吸收不再补放烟花
+    await flushTimers(QUOTA_AUTO_REFRESH_INTERVAL_MS);
+    expect(mocks.launchCelebrationFireworks).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,8 @@
-export type CelebrationVariant = "paid" | "group_paid" | "group_done";
+export type CelebrationVariant =
+  | "paid"
+  | "group_paid"
+  | "group_done"
+  | "new_plan";
 
 const CANVAS_ID = "oioi-celebration-canvas";
 
@@ -68,6 +72,11 @@ function getCelebrationPalette(variant: CelebrationVariant): string[] {
     return isDark
       ? ["#fde047", "#34d399", "#38bdf8", "#fb7185", "#c084fc", "#ffffff"]
       : ["#f59e0b", "#10b981", "#2563eb", "#f43f5e", "#8b5cf6", "#06b6d4"];
+  }
+  if (variant === "new_plan") {
+    return isDark
+      ? ["#fde047", "#fbbf24", "#34d399", "#38bdf8", "#fb7185", "#ffffff"]
+      : ["#f59e0b", "#eab308", "#10b981", "#0ea5e9", "#f43f5e", "#8b5cf6"];
   }
   return isDark
     ? ["#34d399", "#60a5fa", "#fde047", "#fb7185", "#a78bfa", "#ffffff"]
@@ -396,6 +405,7 @@ export function launchCelebrationFireworks(
 
   const palette = getCelebrationPalette(variant);
   const isGrand = variant === "group_done";
+  const isNewPlan = variant === "new_plan";
   const spanScale = Math.min(Math.max(window.innerWidth / 1200, 0.44), 1.3);
   const baseOpts: Omit<BurstOptions, "angleDeg"> = {
     spreadDeg: 42,
@@ -408,11 +418,11 @@ export function launchCelebrationFireworks(
   };
 
   // Wave 0: 左右双侧礼花炮向中央发射
-  spawnFireworkBurst(0.0, 0.66, isGrand ? 64 : 48, palette, {
+  spawnFireworkBurst(0.0, 0.66, isGrand ? 64 : isNewPlan ? 56 : 48, palette, {
     ...baseOpts,
     angleDeg: -42,
   });
-  spawnFireworkBurst(1.0, 0.66, isGrand ? 64 : 48, palette, {
+  spawnFireworkBurst(1.0, 0.66, isGrand ? 64 : isNewPlan ? 56 : 48, palette, {
     ...baseOpts,
     angleDeg: -138,
   });
@@ -420,20 +430,20 @@ export function launchCelebrationFireworks(
 
   // Wave 1: 稍高位置补发一波
   scheduleCelebrationWave(220, () => {
-    spawnFireworkBurst(0.0, 0.56, isGrand ? 50 : 36, palette, {
+    spawnFireworkBurst(0.0, 0.56, isGrand ? 50 : isNewPlan ? 42 : 36, palette, {
       ...baseOpts,
       angleDeg: -36,
     });
-    spawnFireworkBurst(1.0, 0.56, isGrand ? 50 : 36, palette, {
+    spawnFireworkBurst(1.0, 0.56, isGrand ? 50 : isNewPlan ? 42 : 36, palette, {
       ...baseOpts,
       angleDeg: -144,
     });
   });
 
-  // Wave 1.5 & Wave 2: 拼团成团增加居中 360° 大绽放与高位返场
-  if (isGrand) {
+  // Wave 1.5: 拼团成团与新套餐到账增加居中 360° 绽放
+  if (isGrand || isNewPlan) {
     scheduleCelebrationWave(340, () => {
-      spawnFireworkBurst(0.5, 0.3, 54, palette, {
+      spawnFireworkBurst(0.5, 0.3, isGrand ? 54 : 44, palette, {
         angleDeg: 0,
         spreadDeg: 360,
         minSpeed: 8,
@@ -444,7 +454,10 @@ export function launchCelebrationFireworks(
         minLife: 96,
       });
     });
+  }
 
+  // Wave 2: 拼团成团额外高位返场
+  if (isGrand) {
     scheduleCelebrationWave(560, () => {
       spawnFireworkBurst(0.0, 0.48, 44, palette, {
         ...baseOpts,

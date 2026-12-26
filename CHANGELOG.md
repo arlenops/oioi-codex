@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.58] - 2026-12-26
+
+### Added
+
+- **New-plan celebratory fireworks for code redemptions & backend-granted plans**: Extended [celebrationFireworks.ts](src/utils/celebrationFireworks.ts) with a `"new_plan"` variant featuring dual-side bursts and a centered 360° starburst wave. Added [oioiSubscriptionCelebration.ts](src/lib/oioiSubscriptionCelebration.ts) to persist per-account known subscription keys (`oioi-codex:known-subscriptions:v1`) with `seed_only`, `detect`, and `absorb` modes so initial baselines and in-app purchases never misfire or double-play fireworks. Wired into [OiOiRedeemDialog.tsx](src/components/oioi/OiOiRedeemDialog.tsx) and [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) (using a stable `tRef` to keep `loadBootstrap` referentially steady) with localized arrival toasts in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json).
+
+### Fixed
+
+- **Home quota card popovers clipped by container overflow**: Migrated both the **All Active Plans** (`active-plans-popover`) and **Expired/Inactive Plans** (`stowed-plans-popover`) dropdowns in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) to `@radix-ui/react-popover` (`PopoverPrimitive.Root` + `PopoverPrimitive.Portal`) rendering into `document.body`, escaping `<section className="overflow-hidden">` and backdrop-filter stacking contexts with collision avoidance and dynamic available-height caps.
+
+### Improved
+
+- **Wide two-column group-buy invite modal**: Expanded [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx) to `max-w-[860px]` using an `apple-inner-card` split grid (`md:grid-cols-[1.04fr_0.96fr]`) matching the in-app checkout layout—left pane displays the circular avatar progress stage and group-buy refund rules, right pane displays the group price/countdown strip and user lookup/invite controls so the search entry stays visible without scrolling. Updated directional hint copy in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json), and expanded coverage in [celebrationFireworks.test.ts](tests/utils/celebrationFireworks.test.ts), [OiOiRedeemDialog.test.tsx](tests/components/OiOiRedeemDialog.test.tsx), [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx), and [OiOiGroupBuyFlow.test.tsx](tests/components/OiOiGroupBuyFlow.test.tsx).
+
 ## [0.4.57] - 2026-12-26
 
 ### Added
