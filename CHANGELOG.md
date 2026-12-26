@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.59] - 2026-12-26
+
+### Added
+
+- **Pay to Open & Cancel Group actions for unpaid leader group buys**: Added `cancel_group_buy` in [oioi_account.rs](src-tauri/src/oioi_account.rs), registered `oioi_account_cancel_group_buy` in [commands/oioi_account.rs](src-tauri/src/commands/oioi_account.rs) and [lib.rs](src-tauri/src/lib.rs), and exposed `oioiAccountApi.cancelGroupBuy` in [oioiAccount.ts](src/lib/api/oioiAccount.ts) targeting `POST /api/codex/group-buys/:groupNo/cancel`. Added `group-pending-leader-pay-card` with **Pay to Open** (reopening the embedded checkout via `orderPaySession`) and **Cancel Group** actions inside [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx) and wired `handleResumeLeaderGroupPay` in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx).
+- **Unread red dot badge on Top-Up Orders tab**: Added a pulsing unread dot (`orders-tab-unread-dot`, `aria-hidden="true"`) on the **Orders** tab in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) backed by `oioi-codex:topup-orders-seen:v1`—seeding completed history silently on first launch, highlighting actionable group buys or new record updates, and clearing/persisting seen signatures when viewed. Stabilized `loadPlans` and `loadGroupBuys` with `tRef` / `onSubscriptionUpdatedRef` to eliminate redundant refetches.
+
+### Fixed
+
+- **Unpaid and cancelled group-buy state display**: Fixed [OiOiGroupBuyInviteDialog.tsx](src/components/oioi/OiOiGroupBuyInviteDialog.tsx) and the **My Group Buys** list in [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) so `pending_leader_pay` no longer displays a Paid checkmark or `00:00:00` countdown, and `cancelled` displays a dedicated badge, headline, and closed-state card (`group-cancelled-card`). Updated copy in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json), and expanded coverage in [OiOiGroupBuyFlow.test.tsx](tests/components/OiOiGroupBuyFlow.test.tsx) and [OiOiTopUpDialog.test.tsx](tests/components/OiOiTopUpDialog.test.tsx).
+
 ## [0.4.58] - 2026-12-26
 
 ### Added

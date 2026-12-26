@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   closePaymentWindow: vi.fn(),
   lookupGroupBuyUser: vi.fn(),
   inviteGroupBuyUser: vi.fn(),
+  cancelGroupBuy: vi.fn(),
   joinGroupBuyOrder: vi.fn(),
   submitGroupBuyRefundTicket: vi.fn(),
   getPortalInbox: vi.fn<() => Promise<OiOiPortalInboxView>>(),
@@ -94,6 +95,7 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     closePaymentWindow: mocks.closePaymentWindow,
     lookupGroupBuyUser: mocks.lookupGroupBuyUser,
     inviteGroupBuyUser: mocks.inviteGroupBuyUser,
+    cancelGroupBuy: mocks.cancelGroupBuy,
     joinGroupBuyOrder: mocks.joinGroupBuyOrder,
     submitGroupBuyRefundTicket: mocks.submitGroupBuyRefundTicket,
     getPortalInbox: mocks.getPortalInbox,
@@ -1345,5 +1347,92 @@ describe("OiOi QR checkout & group-buy flow", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("renders Pay to Open and Cancel Group actions for pending_leader_pay without 00:00:00 or Paid state", async () => {
+    const pendingGroup: OiOiGroupBuyView = {
+      id: 99,
+      groupNo: "CXG20261226PENDING01",
+      planId: 1,
+      planCode: "trial-monthly",
+      planName: "体验月卡",
+      leaderUserId: 1,
+      leaderDisplayName: "管理员",
+      leaderOrderNo: "CX20261226LEADER001",
+      originalAmountFen: 1000,
+      originalAmount: "10.00",
+      groupAmountFen: 900,
+      groupAmount: "9.00",
+      discountBps: 9000,
+      groupSize: 2,
+      expireHours: 24,
+      refundFeeBps: 500,
+      refundFeeFen: 45,
+      refundFeeAmount: "0.45",
+      refundableAmountFen: 855,
+      refundableAmount: "8.55",
+      status: "pending_leader_pay",
+      remainingSeconds: 0,
+      refundStatus: "none",
+      myRole: "leader",
+      leaderPayStatus: "pending",
+      leaderFulfillStatus: "pending",
+      inviteVersion: 0,
+      createdAt: "2026-12-26T10:00:00Z",
+      updatedAt: "2026-12-26T10:00:00Z",
+    };
+    const onResumeLeaderPay = vi.fn();
+    const onGroupBuyUpdated = vi.fn();
+    mocks.cancelGroupBuy.mockResolvedValue({
+      ...pendingGroup,
+      status: "cancelled",
+    });
+
+    render(
+      <OiOiGroupBuyInviteDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        groupBuy={pendingGroup}
+        onResumeLeaderPay={onResumeLeaderPay}
+        onGroupBuyUpdated={onGroupBuyUpdated}
+      />,
+    );
+
+    expect(
+      screen.getByTestId("group-pending-leader-pay-card"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("00:00:00")).toBeNull();
+    expect(screen.queryByText("oioiAccount.groupSeatPaid")).toBeNull();
+    expect(
+      screen.getByText("oioiAccount.groupStageHeadlinePendingPay"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("oioiAccount.groupSeatYouPaying"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.groupPayOpenBtn" }),
+    );
+    await waitFor(() => {
+      expect(onResumeLeaderPay).toHaveBeenCalledTimes(1);
+      expect(onResumeLeaderPay).toHaveBeenCalledWith(pendingGroup);
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.groupCancelBtn" }),
+    );
+    await waitFor(() => {
+      expect(mocks.cancelGroupBuy).toHaveBeenCalledWith(pendingGroup.groupNo);
+      expect(onGroupBuyUpdated).toHaveBeenCalledWith({
+        ...pendingGroup,
+        status: "cancelled",
+      });
+    });
+    expect(
+      await screen.findByTestId("group-cancelled-card"),
+    ).toBeInTheDocument();
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "oioiAccount.groupCancelledToast",
+    );
   });
 });

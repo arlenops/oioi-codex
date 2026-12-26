@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  CreditCard,
   RefreshCw,
   Search,
   Send,
@@ -11,6 +12,7 @@ import {
   UserCheck,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +54,7 @@ export interface OiOiGroupBuyInviteDialogProps {
   groupBuy: OiOiGroupBuyView | null;
   onGroupBuyUpdated?: (next: OiOiGroupBuyView) => void;
   onCompletedReturnHome?: (next: OiOiGroupBuyView) => void;
+  onResumeLeaderPay?: (groupBuy: OiOiGroupBuyView) => Promise<void> | void;
   onOpenTickets?: () => void;
 }
 
@@ -84,6 +87,7 @@ export function OiOiGroupBuyInviteDialog({
   groupBuy,
   onGroupBuyUpdated,
   onCompletedReturnHome,
+  onResumeLeaderPay,
   onOpenTickets,
 }: OiOiGroupBuyInviteDialogProps) {
   const { t } = useTranslation();
@@ -95,6 +99,8 @@ export function OiOiGroupBuyInviteDialog({
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
   const [resendingInvite, setResendingInvite] = useState(false);
+  const [resumingPay, setResumingPay] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [resendCooldownSec, setResendCooldownSec] = useState(0);
   const [showChangeInvitee, setShowChangeInvitee] = useState(false);
   const [refundNote, setRefundNote] = useState("");
@@ -163,6 +169,8 @@ export function OiOiGroupBuyInviteDialog({
     setLookupError(null);
     setQuery("");
     setResendingInvite(false);
+    setResumingPay(false);
+    setCancelling(false);
     setResendCooldownSec(0);
     setShowChangeInvitee(false);
     setRefundNote("");
@@ -349,6 +357,8 @@ export function OiOiGroupBuyInviteDialog({
   };
 
   const isLeader = current ? current.myRole !== "invitee" : false;
+  const isPendingLeaderPay = current?.status === "pending_leader_pay";
+  const isCancelled = current?.status === "cancelled";
   const isCompleted = current?.status === "completed";
   const isExpired = current?.status === "expired";
   const isInvited = current?.status === "invited";
@@ -490,6 +500,36 @@ export function OiOiGroupBuyInviteDialog({
     }
   };
 
+  const handleResumeLeaderPay = async () => {
+    if (!current || resumingPay || cancelling || !onResumeLeaderPay) return;
+    setResumingPay(true);
+    try {
+      await onResumeLeaderPay(current);
+    } catch (err) {
+      toast.error(errMsg(err, t("oioiAccount.groupResumePayFailed")));
+    } finally {
+      setResumingPay(false);
+    }
+  };
+
+  const handleCancelGroupBuy = async () => {
+    if (!current || cancelling || resumingPay) return;
+    setCancelling(true);
+    try {
+      const next = await oioiAccountApi.cancelGroupBuy(current.groupNo);
+      applyUpdate(next);
+      toast.success(t("oioiAccount.groupCancelledToast"));
+    } catch (err) {
+      toast.error(errMsg(err, t("oioiAccount.groupCancelFailed")));
+      void oioiAccountApi
+        .getGroupBuy(current.groupNo)
+        .then((next) => applyUpdateRef.current(next))
+        .catch(() => undefined);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const handleSubmitRefund = async () => {
     if (!current || submittingRefund) return;
     setSubmittingRefund(true);
@@ -574,18 +614,24 @@ export function OiOiGroupBuyInviteDialog({
                     "mb-4 text-center text-xs font-bold",
                     isCompleted
                       ? "text-emerald-700 dark:text-emerald-300"
-                      : isExpired
+                      : isExpired || isCancelled
                         ? "text-[#6e6e73] dark:text-[#a1a1a6]"
-                        : "text-[#1d1d1f] dark:text-white",
+                        : isPendingLeaderPay
+                          ? "text-amber-700 dark:text-amber-300"
+                          : "text-[#1d1d1f] dark:text-white",
                   )}
                 >
                   {isCompleted
                     ? t("oioiAccount.groupStageHeadlineCompleted")
-                    : isExpired
-                      ? t("oioiAccount.groupStageHeadlineExpired")
-                      : isInvited
-                        ? t("oioiAccount.groupStageHeadlineInvited")
-                        : t("oioiAccount.groupStageHeadlineAwaiting")}
+                    : isCancelled
+                      ? t("oioiAccount.groupStageHeadlineCancelled")
+                      : isExpired
+                        ? t("oioiAccount.groupStageHeadlineExpired")
+                        : isPendingLeaderPay
+                          ? t("oioiAccount.groupStageHeadlinePendingPay")
+                          : isInvited
+                            ? t("oioiAccount.groupStageHeadlineInvited")
+                            : t("oioiAccount.groupStageHeadlineAwaiting")}
                 </div>
 
                 <OiOiGroupBuyAvatarPair
@@ -594,12 +640,18 @@ export function OiOiGroupBuyInviteDialog({
                     current.leaderDisplayName || `#${current.leaderUserId}`
                   }
                   leaderBadge={t("oioiAccount.groupSeatLeader")}
-                  leaderStatus={t("oioiAccount.groupSeatPaid")}
-                  leaderPaid
+                  leaderStatus={
+                    isPendingLeaderPay
+                      ? t("oioiAccount.groupSeatYouPaying")
+                      : isCancelled
+                        ? t("oioiAccount.groupSeatCancelled")
+                        : t("oioiAccount.groupSeatPaid")
+                  }
+                  leaderPaid={!isPendingLeaderPay && !isCancelled}
                   inviteeState={
                     isCompleted
                       ? "paid"
-                      : isExpired
+                      : isExpired || isCancelled
                         ? "expired"
                         : isInvited
                           ? "invited"
@@ -614,30 +666,44 @@ export function OiOiGroupBuyInviteDialog({
                   inviteeBadge={
                     isCompleted
                       ? t("oioiAccount.groupAvatarBadgeMember")
-                      : isExpired
-                        ? t("oioiAccount.groupStageExpiredBadge")
-                        : isInvited
-                          ? t("oioiAccount.groupAvatarBadgePendingPay")
-                          : t("oioiAccount.groupAvatarBadgeInvite")
+                      : isCancelled
+                        ? t("oioiAccount.groupStageCancelledBadge")
+                        : isExpired
+                          ? t("oioiAccount.groupStageExpiredBadge")
+                          : isInvited
+                            ? t("oioiAccount.groupAvatarBadgePendingPay")
+                            : t("oioiAccount.groupAvatarBadgeInvite")
                   }
                   inviteeStatus={
                     isCompleted
                       ? t("oioiAccount.groupSeatPaid")
-                      : isExpired
-                        ? t("oioiAccount.groupSeatExpired")
-                        : isInvited
-                          ? t("oioiAccount.groupSeatInvitedPending")
-                          : t("oioiAccount.groupSeatClickPlusHint")
+                      : isCancelled
+                        ? t("oioiAccount.groupSeatCancelled")
+                        : isExpired
+                          ? t("oioiAccount.groupSeatExpired")
+                          : isPendingLeaderPay
+                            ? t("oioiAccount.groupSeatWaitingInvite")
+                            : isInvited
+                              ? t("oioiAccount.groupSeatInvitedPending")
+                              : t("oioiAccount.groupSeatClickPlusHint")
                   }
                   bridgeLabel={
                     isCompleted
                       ? t("oioiAccount.groupStageCompletedBadge")
-                      : isExpired
-                        ? t("oioiAccount.groupStageExpiredBadge")
-                        : t("oioiAccount.groupStageNeedOneBadge")
+                      : isCancelled
+                        ? t("oioiAccount.groupStageCancelledBadge")
+                        : isExpired
+                          ? t("oioiAccount.groupStageExpiredBadge")
+                          : isPendingLeaderPay
+                            ? t("oioiAccount.groupStagePendingPayBadge")
+                            : t("oioiAccount.groupStageNeedOneBadge")
                   }
                   bridgeTone={
-                    isCompleted ? "emerald" : isExpired ? "muted" : "rose"
+                    isCompleted
+                      ? "emerald"
+                      : isExpired || isCancelled
+                        ? "muted"
+                        : "rose"
                   }
                   emptySlotTestId="group-invite-plus-slot"
                   emptySlotAriaLabel={t("oioiAccount.groupSeatEmptyTitle")}
@@ -711,6 +777,14 @@ export function OiOiGroupBuyInviteDialog({
                     <CheckCircle2 className="me-1 h-3 w-3" />
                     {t("oioiAccount.groupStatusCompleted")}
                   </Badge>
+                ) : isCancelled ? (
+                  <Badge
+                    variant="secondary"
+                    className="rounded-full text-[11px]"
+                  >
+                    <XCircle className="me-1 h-3 w-3" />
+                    {t("oioiAccount.groupStatusCancelled")}
+                  </Badge>
                 ) : isExpired ? (
                   <Badge
                     variant="destructive"
@@ -718,6 +792,11 @@ export function OiOiGroupBuyInviteDialog({
                   >
                     <AlertTriangle className="me-1 h-3 w-3" />
                     {t("oioiAccount.groupStatusExpired")}
+                  </Badge>
+                ) : isPendingLeaderPay ? (
+                  <Badge className="rounded-full bg-amber-500/15 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300">
+                    <Clock className="me-1 h-3 w-3" />
+                    {t("oioiAccount.groupStatusPendingPay")}
                   </Badge>
                 ) : (
                   <div className="text-right">
@@ -734,6 +813,74 @@ export function OiOiGroupBuyInviteDialog({
 
               {/* Action / State Area */}
               <div className="flex flex-1 flex-col justify-center gap-3">
+                {/* State: Pending Leader Payment */}
+                {isPendingLeaderPay && isLeader ? (
+                  <div
+                    data-testid="group-pending-leader-pay-card"
+                    className="space-y-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 dark:border-amber-400/25 dark:bg-amber-500/[0.08]"
+                  >
+                    <div>
+                      <div className="text-sm font-bold text-[#1d1d1f] dark:text-white">
+                        {t("oioiAccount.groupPendingLeaderPayTitle")}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#6e6e73] dark:text-[#a1a1a6]">
+                        {t("oioiAccount.groupPendingLeaderPayDesc", {
+                          hours: expireHours,
+                        })}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
+                      <Button
+                        type="button"
+                        className="flex-1 rounded-full"
+                        disabled={
+                          resumingPay ||
+                          cancelling ||
+                          !onResumeLeaderPay ||
+                          !current.leaderOrderNo
+                        }
+                        onClick={() => void handleResumeLeaderPay()}
+                      >
+                        {resumingPay ? (
+                          <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CreditCard className="me-1.5 h-3.5 w-3.5" />
+                        )}
+                        {t("oioiAccount.groupPayOpenBtn")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="flex-1 rounded-full border-black/[0.12] hover:border-rose-500/40 hover:bg-rose-500/[0.06] hover:text-rose-600 dark:border-white/[0.14] dark:hover:border-rose-400/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
+                        disabled={cancelling || resumingPay}
+                        onClick={() => void handleCancelGroupBuy()}
+                      >
+                        {cancelling ? (
+                          <RefreshCw className="me-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <XCircle className="me-1.5 h-3.5 w-3.5" />
+                        )}
+                        {t("oioiAccount.groupCancelBtn")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* State: Cancelled */}
+                {isCancelled ? (
+                  <div
+                    data-testid="group-cancelled-card"
+                    className="rounded-2xl border border-black/[0.08] bg-black/[0.03] p-4 text-center dark:border-white/[0.1] dark:bg-white/[0.04]"
+                  >
+                    <div className="text-sm font-bold text-[#1d1d1f] dark:text-white">
+                      {t("oioiAccount.groupCancelledTitle")}
+                    </div>
+                    <p className="mt-1 text-xs text-[#6e6e73] dark:text-[#a1a1a6]">
+                      {t("oioiAccount.groupCancelledDesc")}
+                    </p>
+                  </div>
+                ) : null}
+
                 {/* State: Completed */}
                 {isCompleted ? (
                   <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4 text-center">

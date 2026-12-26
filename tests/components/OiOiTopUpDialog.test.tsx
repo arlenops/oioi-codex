@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   closePaymentWindow: vi.fn<() => Promise<boolean>>(),
   lookupGroupBuyUser: vi.fn(),
   inviteGroupBuyUser: vi.fn(),
+  cancelGroupBuy: vi.fn(),
   joinGroupBuyOrder: vi.fn(),
   submitGroupBuyRefundTicket: vi.fn(),
   getPortalInvites: vi.fn<() => Promise<OiOiPortalInvitesView>>(),
@@ -78,6 +79,7 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     closePaymentWindow: mocks.closePaymentWindow,
     lookupGroupBuyUser: mocks.lookupGroupBuyUser,
     inviteGroupBuyUser: mocks.inviteGroupBuyUser,
+    cancelGroupBuy: mocks.cancelGroupBuy,
     joinGroupBuyOrder: mocks.joinGroupBuyOrder,
     submitGroupBuyRefundTicket: mocks.submitGroupBuyRefundTicket,
     getPortalInvites: mocks.getPortalInvites,
@@ -300,6 +302,7 @@ function makeOrder(
 describe("OiOiTopUpDialog", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     mocks.listOrders.mockResolvedValue([]);
     mocks.listGroupBuys.mockResolvedValue([]);
     mocks.openExternal.mockResolvedValue(undefined);
@@ -750,6 +753,269 @@ describe("OiOiTopUpDialog", () => {
     expect(
       screen.queryByText("oioiAccount.subOrdersCountPrefix:count=1"),
     ).toBeNull();
+  });
+
+  it("shows unread red dot on orders tab for actionable or newly updated records and clears it after viewing", async () => {
+    const makeGroupBuy = (overrides: Record<string, unknown> = {}) => ({
+      groupNo: "CXG-UNREAD-01",
+      planId: 3,
+      planName: "体验月卡",
+      leaderUserId: 1,
+      leaderDisplayName: "管理员",
+      leaderOrderNo: "ORD-GB-01",
+      originalAmountFen: 1000,
+      originalAmount: "10.00",
+      groupAmountFen: 900,
+      groupAmount: "9.00",
+      discountBps: 9000,
+      expireHours: 24,
+      refundFeeBps: 500,
+      refundFeeAmountFen: 45,
+      refundFeeAmount: "0.45",
+      refundableAmountFen: 855,
+      refundableAmount: "8.55",
+      status: "completed",
+      refundStatus: "none",
+      myRole: "leader",
+      inviteVersion: 1,
+      createdAt: "2026-12-26T10:00:00Z",
+      ...overrides,
+    });
+
+    // 1) 仅有历史已完成订单与已完成拼团时，首次打开建立静默基线，不误显红点
+    mocks.listPlans.mockResolvedValue(makeCategorizedCatalog());
+    mocks.listOrders.mockResolvedValue([
+      makeOrder({
+        orderNo: "ORD-HIST-001",
+        payStatus: "paid",
+        fulfillStatus: "fulfilled",
+      }),
+    ]);
+    mocks.listGroupBuys.mockResolvedValue([makeGroupBuy()]);
+
+    const { rerender } = render(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("黑金月卡");
+    await waitFor(() => {
+      expect(mocks.listGroupBuys).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId("orders-tab-unread-dot")).toBeNull();
+
+    // 2) 出现待处理拼团（如团长待支付开团）并重新打开弹窗：红点亮起
+    mocks.listGroupBuys.mockResolvedValue([
+      makeGroupBuy({
+        groupNo: "CXG-PENDING-02",
+        status: "pending_leader_pay",
+      }),
+    ]);
+    rerender(
+      <OiOiTopUpDialog
+        open={false}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+    rerender(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByTestId("orders-tab-unread-dot"),
+    ).toBeInTheDocument();
+
+    // 3) 点击进入「订阅记录」后红点消除，本次打开内切回套餐页也不再闪回
+    fireEvent.click(
+      screen.getByRole("tab", { name: "oioiAccount.subTabOrders" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("orders-tab-unread-dot")).toBeNull();
+    });
+    fireEvent.click(
+      screen.getByRole("tab", { name: "oioiAccount.subTabPlans" }),
+    );
+    expect(screen.queryByTestId("orders-tab-unread-dot")).toBeNull();
+
+    // 4) 新订单出现并重新打开弹窗：红点重新亮起，查看后再次消除并持久化
+    mocks.listGroupBuys.mockResolvedValue([
+      makeGroupBuy({
+        groupNo: "CXG-PENDING-02",
+        status: "completed",
+      }),
+    ]);
+    mocks.listOrders.mockResolvedValue([
+      makeOrder({
+        orderNo: "ORD-HIST-001",
+        payStatus: "paid",
+        fulfillStatus: "fulfilled",
+      }),
+      makeOrder({
+        orderNo: "ORD-NEW-002",
+        payStatus: "paid",
+        fulfillStatus: "fulfilled",
+      }),
+    ]);
+    rerender(
+      <OiOiTopUpDialog
+        open={false}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+    rerender(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByTestId("orders-tab-unread-dot"),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("tab", { name: "oioiAccount.subTabOrders" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("orders-tab-unread-dot")).toBeNull();
+    });
+  });
+
+  it("lets leader reopen checkout or cancel an unpaid group buy from orders tab", async () => {
+    const pendingGroup = {
+      groupNo: "CXG-UNPAID-LEADER-01",
+      planId: 1,
+      planName: "体验周卡",
+      leaderUserId: 1,
+      leaderDisplayName: "管理员",
+      leaderOrderNo: "ORD-LEADER-UNPAID-01",
+      originalAmountFen: 1000,
+      originalAmount: "10.00",
+      groupAmountFen: 900,
+      groupAmount: "9.00",
+      discountBps: 9000,
+      expireHours: 24,
+      refundFeeBps: 500,
+      refundFeeAmountFen: 45,
+      refundFeeAmount: "0.45",
+      refundableAmountFen: 855,
+      refundableAmount: "8.55",
+      status: "pending_leader_pay",
+      refundStatus: "none",
+      myRole: "leader",
+      leaderPayStatus: "pending",
+      leaderFulfillStatus: "pending",
+      inviteVersion: 0,
+      createdAt: "2026-12-26T10:00:00Z",
+    };
+
+    mocks.listPlans.mockResolvedValue(makeCategorizedCatalog());
+    mocks.listOrders.mockResolvedValue([
+      makeOrder({
+        orderNo: "ORD-LEADER-UNPAID-01",
+        planId: 1,
+        planName: "体验周卡",
+        amountFen: 900,
+        amount: "9.00",
+        payStatus: "pending",
+        fulfillStatus: "pending",
+      }),
+    ]);
+    mocks.listGroupBuys.mockResolvedValue([pendingGroup]);
+    mocks.orderPaySession.mockResolvedValue({
+      orderNo: "ORD-LEADER-UNPAID-01",
+      checkoutMode: "qrcode",
+      payChannel: "wxpay",
+      qrCodeUrl: "https://pay.example.com/qr/unpaid-leader",
+      payUrl: "https://pay.example.com/checkout/unpaid-leader",
+      paymentUrl: "https://pay.example.com/checkout/unpaid-leader",
+      payStatus: "pending",
+      fulfillStatus: "pending",
+    });
+    mocks.cancelGroupBuy.mockResolvedValue({
+      ...pendingGroup,
+      status: "cancelled",
+    });
+
+    render(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+
+    await screen.findByText("黑金月卡");
+    fireEvent.click(
+      screen.getByRole("tab", { name: "oioiAccount.subTabOrders" }),
+    );
+    const manageBtn = await screen.findByRole("button", {
+      name: "oioiAccount.groupActionManagePendingPay",
+    });
+    fireEvent.click(manageBtn);
+
+    // 1) 点击「支付开团」调用 orderPaySession 并切回内嵌收银台
+    expect(
+      await screen.findByTestId("group-pending-leader-pay-card"),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "oioiAccount.groupPayOpenBtn" }),
+    );
+    await waitFor(() => {
+      expect(mocks.orderPaySession).toHaveBeenCalledWith(
+        "ORD-LEADER-UNPAID-01",
+        {
+          payChannel: "wxpay",
+          checkoutMode: "qrcode",
+        },
+      );
+    });
+    expect(
+      await screen.findByTestId("oioi-inapp-checkout"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("checkout-group-banner")).toBeInTheDocument();
+
+    // 2) 返回「订阅记录」重新进入并点击「取消拼团」，列表更新为「已取消」
+    fireEvent.click(
+      screen.getByRole("tab", { name: "oioiAccount.subTabOrders" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "oioiAccount.groupActionManagePendingPay",
+      }),
+    );
+    mocks.listGroupBuys.mockResolvedValue([
+      { ...pendingGroup, status: "cancelled" },
+    ]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "oioiAccount.groupCancelBtn" }),
+    );
+    await waitFor(() => {
+      expect(mocks.cancelGroupBuy).toHaveBeenCalledWith("CXG-UNPAID-LEADER-01");
+    });
+    expect(
+      await screen.findByTestId("group-cancelled-card"),
+    ).toBeInTheDocument();
+    const ordersGroupSection = screen.getByTestId("orders-group-buys");
+    expect(
+      within(ordersGroupSection).getByText("oioiAccount.groupStatusCancelled"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("orders-tab-unread-dot")).toBeNull();
   });
 
   it("resolves fallback tier styles and description splitting cleanly", () => {

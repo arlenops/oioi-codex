@@ -3850,6 +3850,28 @@ pub async fn invite_group_buy_user(
     parse_oioi_response(resp).await
 }
 
+pub async fn cancel_group_buy(group_no: String) -> Result<OiOiGroupBuyView, String> {
+    let clean_no = validate_codex_group_no(&group_no)?;
+    let (client, session) = get_authed_session().await?;
+    let url = format!(
+        "{}/api/codex/group-buys/{}/cancel",
+        session.origin, clean_no
+    );
+    let resp = client
+        .post(&url)
+        .bearer_auth(&session.access_token)
+        .json(&json!({}))
+        .send()
+        .await
+        .map_err(|e| format!("取消拼团失败: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        delete_session_from_disk();
+        return Err("OiOi 登录已失效，请重新登录".to_string());
+    }
+    let data: OiOiGetGroupBuyResponse = parse_oioi_response(resp).await?;
+    Ok(data.group_buy)
+}
+
 pub async fn join_group_buy_order(
     group_no: String,
     pay_channel: Option<String>,

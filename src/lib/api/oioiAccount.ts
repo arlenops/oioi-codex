@@ -810,6 +810,9 @@ export const oioiAccountApi = {
   ): Promise<OiOiGroupBuyInviteResult> =>
     invoke("oioi_account_invite_group_buy_user", { groupNo, targetUserId }),
 
+  cancelGroupBuy: (groupNo: string): Promise<OiOiGroupBuyView> =>
+    invoke("oioi_account_cancel_group_buy", { groupNo }),
+
   joinGroupBuyOrder: (
     groupNo: string,
     options?: OiOiOrderRequestOptions,

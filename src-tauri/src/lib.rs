@@ -1710,6 +1710,7 @@ pub fn run() {
             commands::oioi_account_get_group_buy,
             commands::oioi_account_lookup_group_buy_user,
             commands::oioi_account_invite_group_buy_user,
+            commands::oioi_account_cancel_group_buy,
             commands::oioi_account_join_group_buy_order,
             commands::oioi_account_submit_group_buy_refund_ticket,
             commands::oioi_account_get_order,

@@ -227,6 +227,71 @@ function computeUnitCost(plan: OiOiCodexPlan): string | null {
   return (priceYuan / effectiveUsd).toFixed(2);
 }
 
+const TOPUP_ORDERS_SEEN_STORAGE_KEY = "oioi-codex:topup-orders-seen:v1";
+const MAX_SEEN_SIGNATURES = 200;
+
+function buildOrderRecordSignature(order: OiOiCodexOrderView): string {
+  return `o:${order.orderNo}:${order.payStatus}:${order.fulfillStatus}`;
+}
+
+function buildGroupBuyRecordSignature(gb: OiOiGroupBuyView): string {
+  return `g:${gb.groupNo}:${gb.status}:${gb.refundStatus}:${gb.inviteVersion ?? 0}:${gb.inviteeUserId ?? 0}`;
+}
+
+function isActionableGroupBuy(gb: OiOiGroupBuyView): boolean {
+  return (
+    gb.status === "pending_leader_pay" ||
+    gb.status === "awaiting_invite" ||
+    gb.status === "invited" ||
+    (gb.status === "expired" &&
+      gb.myRole !== "invitee" &&
+      gb.refundStatus === "none")
+  );
+}
+
+function readSeenOrderSignatures(): string[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(TOPUP_ORDERS_SEEN_STORAGE_KEY);
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    return null;
+  }
+}
+
+function writeSeenOrderSignatures(signatures: string[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const trimmed =
+      signatures.length > MAX_SEEN_SIGNATURES
+        ? signatures.slice(signatures.length - MAX_SEEN_SIGNATURES)
+        : signatures;
+    window.localStorage.setItem(
+      TOPUP_ORDERS_SEEN_STORAGE_KEY,
+      JSON.stringify(trimmed),
+    );
+  } catch {
+    // ignore storage quota/availability errors
+  }
+}
+
+function mergeSeenSignatures(existing: string[], incoming: string[]): string[] {
+  const merged = [...existing];
+  const seen = new Set(existing);
+  for (const sig of incoming) {
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      merged.push(sig);
+    }
+  }
+  return merged.length > MAX_SEEN_SIGNATURES
+    ? merged.slice(merged.length - MAX_SEEN_SIGNATURES)
+    : merged;
+}
+
 function resolveGridClass(count: number): string {
   if (count <= 1) return "mx-auto grid max-w-[360px] grid-cols-1 gap-4";
   if (count === 2) {
@@ -261,6 +326,13 @@ export function OiOiTopUpDialog({
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [orders, setOrders] = useState<OiOiCodexOrderView[]>([]);
   const [groupBuys, setGroupBuys] = useState<OiOiGroupBuyView[]>([]);
+  const [ordersFetched, setOrdersFetched] = useState(false);
+  const [groupBuysFetched, setGroupBuysFetched] = useState(false);
+  const [seenSignatures, setSeenSignatures] = useState<string[] | null>(() =>
+    readSeenOrderSignatures(),
+  );
+  const [dismissedActionableInSession, setDismissedActionableInSession] =
+    useState(false);
   const [checkingOrderNo, setCheckingOrderNo] = useState<string | null>(null);
 
   const [creatingPlanId, setCreatingPlanId] = useState<number | null>(null);
@@ -282,6 +354,10 @@ export function OiOiTopUpDialog({
   const notifiedOrdersRef = useRef<Set<string>>(new Set());
   const activeOrderGroupNoRef = useRef("");
   activeOrderGroupNoRef.current = activeOrder?.groupBuy?.groupNo ?? "";
+  const tRef = useRef(t);
+  tRef.current = t;
+  const onSubscriptionUpdatedRef = useRef(onSubscriptionUpdated);
+  onSubscriptionUpdatedRef.current = onSubscriptionUpdated;
 
   const ownedIdentifiers = useMemo(() => {
     const planIds = new Set<number>();
@@ -441,18 +517,24 @@ export function OiOiTopUpDialog({
       const res = await oioiAccountApi.listPlans();
       setPlansData(res);
     } catch (err) {
-      setPlansError(errMsg(err, t("oioiAccount.subLoadPlansFailed")));
+      setPlansError(
+        errMsg(err, tRef.current("oioiAccount.subLoadPlansFailed")),
+      );
     } finally {
       setLoadingPlans(false);
     }
-  }, [t]);
+  }, []);
 
   const loadGroupBuys = useCallback(async () => {
     try {
-      if (typeof oioiAccountApi.listGroupBuys !== "function") return;
+      if (typeof oioiAccountApi.listGroupBuys !== "function") {
+        setGroupBuysFetched(true);
+        return;
+      }
       const list = await oioiAccountApi.listGroupBuys();
       const safeList = Array.isArray(list) ? list : [];
       setGroupBuys(safeList);
+      setGroupBuysFetched(true);
       const pendingSet = new Set(getPendingLeaderGroupBuyNos());
       const activeDialogGroupNo = getActiveLeaderInviteDialogGroupNo();
       let celebratedAny = false;
@@ -471,7 +553,7 @@ export function OiOiTopUpDialog({
           markGroupBuyCelebrated(gb.groupNo);
           launchCelebrationFireworks("group_done");
           toast.success(
-            t("oioiAccount.groupLeaderCompletedBgToast", {
+            tRef.current("oioiAccount.groupLeaderCompletedBgToast", {
               plan: gb.planName,
             }),
           );
@@ -479,21 +561,25 @@ export function OiOiTopUpDialog({
         }
       }
       if (celebratedAny) {
-        onSubscriptionUpdated();
+        onSubscriptionUpdatedRef.current();
       }
     } catch {
       // ignore background group buy list errors
+      setGroupBuysFetched(true);
     }
-  }, [onSubscriptionUpdated, t]);
+  }, []);
 
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
     try {
       const list = await oioiAccountApi.listOrders();
       setOrders(list);
+      setOrdersFetched(true);
       void loadGroupBuys();
     } catch {
       // ignore background order list errors
+      setOrdersFetched(true);
+      void loadGroupBuys();
     } finally {
       setLoadingOrders(false);
     }
@@ -503,8 +589,74 @@ export function OiOiTopUpDialog({
     if (open) {
       setTab("plans");
       setActiveOrder(null);
+      setDismissedActionableInSession(false);
+      setSeenSignatures(readSeenOrderSignatures());
     }
   }, [open]);
+
+  // 首次升级无本地已读基线时，将历史已完结订单与拼团静默记为已读，保留待处理拼团亮红点
+  useEffect(() => {
+    if (!open || !ordersFetched || !groupBuysFetched) return;
+    if (seenSignatures !== null) return;
+    const baseline = [
+      ...orders.map(buildOrderRecordSignature),
+      ...groupBuys
+        .filter((gb) => !isActionableGroupBuy(gb))
+        .map(buildGroupBuyRecordSignature),
+    ];
+    writeSeenOrderSignatures(baseline);
+    setSeenSignatures(baseline);
+  }, [
+    open,
+    ordersFetched,
+    groupBuysFetched,
+    seenSignatures,
+    orders,
+    groupBuys,
+  ]);
+
+  // 进入「订阅记录」标签页时，将当前所有订单与拼团签名标记已读并消除红点
+  useEffect(() => {
+    if (!open || tab !== "orders" || !ordersFetched || !groupBuysFetched) {
+      return;
+    }
+    const allSignatures = [
+      ...orders.map(buildOrderRecordSignature),
+      ...groupBuys.map(buildGroupBuyRecordSignature),
+    ];
+    setDismissedActionableInSession(true);
+    setSeenSignatures((prev) => {
+      const base = prev ?? [];
+      const merged = mergeSeenSignatures(base, allSignatures);
+      if (
+        prev !== null &&
+        merged.length === base.length &&
+        merged.every((sig, idx) => sig === base[idx])
+      ) {
+        return prev;
+      }
+      writeSeenOrderSignatures(merged);
+      return merged;
+    });
+  }, [open, tab, ordersFetched, groupBuysFetched, orders, groupBuys]);
+
+  const hasOrdersUnread = useMemo(() => {
+    if (tab === "orders") return false;
+    if (groupBuys.some(isActionableGroupBuy) && !dismissedActionableInSession) {
+      return true;
+    }
+    if (seenSignatures === null) return false;
+    const seenSet = new Set(seenSignatures);
+    if (orders.some((o) => !seenSet.has(buildOrderRecordSignature(o)))) {
+      return true;
+    }
+    if (
+      groupBuys.some((gb) => !seenSet.has(buildGroupBuyRecordSignature(gb)))
+    ) {
+      return true;
+    }
+    return false;
+  }, [tab, groupBuys, orders, seenSignatures, dismissedActionableInSession]);
 
   useEffect(() => {
     if (!open) {
@@ -808,6 +960,73 @@ export function OiOiTopUpDialog({
     }
   };
 
+  const handleResumeLeaderGroupPay = async (gb: OiOiGroupBuyView) => {
+    if (!gb.leaderOrderNo) {
+      toast.error(t("oioiAccount.groupResumePayFailed"));
+      return;
+    }
+    try {
+      const session = await oioiAccountApi.orderPaySession(gb.leaderOrderNo, {
+        payChannel: "wxpay",
+        checkoutMode: "qrcode",
+      });
+      const matchedOrder = orders.find((o) => o.orderNo === gb.leaderOrderNo);
+      const matchedPlan = plansData?.items.find((p) => p.id === gb.planId);
+      setActiveOrder({
+        orderNo: gb.leaderOrderNo,
+        paymentUrl: session.paymentUrl,
+        checkoutMode: session.checkoutMode,
+        payChannel: session.payChannel || "wxpay",
+        qrCodeUrl: session.qrCodeUrl,
+        payUrl: session.payUrl,
+        planName: matchedOrder?.planName || gb.planName,
+        planType:
+          matchedOrder?.planType || matchedPlan?.planType || "subscription",
+        specText: matchedPlan
+          ? formatSpecText({
+              planType: matchedPlan.planType,
+              durationUnit: matchedPlan.durationUnit,
+              durationValue: matchedPlan.durationValue,
+              customSeconds: matchedPlan.customSeconds,
+              unlimitedQuota: matchedPlan.unlimitedQuota,
+              quotaUsd: matchedPlan.quotaUsd,
+            })
+          : matchedOrder
+            ? formatSpecText(matchedOrder)
+            : undefined,
+        quotaUsd: matchedOrder?.quotaUsd ?? matchedPlan?.quotaUsd ?? 0,
+        unlimitedQuota:
+          matchedOrder?.unlimitedQuota ?? matchedPlan?.unlimitedQuota,
+        durationUnit: matchedOrder?.durationUnit || matchedPlan?.durationUnit,
+        durationValue:
+          matchedOrder?.durationValue ?? matchedPlan?.durationValue,
+        customSeconds:
+          matchedOrder?.customSeconds ?? matchedPlan?.customSeconds,
+        quotaResetPeriod:
+          matchedOrder?.quotaResetPeriod || matchedPlan?.quotaResetPeriod,
+        upgradeGroup: matchedOrder?.upgradeGroup || matchedPlan?.upgradeGroup,
+        amount: matchedOrder?.amount || gb.groupAmount,
+        payStatus: session.payStatus || matchedOrder?.payStatus || "pending",
+        fulfillStatus:
+          session.fulfillStatus || matchedOrder?.fulfillStatus || "pending",
+        groupBuy: {
+          groupNo: gb.groupNo,
+          role: "leader",
+          discountBps: gb.discountBps,
+          expireHours: gb.expireHours,
+          refundFeeBps: gb.refundFeeBps,
+          expiresAt: gb.expiresAt,
+        },
+      });
+      setPollExpired(false);
+      setGroupBuyModalOpen(false);
+      setTab("plans");
+    } catch (err) {
+      toast.error(errMsg(err, t("oioiAccount.groupResumePayFailed")));
+      void loadOrders();
+    }
+  };
+
   const handleCheckOrderNow = async (orderNo: string, fromHistory = false) => {
     setCheckingOrderNo(orderNo);
     try {
@@ -1043,7 +1262,7 @@ export function OiOiTopUpDialog({
                       void loadOrders();
                     }}
                     className={cn(
-                      "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition-all",
+                      "relative inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition-all",
                       tab === "orders"
                         ? "bg-[#1d1d1f] font-semibold text-white shadow-sm dark:bg-white dark:text-[#1d1d1f]"
                         : "font-medium text-[#52525b] hover:text-[#1d1d1f] dark:text-[#a1a1a6] dark:hover:text-white",
@@ -1056,6 +1275,16 @@ export function OiOiTopUpDialog({
                       )}
                     />
                     <span>{t("oioiAccount.subTabOrders")}</span>
+                    {hasOrdersUnread ? (
+                      <span
+                        data-testid="orders-tab-unread-dot"
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5"
+                      >
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#1c1c1e]" />
+                      </span>
+                    ) : null}
                   </button>
                 </div>
 
@@ -1625,27 +1854,31 @@ export function OiOiTopUpDialog({
                         const statusLabel =
                           gb.status === "completed"
                             ? t("oioiAccount.groupStatusCompleted")
-                            : gb.status === "expired"
-                              ? t("oioiAccount.groupStatusExpired")
-                              : gb.status === "invited"
-                                ? t("oioiAccount.groupStatusInvited")
-                                : gb.status === "awaiting_invite"
-                                  ? t("oioiAccount.groupStatusAwaitingInvite")
-                                  : t("oioiAccount.groupStatusPendingPay");
+                            : gb.status === "cancelled"
+                              ? t("oioiAccount.groupStatusCancelled")
+                              : gb.status === "expired"
+                                ? t("oioiAccount.groupStatusExpired")
+                                : gb.status === "invited"
+                                  ? t("oioiAccount.groupStatusInvited")
+                                  : gb.status === "awaiting_invite"
+                                    ? t("oioiAccount.groupStatusAwaitingInvite")
+                                    : t("oioiAccount.groupStatusPendingPay");
                         const actionLabel =
                           !isLeader && gb.status === "invited"
                             ? t("oioiAccount.groupActionJoinPay")
-                            : gb.status === "awaiting_invite"
-                              ? t("oioiAccount.groupActionInvite")
-                              : gb.status === "expired" &&
-                                  isLeader &&
-                                  gb.refundStatus === "none"
-                                ? t("oioiAccount.groupActionApplyRefund")
+                            : isLeader && gb.status === "pending_leader_pay"
+                              ? t("oioiAccount.groupActionManagePendingPay")
+                              : gb.status === "awaiting_invite"
+                                ? t("oioiAccount.groupActionInvite")
                                 : gb.status === "expired" &&
                                     isLeader &&
-                                    gb.refundStatus !== "none"
-                                  ? t("oioiAccount.groupActionViewRefund")
-                                  : t("oioiAccount.groupActionViewDetail");
+                                    gb.refundStatus === "none"
+                                  ? t("oioiAccount.groupActionApplyRefund")
+                                  : gb.status === "expired" &&
+                                      isLeader &&
+                                      gb.refundStatus !== "none"
+                                    ? t("oioiAccount.groupActionViewRefund")
+                                    : t("oioiAccount.groupActionViewDetail");
                         return (
                           <div
                             key={gb.groupNo}
@@ -1660,7 +1893,8 @@ export function OiOiTopUpDialog({
                                   variant={
                                     gb.status === "expired"
                                       ? "destructive"
-                                      : gb.status === "completed"
+                                      : gb.status === "completed" ||
+                                          gb.status === "cancelled"
                                         ? "outline"
                                         : "secondary"
                                   }
@@ -1691,6 +1925,8 @@ export function OiOiTopUpDialog({
                                 type="button"
                                 variant={
                                   gb.status === "awaiting_invite" ||
+                                  (isLeader &&
+                                    gb.status === "pending_leader_pay") ||
                                   (!isLeader && gb.status === "invited") ||
                                   (gb.status === "expired" &&
                                     isLeader &&
@@ -1872,10 +2108,11 @@ export function OiOiTopUpDialog({
             copy[idx] = next;
             return copy;
           });
-          if (next.status === "completed") {
+          if (next.status === "completed" || next.status === "cancelled") {
             void loadOrders();
           }
         }}
+        onResumeLeaderPay={handleResumeLeaderGroupPay}
         onCompletedReturnHome={() => {
           setGroupBuyModalOpen(false);
           onOpenChange(false);

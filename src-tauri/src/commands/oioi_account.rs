@@ -161,6 +161,11 @@ pub async fn oioi_account_invite_group_buy_user(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+pub async fn oioi_account_cancel_group_buy(group_no: String) -> Result<OiOiGroupBuyView, String> {
+    oioi_account::cancel_group_buy(group_no).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
 pub async fn oioi_account_join_group_buy_order(
     group_no: String,
     pay_channel: Option<String>,

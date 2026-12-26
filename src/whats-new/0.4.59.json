@@ -1,0 +1,20 @@
+{
+  "version": "0.4.59",
+  "items": [
+    {
+      "type": "new",
+      "zh": "待支付团长拼团详情新增「支付开团」与「取消拼团」按钮，支持随时续付或撤单",
+      "en": "Added Pay to Open and Cancel Group actions for unpaid leader group buys in order history"
+    },
+    {
+      "type": "fix",
+      "zh": "修复待支付与已取消拼团详情误显示已支付与 00:00:00 倒计时的问题",
+      "en": "Fixed unpaid and cancelled group-buy details showing a Paid state or 00:00:00 countdown"
+    },
+    {
+      "type": "new",
+      "zh": "充值弹窗「订阅记录」标签新增未读红点提醒，查看后自动消红并持久化已读",
+      "en": "Added an unread red dot badge on the Orders tab that clears and persists once viewed"
+    }
+  ]
+}
