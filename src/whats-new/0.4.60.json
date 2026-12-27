@@ -1,0 +1,10 @@
+{
+  "version": "0.4.60",
+  "items": [
+    {
+      "type": "new",
+      "zh": "发起拼团前新增规则确认弹窗与 5 秒确认倒计时，提醒自行拼单与退款手续费",
+      "en": "Added a group-buy rules confirmation modal with a 5s countdown before starting a group buy"
+    }
+  ]
+}

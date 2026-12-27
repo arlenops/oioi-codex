@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.60] - 2026-12-27
+
+### Added
+
+- **Group-buy rules confirmation modal with 5s countdown**: Added [OiOiGroupBuyRulesConfirmDialog.tsx](src/components/oioi/OiOiGroupBuyRulesConfirmDialog.tsx) (`GROUP_BUY_RULES_CONFIRM_SECONDS = 5`) and wired it into [OiOiTopUpDialog.tsx](src/components/oioi/OiOiTopUpDialog.tsx) so clicking **Group Buy** opens a warning modal stating that group buys require finding your own partner (no auto-matching), advising users to confirm with their friend first, and noting the refund ticket fee deduction (default `5%` from `groupBuyRefundFeeBps`). The confirm button stays disabled during the 5-second countdown before calling `handleStartGroupBuy`. Added aligned copy in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json), and updated coverage in [OiOiTopUpDialog.test.tsx](tests/components/OiOiTopUpDialog.test.tsx) and [OiOiGroupBuyFlow.test.tsx](tests/components/OiOiGroupBuyFlow.test.tsx).
+
 ## [0.4.59] - 2026-12-26
 
 ### Added

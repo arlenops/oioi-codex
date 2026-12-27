@@ -16,6 +16,7 @@ import {
   GROUP_RESEND_COOLDOWN_SECONDS,
   OiOiGroupBuyInviteDialog,
 } from "@/components/oioi/OiOiGroupBuyInviteDialog";
+import { GROUP_BUY_RULES_CONFIRM_SECONDS } from "@/components/oioi/OiOiGroupBuyRulesConfirmDialog";
 import { OiOiGroupBuyJoinDialog } from "@/components/oioi/OiOiGroupBuyJoinDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
 import {
@@ -398,7 +399,23 @@ describe("OiOi QR checkout & group-buy flow", () => {
     const groupBtn = await screen.findByRole("button", {
       name: /oioiAccount\.subGroupBuyButton:discount=9折/,
     });
-    fireEvent.click(groupBtn);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(groupBtn);
+      expect(
+        screen.getByTestId("group-buy-rules-confirm-dialog"),
+      ).toBeInTheDocument();
+      expect(mocks.createGroupBuy).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(GROUP_BUY_RULES_CONFIRM_SECONDS * 1000);
+      });
+      expect(
+        screen.getByTestId("group-buy-rules-confirm-btn"),
+      ).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(screen.getByTestId("group-buy-rules-confirm-btn"));
 
     await waitFor(() => {
       expect(mocks.createGroupBuy).toHaveBeenCalledWith(2, {
@@ -943,8 +960,13 @@ describe("OiOi QR checkout & group-buy flow", () => {
       const groupBtn = screen.getByRole("button", {
         name: /oioiAccount\.subGroupBuyButton:discount=9折/,
       });
+      fireEvent.click(groupBtn);
+      expect(mocks.createGroupBuy).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(GROUP_BUY_RULES_CONFIRM_SECONDS * 1000);
+      });
       await act(async () => {
-        fireEvent.click(groupBtn);
+        fireEvent.click(screen.getByTestId("group-buy-rules-confirm-btn"));
         await Promise.resolve();
         await Promise.resolve();
       });

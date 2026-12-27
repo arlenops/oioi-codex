@@ -39,6 +39,7 @@ import {
   type CheckoutSessionInfo,
 } from "@/components/oioi/OiOiInAppCheckoutPanel";
 import { OiOiGroupBuyInviteDialog } from "@/components/oioi/OiOiGroupBuyInviteDialog";
+import { OiOiGroupBuyRulesConfirmDialog } from "@/components/oioi/OiOiGroupBuyRulesConfirmDialog";
 import {
   OiOiGroupBuyJoinDialog,
   type GroupBuyJoinTarget,
@@ -339,6 +340,8 @@ export function OiOiTopUpDialog({
   const [creatingGroupPlanId, setCreatingGroupPlanId] = useState<number | null>(
     null,
   );
+  const [pendingGroupBuyPlan, setPendingGroupBuyPlan] =
+    useState<OiOiCodexPlan | null>(null);
   const [activeOrder, setActiveOrder] = useState<ActiveCheckoutOrder | null>(
     null,
   );
@@ -586,6 +589,7 @@ export function OiOiTopUpDialog({
   }, [loadGroupBuys]);
 
   useEffect(() => {
+    setPendingGroupBuyPlan(null);
     if (open) {
       setTab("plans");
       setActiveOrder(null);
@@ -1749,9 +1753,7 @@ export function OiOiTopUpDialog({
                                   <button
                                     type="button"
                                     disabled={disabled}
-                                    onClick={() =>
-                                      void handleStartGroupBuy(plan)
-                                    }
+                                    onClick={() => setPendingGroupBuyPlan(plan)}
                                     className={cn(
                                       "inline-flex h-10 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-2xl px-2 text-xs font-bold tracking-wide transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55",
                                       isBlackGold
@@ -2094,6 +2096,22 @@ export function OiOiTopUpDialog({
           }
         />
       ) : null}
+
+      <OiOiGroupBuyRulesConfirmDialog
+        open={pendingGroupBuyPlan !== null}
+        plan={pendingGroupBuyPlan}
+        submitting={creatingGroupPlanId !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setPendingGroupBuyPlan(null);
+          }
+        }}
+        onConfirm={(plan) => {
+          if (creatingGroupPlanId !== null) return;
+          setPendingGroupBuyPlan(null);
+          void handleStartGroupBuy(plan);
+        }}
+      />
 
       <OiOiGroupBuyInviteDialog
         open={groupBuyModalOpen}

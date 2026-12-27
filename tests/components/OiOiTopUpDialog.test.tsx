@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GROUP_BUY_RULES_CONFIRM_SECONDS } from "@/components/oioi/OiOiGroupBuyRulesConfirmDialog";
 import {
   OiOiTopUpDialog,
   resolvePlanTierStyle,
@@ -1016,6 +1018,154 @@ describe("OiOiTopUpDialog", () => {
       within(ordersGroupSection).getByText("oioiAccount.groupStatusCancelled"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("orders-tab-unread-dot")).toBeNull();
+  });
+
+  it("requires reading group buy rules and waiting for 5s countdown before creating a group buy", async () => {
+    const catalog = makeCategorizedCatalog();
+    catalog.items = catalog.items.map((item) =>
+      item.id === 2
+        ? {
+            ...item,
+            groupBuyEnabled: true,
+            groupBuyDiscountBps: 9000,
+            groupBuySize: 2,
+            groupBuyAmountFen: 23220,
+            groupBuyAmount: "232.20",
+            groupBuyExpireHours: 24,
+            groupBuyRefundFeeBps: 500,
+          }
+        : item,
+    );
+    mocks.listPlans.mockResolvedValue(catalog);
+    mocks.createGroupBuy.mockResolvedValue({
+      groupBuy: {
+        id: 1,
+        groupNo: "CXG-RULES-01",
+        planId: 2,
+        planCode: "diamond-monthly",
+        planName: "钻石月卡",
+        originalAmountFen: 25800,
+        originalAmount: "258.00",
+        groupAmountFen: 23220,
+        groupAmount: "232.20",
+        discountBps: 9000,
+        groupSize: 2,
+        expireHours: 24,
+        refundFeeBps: 500,
+        refundFeeFen: 1161,
+        refundFeeAmount: "11.61",
+        refundableAmountFen: 22059,
+        refundableAmount: "220.59",
+        leaderUserId: 1,
+        leaderDisplayName: "管理员",
+        leaderOrderNo: "ORD-GROUP-RULES-01",
+        status: "pending_leader_pay",
+        refundStatus: "none",
+        myRole: "leader",
+        inviteVersion: 0,
+        createdAt: "2026-12-27T07:00:00Z",
+      },
+      order: makeOrder({
+        orderNo: "ORD-GROUP-RULES-01",
+        planId: 2,
+        planCode: "diamond-monthly",
+        planName: "钻石月卡",
+        amountFen: 23220,
+        amount: "232.20",
+      }),
+      orderNo: "ORD-GROUP-RULES-01",
+      paymentUrl: "https://pay.example.com/group-rules",
+      checkoutMode: "qrcode",
+      payChannel: "wxpay",
+      qrCodeUrl: "weixin://wxpay/bizpayurl?pr=GROUPRULES",
+      payUrl: "https://pay.example.com/group-rules",
+      payStatus: "pending",
+      fulfillStatus: "pending",
+      amountFen: 23220,
+      amount: "232.20",
+      createdAt: "2026-12-27T07:00:00Z",
+    });
+
+    render(
+      <OiOiTopUpDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        subscription={null}
+        onSubscriptionUpdated={vi.fn()}
+      />,
+    );
+
+    const groupBtn = await screen.findByRole("button", {
+      name: /oioiAccount\.subGroupBuyButton:discount=9折/,
+    });
+
+    vi.useFakeTimers();
+    try {
+      // 1) 点击拼团按钮仅弹出规则确认框，不直接发起下单
+      fireEvent.click(groupBtn);
+      expect(mocks.createGroupBuy).not.toHaveBeenCalled();
+
+      const rulesDialog = screen.getByTestId("group-buy-rules-confirm-dialog");
+      expect(
+        within(rulesDialog).getAllByText("oioiAccount.groupRulesConfirmRule1")
+          .length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(
+        within(rulesDialog).getByText("oioiAccount.groupRulesConfirmRule2"),
+      ).toBeInTheDocument();
+      expect(
+        within(rulesDialog).getByText(
+          "oioiAccount.groupRulesConfirmRule3:feePercent=5",
+        ),
+      ).toBeInTheDocument();
+
+      const confirmBtn = screen.getByTestId("group-buy-rules-confirm-btn");
+      expect(confirmBtn).toBeDisabled();
+      expect(confirmBtn.textContent).toBe(
+        `oioiAccount.groupRulesConfirmCountdownBtn:seconds=${GROUP_BUY_RULES_CONFIRM_SECONDS}`,
+      );
+
+      // 2) 推进 4 秒仍禁用，点击暂不拼团关闭且不触发 createGroupBuy
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(confirmBtn).toBeDisabled();
+      expect(confirmBtn.textContent).toBe(
+        "oioiAccount.groupRulesConfirmCountdownBtn:seconds=1",
+      );
+      fireEvent.click(screen.getByTestId("group-buy-rules-cancel-btn"));
+      expect(screen.queryByTestId("group-buy-rules-confirm-dialog")).toBeNull();
+      expect(mocks.createGroupBuy).not.toHaveBeenCalled();
+
+      // 3) 再次点击拼团按钮，倒计时重置为 5 秒；推进 5 秒后解锁
+      fireEvent.click(groupBtn);
+      const reopenedConfirmBtn = screen.getByTestId(
+        "group-buy-rules-confirm-btn",
+      );
+      expect(reopenedConfirmBtn).toBeDisabled();
+      expect(reopenedConfirmBtn.textContent).toBe(
+        `oioiAccount.groupRulesConfirmCountdownBtn:seconds=${GROUP_BUY_RULES_CONFIRM_SECONDS}`,
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(GROUP_BUY_RULES_CONFIRM_SECONDS * 1000);
+      });
+      expect(reopenedConfirmBtn).not.toBeDisabled();
+      expect(reopenedConfirmBtn.textContent).toBe(
+        "oioiAccount.groupRulesConfirmReadyBtn",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
+    fireEvent.click(screen.getByTestId("group-buy-rules-confirm-btn"));
+    await waitFor(() => {
+      expect(mocks.createGroupBuy).toHaveBeenCalledWith(2, {
+        payChannel: "wxpay",
+        checkoutMode: "qrcode",
+      });
+    });
+    expect(screen.queryByTestId("group-buy-rules-confirm-dialog")).toBeNull();
   });
 
   it("resolves fallback tier styles and description splitting cleanly", () => {
