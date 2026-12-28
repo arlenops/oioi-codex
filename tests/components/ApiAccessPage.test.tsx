@@ -148,6 +148,8 @@ describe("ApiAccessPage", () => {
       />,
     );
 
+    const scrollContainer = document.getElementById("main-content");
+    expect(scrollContainer).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
     expect(screen.getByTestId("api-login-required-card")).toBeInTheDocument();
     expect(mocks.getAllProviders).not.toHaveBeenCalled();
 
@@ -167,6 +169,8 @@ describe("ApiAccessPage", () => {
     );
 
     const keyValue = await screen.findByTestId("api-key-value");
+    const scrollContainer = document.getElementById("main-content");
+    expect(scrollContainer).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
     expect(keyValue.textContent).not.toBe(REAL_KEY);
     expect(keyValue.textContent).toContain("sk-oioi-");
     expect(keyValue.textContent).toContain("abcd");
@@ -306,5 +310,27 @@ describe("ApiAccessPage", () => {
       screen.getByRole("button", { name: /oioiApi\.availableModelsBtn/ }),
     );
     expect(onOpenModels).toHaveBeenCalledTimes(1);
+  });
+
+  it("avoids duplicating group label when ratio equals label", async () => {
+    const autoStatus = makeStatus();
+    autoStatus.account = {
+      ...autoStatus.account!,
+      currentGroup: "auto",
+    };
+    autoStatus.groups = [{ id: "auto", label: "auto", ratio: "auto" }];
+    mocks.status.mockResolvedValue(autoStatus);
+
+    render(
+      <ApiAccessPage
+        authenticated={true}
+        onRequestLogin={vi.fn()}
+        onOpenModels={vi.fn()}
+      />,
+    );
+
+    await screen.findByTestId("api-key-value");
+    expect(screen.getByText("auto")).toBeInTheDocument();
+    expect(screen.queryByText("auto · auto")).toBeNull();
   });
 });

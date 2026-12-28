@@ -1,6 +1,6 @@
 [package]
 name = "oioi-codex"
-version = "0.4.61"
+version = "0.4.62"
 description = "Codex provider manager"
 authors = ["Jason Young"]
 license = "MIT"
@@ -137,7 +137,7 @@ rquickjs = { version = "0.8", features = ["bindgen"] }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSString", "block2"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSGlassEffectView", "NSGraphics", "NSResponder", "NSScreen", "NSView", "NSVisualEffectView", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSButton", "NSControl", "NSGlassEffectView", "NSGraphics", "NSResponder", "NSScreen", "NSView", "NSVisualEffectView", "NSWindow"] }
 
 # 本地 `cargo test` / `tauri dev` 和 CI 用同一份调试信息级别：只留行号表。
 # panic 和回溯照样有文件名与行号；完整调试信息（变量、类型）占测试二进制体积的九成，

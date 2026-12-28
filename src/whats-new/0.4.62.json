@@ -1,0 +1,20 @@
+{
+  "version": "0.4.62",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复 macOS 26 顶部标题栏文字与红绿灯重叠错位问题",
+      "en": "Fixed macOS 26 native title overlap and misaligned traffic lights in the top header"
+    },
+    {
+      "type": "fix",
+      "zh": "修复「API」板块无法下滑查看代码示例及分组标签重复显示问题",
+      "en": "Fixed vertical scrolling in the API tab and removed duplicate group label text"
+    },
+    {
+      "type": "fix",
+      "zh": "修复 M 芯片 Mac 经 Rosetta 运行时无法下载 GPT 客户端",
+      "en": "Fixed GPT desktop installer download on Apple Silicon Macs running the x64 build via Rosetta"
+    }
+  ]
+}

@@ -266,7 +266,7 @@ export function TopNavHeader({
         id="app-top-header-row1"
         className={cn(
           "flex h-14 items-center gap-3",
-          macOS ? "pe-5 ps-[84px] sm:pe-7" : "px-5 sm:px-7",
+          macOS ? "pe-5 ps-[92px] sm:pe-7" : "px-5 sm:px-7",
         )}
         {...dragRegionAttr}
         style={DRAG_REGION_STYLE as CSSProperties}

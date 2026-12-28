@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.62] - 2026-12-28
+
+### Fixed
+
+- **macOS 26 titlebar native title overlap & traffic light alignment**: Added `hiddenTitle: true` and adjusted `trafficLightPosition` to `{ "x": 18, "y": 28 }` in [tauri.conf.json](src-tauri/tauri.conf.json), added `NSButton`/`NSControl` features to `objc2-app-kit` in [Cargo.toml](src-tauri/Cargo.toml), added synchronous `configure_main_window_titlebar` / `reapply_traffic_light_inset` in [macos_tray_window.rs](src-tauri/src/macos_tray_window.rs) (also restoring inset in `show` and `did_exit`), wired macOS paths in [lib.rs](src-tauri/src/lib.rs) and [lightweight.rs](src-tauri/src/lightweight.rs), widened macOS header left padding to `ps-[92px]` in [TopNavHeader.tsx](src/components/shell/TopNavHeader.tsx) and [OiOiAuthGateScreen.tsx](src/components/oioi/OiOiAuthGateScreen.tsx), and added regression coverage in [macosTitlebarConfig.test.ts](tests/config/macosTitlebarConfig.test.ts).
+- **API tab vertical scrolling & duplicate group label**: Wrapped both unauthenticated and authenticated views of [ApiAccessPage.tsx](src/components/oioi/ApiAccessPage.tsx) in the `#main-content` scroll container (`min-h-0 flex-1 overflow-y-auto scroll-stable overflow-x-hidden`), smoothly scrolled the code card into view when switching format tabs, deduplicated group badges when `label` and `ratio` match (avoiding `auto · auto`), and expanded [ApiAccessPage.test.tsx](tests/components/ApiAccessPage.test.tsx).
+- **Rosetta 2 Apple Silicon detection & installer error copy**: Added `sysctl.proc_translated` detection in [oioi_account.rs](src-tauri/src/oioi_account.rs) so Apple Silicon Macs running the x64 build under Rosetta 2 resolve as `aarch64` and receive the `macos-arm64` desktop installer mirror; replaced the stale prompt referencing a removed "Official Download" button with platform-specific guidance and added unit assertions.
+
 ## [0.4.61] - 2026-12-28
 
 ### Added

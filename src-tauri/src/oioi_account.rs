@@ -5059,6 +5059,58 @@ fn desktop_installer_r2_base() -> &'static str {
         .trim_end_matches('/')
 }
 
+fn resolve_effective_host_arch<'a>(
+    os: &str,
+    compile_arch: &'a str,
+    rosetta_translated: bool,
+) -> &'a str {
+    if os == "macos" && compile_arch == "x86_64" && rosetta_translated {
+        "aarch64"
+    } else {
+        compile_arch
+    }
+}
+
+fn is_running_under_rosetta() -> bool {
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        let mut translated: libc::c_int = 0;
+        let mut size = std::mem::size_of::<libc::c_int>();
+        // SAFETY: `sysctl.proc_translated` is a NUL-terminated kernel sysctl name,
+        // and `translated` / `size` point to valid initialized stack storage.
+        let rc = unsafe {
+            libc::sysctlbyname(
+                c"sysctl.proc_translated".as_ptr(),
+                (&mut translated as *mut libc::c_int).cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        rc == 0 && translated == 1
+    }
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+    {
+        false
+    }
+}
+
+fn effective_host_arch() -> &'static str {
+    resolve_effective_host_arch(
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        is_running_under_rosetta(),
+    )
+}
+
+fn unsupported_desktop_installer_message(os: &str, arch: &str) -> String {
+    if os == "macos" && arch == "x86_64" {
+        "OpenAI 官方 ChatGPT 桌面端暂不支持 Intel 芯片 Mac，请使用 Apple Silicon（M 系列）Mac 或通过终端 Codex CLI 使用。".to_string()
+    } else {
+        "当前系统平台暂未提供 GPT 桌面客户端镜像安装包，请前往 https://chatgpt.com/download 查看官方支持情况。".to_string()
+    }
+}
+
 fn desktop_installer_platform_key(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("macos", "aarch64") => Some("macos-arm64"),
@@ -5214,7 +5266,7 @@ fn select_desktop_installer_info(
 fn official_fallback_installer_info() -> OiOiDesktopInstallerInfo {
     OiOiDesktopInstallerInfo {
         available: false,
-        platform_key: desktop_installer_platform_key(std::env::consts::OS, std::env::consts::ARCH)
+        platform_key: desktop_installer_platform_key(std::env::consts::OS, effective_host_arch())
             .map(str::to_string),
         version: None,
         filename: None,
@@ -5229,7 +5281,8 @@ fn official_fallback_installer_info() -> OiOiDesktopInstallerInfo {
 
 async fn fetch_desktop_installer_info_strict() -> Result<OiOiDesktopInstallerInfo, String> {
     let r2_base = desktop_installer_r2_base();
-    if desktop_installer_platform_key(std::env::consts::OS, std::env::consts::ARCH).is_none() {
+    let arch = effective_host_arch();
+    if desktop_installer_platform_key(std::env::consts::OS, arch).is_none() {
         return Ok(official_fallback_installer_info());
     }
     let manifest_url = format!("{r2_base}/releases/chatgpt-desktop/manifest.json");
@@ -5243,7 +5296,7 @@ async fn fetch_desktop_installer_info_strict() -> Result<OiOiDesktopInstallerInf
         return Err(format!("R2 安装包清单返回状态码 {}", resp.status()));
     }
     let body = read_response_text_limited(resp, 512 * 1024, "ChatGPT 镜像清单").await?;
-    select_desktop_installer_info(&body, std::env::consts::OS, std::env::consts::ARCH, r2_base)
+    select_desktop_installer_info(&body, std::env::consts::OS, arch, r2_base)
 }
 
 pub async fn get_desktop_installer_info() -> OiOiDesktopInstallerInfo {
@@ -5367,7 +5420,10 @@ async fn download_desktop_installer_inner(
 
     let info = fetch_desktop_installer_info_strict().await?;
     if !info.available {
-        return Err("当前平台暂未提供镜像安装包，请点击「官网下载」前往官方页面获取".to_string());
+        return Err(unsupported_desktop_installer_message(
+            std::env::consts::OS,
+            effective_host_arch(),
+        ));
     }
     let version = info
         .version
@@ -5696,7 +5752,7 @@ pub async fn check_environment(state: &AppState) -> Result<OiOiEnvironmentCheckV
 
             OiOiEnvironmentCheckView {
                 platform: std::env::consts::OS.to_string(),
-                arch: std::env::consts::ARCH.to_string(),
+                arch: effective_host_arch().to_string(),
                 node: OiOiNodeStatus {
                     installed: node_probe.installed,
                     version: node_probe.version,
@@ -7381,6 +7437,24 @@ mod tests {
         );
         assert_eq!(desktop_installer_platform_key("macos", "x86_64"), None);
         assert_eq!(desktop_installer_platform_key("linux", "x86_64"), None);
+        let rosetta_arch = resolve_effective_host_arch("macos", "x86_64", true);
+        assert_eq!(rosetta_arch, "aarch64");
+        assert_eq!(
+            desktop_installer_platform_key("macos", rosetta_arch),
+            Some("macos-arm64")
+        );
+        let intel_arch = resolve_effective_host_arch("macos", "x86_64", false);
+        assert_eq!(intel_arch, "x86_64");
+        assert_eq!(desktop_installer_platform_key("macos", intel_arch), None);
+        assert_eq!(
+            resolve_effective_host_arch("windows", "x86_64", true),
+            "x86_64"
+        );
+        let intel_msg = unsupported_desktop_installer_message("macos", "x86_64");
+        assert!(intel_msg.contains("Intel"));
+        assert!(!intel_msg.contains("官网下载"));
+        let linux_msg = unsupported_desktop_installer_message("linux", "x86_64");
+        assert!(!linux_msg.contains("官网下载"));
 
         assert!(is_trusted_installer_url(
             "https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/chatgpt-desktop/1/ChatGPT-macos-arm64.dmg",

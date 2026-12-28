@@ -210,7 +210,7 @@ export function OiOiAuthGateScreen({
           <div
             className={cn(
               "flex h-14 items-center justify-between gap-3",
-              macOS ? "pe-4 ps-[84px] sm:pe-6" : "px-4 sm:px-6",
+              macOS ? "pe-4 ps-[92px] sm:pe-6" : "px-4 sm:px-6",
             )}
             {...dragRegionAttr}
             style={DRAG_REGION_STYLE as CSSProperties}

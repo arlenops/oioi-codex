@@ -1560,6 +1560,12 @@ pub fn run() {
             // 静默启动：根据设置决定是否显示主窗口
             let settings = crate::settings::get_settings();
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "macos")]
+                macos_tray_window::configure_main_window_titlebar(
+                    &window,
+                    crate::edition::APP_DISPLAY_NAME,
+                );
+                #[cfg(not(target_os = "macos"))]
                 let _ = window.set_title(crate::edition::APP_DISPLAY_NAME);
                 // 在窗口首次显示前同步装饰状态，避免前端加载后再切换导致标题栏闪烁
                 // Linux：由设置决定（解决 Wayland 下系统窗口按钮不可用的问题）
