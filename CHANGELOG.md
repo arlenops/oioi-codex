@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.61] - 2026-12-28
+
+### Added
+
+- **API Access & Keys tab (`API`)**: Added top-level `api` navigation item (`GlobalPage` in [navigation.ts](src/lib/navigation.ts), `KeyRound` tab in [TopNavHeader.tsx](src/components/shell/TopNavHeader.tsx), lazy route in [App.tsx](src/App.tsx)), [ApiAccessPage.tsx](src/components/oioi/ApiAccessPage.tsx) reading the live `oioi-managed` key and Base URL (`providersApi.getAll("codex")`, filtering `PROXY_MANAGED`/loopback URLs and normalizing `/v1`) with Base URL copy, 6 clickable endpoints, 8 multi-language/protocol snippets (cURL, Python, Node.js, Anthropic, Responses, GPT Image, Banana Image, Client Config), model-catalog jump, quickstart, and FAQ; plus [OiOiApiKeyNoticeDialog.tsx](src/components/oioi/OiOiApiKeyNoticeDialog.tsx) enforcing a 5-second compliance confirmation modal before revealing/copying/embedding the key once per session (`oioi-codex:api-key-notice-ack:v1`). Added `nav.api` / `oioiApi` copy in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json), and tests in [ApiAccessPage.test.tsx](tests/components/ApiAccessPage.test.tsx) and [TopNavHeader.test.tsx](tests/components/shell/TopNavHeader.test.tsx).
+
+### Changed
+
+- **Minimal two-card Environment Check modal & Intel Mac notice**: Redesigned [OiOiEnvCheckDialog.tsx](src/components/oioi/OiOiEnvCheckDialog.tsx) into a clean two-card layout (**GPT Desktop Client** + **Server & Model Gateway Connectivity**) that auto-probes on open, preserves fast installer download/SHA-256 verification/MSIX PowerShell copy/launch & restart confirmation, and adds an unsupported notice on Intel Mac (`macos` + `x86_64`) when no x86_64 desktop mirror exists. Updated `envCheck*` keys in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json), and updated [OiOiEnvCheckDialog.test.tsx](tests/components/OiOiEnvCheckDialog.test.tsx).
+- **Cloud macOS release workflow consolidation**: Merged `macos-binary` and `macos-release` into a single `macos-release` job in [release.yml](.github/workflows/release.yml) and [release-agent.yml](.github/workflows/release-agent.yml), switched the default runner to `macos-latest` with a `workflow_dispatch` `macos_runner` override (`macos-latest` | `macos-15`), and pinned `MACOSX_DEPLOYMENT_TARGET: "12.0"` across macOS build and bundle steps.
+
 ## [0.4.60] - 2026-12-27
 
 ### Added

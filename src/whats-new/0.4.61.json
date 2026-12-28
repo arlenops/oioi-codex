@@ -1,0 +1,20 @@
+{
+  "version": "0.4.61",
+  "items": [
+    {
+      "type": "new",
+      "zh": "新增「API」板块，支持查看托管密钥、复制常用端点与多语言接入示例",
+      "en": "Added an API tab to view your managed key, copy endpoints, and grab ready-to-use code snippets"
+    },
+    {
+      "type": "improve",
+      "zh": "重构「Codex 运行环境检测」为极简双卡布局，打开即自动检测",
+      "en": "Redesigned the environment check modal with a clean two-card layout and automatic health probes"
+    },
+    {
+      "type": "improve",
+      "zh": "查看或复制密钥前新增 5 秒合规确认，补充 Intel Mac 提示",
+      "en": "Added a 5s compliance notice before revealing or copying keys, plus an Intel Mac hint"
+    }
+  ]
+}

@@ -16,6 +16,7 @@ export type AppPage =
 
 export type GlobalPage =
   | "models"
+  | "api"
   | "usage"
   | "auth"
   | "mcp"
@@ -56,6 +57,7 @@ const APP_PAGES: AppPage[] = [
 
 const GLOBAL_PAGES: GlobalPage[] = [
   "models",
+  "api",
   "usage",
   "auth",
   "mcp",

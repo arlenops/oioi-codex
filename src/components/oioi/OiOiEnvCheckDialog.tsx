@@ -1,25 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
-  AlertCircle,
-  CheckCircle2,
   Copy,
   Download,
+  Loader2,
   Play,
   RefreshCw,
+  X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { copyText } from "@/lib/clipboard";
 import {
   DESKTOP_APP_NOT_INSTALLED_PREFIX,
@@ -43,6 +35,9 @@ interface OiOiEnvCheckDialogProps {
   onResyncConfig?: () => Promise<void> | void;
   onOpenTopUp?: () => void;
 }
+
+const ACTION_BTN_CLASS =
+  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-black/[0.10] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#111827] shadow-[0_1px_2px_rgba(15,23,42,0.05)] transition-all hover:border-[#141417] hover:bg-[#141417] hover:text-white active:scale-95 disabled:cursor-wait disabled:opacity-65 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white dark:hover:text-[#141417]";
 
 function errMsg(err: unknown, fallback: string): string {
   const raw =
@@ -72,6 +67,11 @@ export function OiOiEnvCheckDialog({
   onOpenTopUp,
 }: OiOiEnvCheckDialogProps) {
   const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
+  const envReqSeqRef = useRef(0);
+  const connReqSeqRef = useRef(0);
+
   const [checking, setChecking] = useState(false);
   const [envData, setEnvData] = useState<OiOiEnvironmentCheckView | null>(null);
   const [envError, setEnvError] = useState<string | null>(null);
@@ -97,6 +97,7 @@ export function OiOiEnvCheckDialog({
   const [installerError, setInstallerError] = useState<string | null>(null);
 
   const runEnvCheck = useCallback(async () => {
+    const seq = ++envReqSeqRef.current;
     setChecking(true);
     setEnvError(null);
     try {
@@ -104,19 +105,77 @@ export function OiOiEnvCheckDialog({
         oioiAccountApi.checkEnvironment(),
         oioiAccountApi.getDesktopInstallerInfo().catch(() => null),
       ]);
+      if (seq !== envReqSeqRef.current) return null;
       setEnvData(envRes);
       setInstallerInfo(installerRes);
+      return { envRes, installerRes };
     } catch (err) {
-      setEnvError(errMsg(err, t("oioiAccount.envCheckRunFailed")));
+      if (seq !== envReqSeqRef.current) return null;
+      setEnvError(errMsg(err, tRef.current("oioiAccount.envCheckRunFailed")));
+      return null;
     } finally {
-      setChecking(false);
+      if (seq === envReqSeqRef.current) {
+        setChecking(false);
+      }
     }
-  }, [t]);
+  }, []);
+
+  const runConnectivityCheck = useCallback(async (showToast: boolean) => {
+    const seq = ++connReqSeqRef.current;
+    setTestingConn(true);
+    setConnError(null);
+    try {
+      const res = await oioiAccountApi.testConnectivity();
+      if (seq !== connReqSeqRef.current) return null;
+      setConnResult(res);
+      if (showToast) {
+        if (res.oioiService.ok && res.newapiGateway.ok) {
+          toast.success(tRef.current("oioiAccount.envCheckConnAllOkToast"));
+        } else {
+          toast.error(tRef.current("oioiAccount.envCheckConnPartialFailToast"));
+        }
+      }
+      return res;
+    } catch (err) {
+      if (seq !== connReqSeqRef.current) return null;
+      setConnError(errMsg(err, tRef.current("oioiAccount.envCheckConnFailed")));
+      return null;
+    } finally {
+      if (seq === connReqSeqRef.current) {
+        setTestingConn(false);
+      }
+    }
+  }, []);
+
+  const handleRecheckAll = useCallback(async () => {
+    const [envOutcome, connOutcome] = await Promise.all([
+      runEnvCheck(),
+      runConnectivityCheck(false),
+    ]);
+    const desktopOk = Boolean(
+      envOutcome?.envRes.desktopApp?.installed &&
+        envOutcome?.envRes.desktopApp?.hasBundledCodex,
+    );
+    const connOk = Boolean(
+      connOutcome && connOutcome.oioiService.ok && connOutcome.newapiGateway.ok,
+    );
+    const issues = (desktopOk ? 0 : 1) + (connOk ? 0 : 1);
+    if (issues === 0) {
+      toast.success(tRef.current("oioiAccount.envCheckRecheckAllOkToast"));
+    } else {
+      toast.error(
+        tRef.current("oioiAccount.envCheckRecheckIssuesToast", {
+          count: issues,
+        }),
+      );
+    }
+  }, [runEnvCheck, runConnectivityCheck]);
 
   useEffect(() => {
     if (!open) return;
     void runEnvCheck();
-  }, [open, runEnvCheck]);
+    void runConnectivityCheck(false);
+  }, [open, runEnvCheck, runConnectivityCheck]);
 
   useEffect(() => {
     if (!open) return;
@@ -140,24 +199,6 @@ export function OiOiEnvCheckDialog({
       toast.success(t("oioiAccount.envCheckCopiedToast", { label }));
     } catch (err) {
       toast.error(errMsg(err, t("oioiAccount.envCheckCopyFailed")));
-    }
-  };
-
-  const handleTestConnectivity = async () => {
-    setTestingConn(true);
-    setConnError(null);
-    try {
-      const res = await oioiAccountApi.testConnectivity();
-      setConnResult(res);
-      if (res.oioiService.ok && res.newapiGateway.ok) {
-        toast.success(t("oioiAccount.envCheckConnAllOkToast"));
-      } else {
-        toast.error(t("oioiAccount.envCheckConnPartialFailToast"));
-      }
-    } catch (err) {
-      setConnError(errMsg(err, t("oioiAccount.envCheckConnFailed")));
-    } finally {
-      setTestingConn(false);
     }
   };
 
@@ -217,8 +258,26 @@ export function OiOiEnvCheckDialog({
   const desktopAppHasCodex = Boolean(
     desktopApp?.installed && desktopApp?.hasBundledCodex,
   );
-  const allBasicsReady = desktopAppHasCodex;
   const mirrorDownloadReady = Boolean(installerInfo?.available);
+  const isIntelMacUnsupported = Boolean(
+    envData &&
+      !desktopAppInstalled &&
+      envData.platform === "macos" &&
+      envData.arch === "x86_64" &&
+      !mirrorDownloadReady,
+  );
+
+  const connAllOk = Boolean(
+    connResult &&
+      connResult.oioiService.ok &&
+      connResult.newapiGateway.ok &&
+      !connError,
+  );
+  const connAbnormal = Boolean(connError) || Boolean(connResult && !connAllOk);
+  const connLatencyMs = connResult
+    ? connResult.newapiGateway.latencyMs || connResult.oioiService.latencyMs
+    : 0;
+
   const downloadPercent = installerProgress
     ? Math.max(0, Math.min(100, Math.round(installerProgress.percent)))
     : 0;
@@ -245,164 +304,141 @@ export function OiOiEnvCheckDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-2xl" aria-describedby={undefined}>
-          <DialogHeader>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <DialogTitle className="flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-primary" />
-                  <span>{t("oioiAccount.envCheckTitle")}</span>
-                </DialogTitle>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="rounded-full"
-                disabled={checking}
-                onClick={() => void runEnvCheck()}
-              >
-                <RefreshCw
-                  className={`me-1.5 h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
-                />
-                {t("oioiAccount.envCheckRecheck")}
-              </Button>
-            </div>
-          </DialogHeader>
+        <DialogContent
+          aria-describedby={undefined}
+          data-testid="oioi-env-check-dialog"
+          className="flex w-[calc(100%-24px)] max-w-[520px] flex-col gap-0 overflow-hidden rounded-[24px] border border-black/[0.08] bg-white p-0 shadow-2xl dark:border-white/10 dark:bg-[#1a1f2c] [&>button]:hidden"
+        >
+          {/* Header */}
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-4 dark:border-white/[0.08]">
+            <DialogTitle className="text-sm font-bold text-[#111827] dark:text-white sm:text-base">
+              {t("oioiAccount.envCheckTitle")}
+            </DialogTitle>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              aria-label={t("common.close")}
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-black/[0.06] hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-          {/* flex-auto + min-h-0 防止 macOS WebKit 下弹窗内容被压扁 */}
-          <div className="flex-auto min-h-0 space-y-3 overflow-y-auto px-6 py-2">
+          {/* Body — flex-auto + min-h-0 防止 macOS WebKit 下弹窗内容被压扁 */}
+          <div className="min-h-0 flex-auto space-y-2.5 overflow-y-auto p-5 text-xs">
             {envError ? (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <div className="rounded-xl border border-rose-500/25 bg-rose-500/[0.08] px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
                 {envError}
               </div>
             ) : null}
 
-            {/* 1. ChatGPT Desktop App (Built-in Codex) */}
-            <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {desktopAppHasCodex ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4 text-amber-500" />
-                  )}
-                  <span className="text-sm font-semibold text-fg-1">
+            {/* 1. GPT Desktop Client */}
+            <div
+              data-testid="env-check-desktop-card"
+              className="rounded-2xl border border-black/[0.06] bg-[#f8f9fc] px-4 py-3.5 dark:border-white/[0.08] dark:bg-[#131722]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <span className="font-semibold text-[#111827] dark:text-white">
                     {t("oioiAccount.envCheckDesktopAppTitle")}
                   </span>
+
+                  {desktopAppInstalled && !desktopAppHasCodex ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      <span>
+                        {desktopApp?.version
+                          ? t("oioiAccount.envCheckDesktopAppLegacy", {
+                              version: desktopApp.version,
+                            })
+                          : t("oioiAccount.envCheckDesktopAppLegacyNoVer")}
+                      </span>
+                    </span>
+                  ) : envData && !desktopAppInstalled ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-rose-500/[0.08] px-2 py-0.5 text-[11px] font-medium text-rose-600 dark:bg-rose-400/15 dark:text-rose-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                      <span>{t("oioiAccount.envCheckDesktopAppMissing")}</span>
+                    </span>
+                  ) : null}
                 </div>
+
                 {checking && !envData ? (
-                  <Badge variant="outline">
-                    {t("oioiAccount.envCheckChecking")}
-                  </Badge>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-[#6e6e73] dark:text-gray-400">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>{t("oioiAccount.envCheckChecking")}</span>
+                  </span>
                 ) : desktopAppHasCodex ? (
-                  <Badge
-                    variant="outline"
-                    className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  <span
+                    title={desktopApp?.path ?? undefined}
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400"
                   >
-                    {desktopApp?.version
-                      ? t("oioiAccount.envCheckDesktopAppInstalled", {
-                          version: desktopApp.version,
-                        })
-                      : t("oioiAccount.envCheckDesktopAppInstalledNoVer")}
-                  </Badge>
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <span>
+                      {desktopApp?.version
+                        ? t("oioiAccount.envCheckDesktopAppInstalled", {
+                            version: desktopApp.version,
+                          })
+                        : t("oioiAccount.envCheckDesktopAppInstalledNoVer")}
+                    </span>
+                  </span>
                 ) : desktopAppInstalled ? (
-                  <Badge
-                    variant="outline"
-                    className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  <button
+                    type="button"
+                    disabled={downloadingInstaller}
+                    onClick={() => void handleDownloadInstaller()}
+                    className={ACTION_BTN_CLASS}
                   >
-                    {desktopApp?.version
-                      ? t("oioiAccount.envCheckDesktopAppLegacy", {
-                          version: desktopApp.version,
-                        })
-                      : t("oioiAccount.envCheckDesktopAppLegacyNoVer")}
-                  </Badge>
-                ) : (
-                  <Badge variant="destructive">
-                    {t("oioiAccount.envCheckDesktopAppMissing")}
-                  </Badge>
-                )}
+                    {downloadingInstaller ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Download className="h-3 w-3" />
+                    )}
+                    <span>
+                      {downloadingInstaller
+                        ? t("oioiAccount.envCheckDownloadingChatGPT")
+                        : t("oioiAccount.envCheckFastUpdateChatGPT")}
+                    </span>
+                  </button>
+                ) : envData && !isIntelMacUnsupported ? (
+                  <button
+                    type="button"
+                    disabled={downloadingInstaller}
+                    onClick={() => void handleDownloadInstaller()}
+                    className={ACTION_BTN_CLASS}
+                  >
+                    {downloadingInstaller ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Download className="h-3 w-3" />
+                    )}
+                    <span>
+                      {downloadingInstaller
+                        ? t("oioiAccount.envCheckDownloadingChatGPT")
+                        : t("oioiAccount.envCheckFastDownloadChatGPT")}
+                    </span>
+                  </button>
+                ) : null}
               </div>
 
-              {desktopApp?.path ? (
-                <p className="mt-1.5 truncate font-mono text-[11px] text-fg-2">
-                  {t("oioiAccount.envCheckPathPrefix", {
-                    path: desktopApp.path,
-                  })}
+              {isIntelMacUnsupported ? (
+                <p className="mt-2.5 text-[11px] leading-relaxed text-[#6e6e73] dark:text-gray-400">
+                  {t("oioiAccount.envCheckIntelMacUnsupported")}
                 </p>
               ) : null}
 
-              {desktopAppInstalled && !desktopAppHasCodex ? (
-                <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+              {desktopAppInstalled &&
+              !desktopAppHasCodex &&
+              !downloadingInstaller &&
+              !downloadedInstaller &&
+              !installerError ? (
+                <p className="mt-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
                   {t("oioiAccount.envCheckDesktopAppLegacyHint")}
                 </p>
               ) : null}
 
-              {envData && !desktopAppInstalled ? (
-                <p className="mt-1.5 text-xs text-fg-2">
-                  {t("oioiAccount.envCheckDesktopAppMissingHint")}
-                </p>
-              ) : null}
-
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                {desktopAppInstalled ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={desktopAppHasCodex ? "outline" : "neutral"}
-                    disabled={launchingDesktopApp}
-                    onClick={() => void handleOpenDesktopApp()}
-                  >
-                    <Play className="me-1.5 h-3.5 w-3.5" />
-                    {launchingDesktopApp
-                      ? t("oioiAccount.envCheckOpeningChatGPT")
-                      : t("oioiAccount.envCheckOpenChatGPT")}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={downloadingInstaller}
-                    onClick={() => void handleDownloadInstaller()}
-                  >
-                    <Download className="me-1.5 h-3.5 w-3.5" />
-                    {downloadingInstaller
-                      ? t("oioiAccount.envCheckDownloadingChatGPT")
-                      : t("oioiAccount.envCheckFastDownloadChatGPT")}
-                  </Button>
-                )}
-
-                {desktopAppInstalled && !desktopAppHasCodex ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={downloadingInstaller}
-                    onClick={() => void handleDownloadInstaller()}
-                  >
-                    <Download className="me-1.5 h-3.5 w-3.5" />
-                    {downloadingInstaller
-                      ? t("oioiAccount.envCheckDownloadingChatGPT")
-                      : t("oioiAccount.envCheckFastUpdateChatGPT")}
-                  </Button>
-                ) : null}
-
-                {mirrorDownloadReady &&
-                (!desktopAppInstalled || !desktopAppHasCodex) &&
-                installerInfo?.version &&
-                installerInfo?.size ? (
-                  <span className="text-[11px] text-fg-2">
-                    {t("oioiAccount.envCheckMirrorMeta", {
-                      version: installerInfo.version,
-                      size: formatMegabytes(installerInfo.size),
-                    })}
-                  </span>
-                ) : null}
-              </div>
-
               {downloadingInstaller ? (
                 <div className="mt-2.5 space-y-1.5 rounded-xl border border-black/[0.06] bg-white/80 p-2.5 dark:border-white/[0.08] dark:bg-black/20">
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-fg-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#6e6e73] dark:text-gray-400">
                     <span>
                       {downloadStageText ||
                         t("oioiAccount.envCheckDownloadingChatGPT")}
@@ -419,19 +455,19 @@ export function OiOiEnvCheckDialog({
               ) : null}
 
               {installerError && !downloadingInstaller ? (
-                <p className="mt-2 text-xs text-destructive">
+                <p className="mt-2 text-[11px] text-rose-600 dark:text-rose-300">
                   {installerError}
                 </p>
               ) : null}
 
               {downloadedInstaller && !downloadingInstaller ? (
-                <div className="mt-2.5 space-y-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-2.5 text-xs text-fg-1 dark:bg-emerald-500/10">
+                <div className="mt-2.5 space-y-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-2.5 text-[11px] text-[#111827] dark:bg-emerald-500/10 dark:text-gray-100">
                   <p className="font-medium text-emerald-700 dark:text-emerald-300">
                     {downloadedInstaller.reusedExisting
                       ? t("oioiAccount.envCheckDownloadReusedHint")
                       : t("oioiAccount.envCheckDownloadDoneHint")}
                   </p>
-                  <p className="truncate font-mono text-[11px] text-fg-2">
+                  <p className="truncate font-mono text-[#6e6e73] dark:text-gray-400">
                     {t("oioiAccount.envCheckDownloadSavedPath", {
                       path: downloadedInstaller.filePath,
                     })}
@@ -441,160 +477,206 @@ export function OiOiEnvCheckDialog({
                     .toLowerCase()
                     .endsWith(".msix") ? (
                     <div className="pt-1">
-                      <p className="text-[11px] text-fg-2">
+                      <p className="text-[#6e6e73] dark:text-gray-400">
                         {t("oioiAccount.envCheckMsixFallbackHint")}
                       </p>
-                      <Button
+                      <button
                         type="button"
-                        size="sm"
-                        variant="outline"
-                        className="mt-1.5"
                         onClick={() =>
                           void handleCopyCommand(
                             `Add-AppxPackage -Path '${powershellQuotedPath(downloadedInstaller.filePath)}'`,
                             "PowerShell",
                           )
                         }
+                        className={`${ACTION_BTN_CLASS} mt-1.5`}
                       >
-                        <Copy className="me-1.5 h-3.5 w-3.5" />
-                        {t("oioiAccount.envCheckCopyMsixCommand")}
-                      </Button>
+                        <Copy className="h-3 w-3" />
+                        <span>{t("oioiAccount.envCheckCopyMsixCommand")}</span>
+                      </button>
                     </div>
                   ) : null}
                 </div>
               ) : null}
             </div>
 
-            {/* 2. Connectivity Self-Check */}
-            <div className="rounded-2xl border border-black/[0.06] bg-[#f9f9f8] p-3.5 dark:border-white/[0.08] dark:bg-[#1c1c1c]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {connResult ? (
-                    connResult.oioiService.ok && connResult.newapiGateway.ok ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                    ) : (
-                      <AlertCircle className="h-4 w-4 text-destructive" />
-                    )
-                  ) : (
-                    <Activity className="h-4 w-4 text-primary" />
-                  )}
-                  <span className="text-sm font-semibold text-fg-1">
+            {/* 2. Service & Model Gateway Connectivity */}
+            <div
+              data-testid="env-check-conn-card"
+              className="rounded-2xl border border-black/[0.06] bg-[#f8f9fc] px-4 py-3.5 dark:border-white/[0.08] dark:bg-[#131722]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <span className="font-semibold text-[#111827] dark:text-white">
                     {t("oioiAccount.envCheckConnTitle")}
                   </span>
+
+                  {connAbnormal ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-rose-500/[0.08] px-2 py-0.5 text-[11px] font-medium text-rose-600 dark:bg-rose-400/15 dark:text-rose-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                      <span>{t("oioiAccount.envCheckConnAbnormal")}</span>
+                    </span>
+                  ) : !testingConn && !connResult ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] dark:bg-white/10 dark:text-gray-300">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#9ca3af]" />
+                      <span>{t("oioiAccount.envCheckConnPending")}</span>
+                    </span>
+                  ) : null}
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={testingConn}
-                  onClick={() => void handleTestConnectivity()}
-                >
-                  <RefreshCw
-                    className={`me-1.5 h-3.5 w-3.5 ${testingConn ? "animate-spin" : ""}`}
-                  />
-                  {testingConn
-                    ? t("oioiAccount.envCheckConnTesting")
-                    : t("oioiAccount.envCheckConnTestBtn")}
-                </Button>
+
+                {testingConn && !connResult && !connError ? (
+                  <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-[#6e6e73] dark:text-gray-400">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span>{t("oioiAccount.envCheckChecking")}</span>
+                  </span>
+                ) : connAllOk ? (
+                  <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <span>
+                      {t("oioiAccount.envCheckConnOkWithLatency", {
+                        latency: connLatencyMs,
+                      })}
+                    </span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={testingConn}
+                    onClick={() => void runConnectivityCheck(true)}
+                    className={ACTION_BTN_CLASS}
+                  >
+                    {testingConn ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Activity className="h-3 w-3" />
+                    )}
+                    <span>
+                      {testingConn
+                        ? t("oioiAccount.envCheckConnTesting")
+                        : t("oioiAccount.envCheckConnTestBtn")}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {connError ? (
-                <p className="mt-2 text-xs text-destructive">{connError}</p>
+                <p className="mt-2 text-[11px] text-rose-600 dark:text-rose-300">
+                  {connError}
+                </p>
               ) : null}
 
-              {connResult ? (
-                <div className="mt-2.5 space-y-2 text-xs">
-                  <div className="rounded-lg border border-border bg-surface px-3 py-2">
+              {connResult && !connAllOk ? (
+                <div className="mt-2.5 space-y-2 text-[11px]">
+                  <div className="rounded-xl border border-black/[0.06] bg-white px-3 py-2 dark:border-white/[0.08] dark:bg-[#1a1f2c]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-fg-1">
+                      <span className="font-medium text-[#111827] dark:text-white">
                         {t("oioiAccount.envCheckOioiService")}
                       </span>
-                      <span className="font-mono text-[11px] text-fg-2">
+                      <span
+                        className={`font-mono font-semibold ${
+                          connResult.oioiService.ok
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-rose-600 dark:text-rose-300"
+                        }`}
+                      >
                         {connResult.oioiService.ok
                           ? t("oioiAccount.envCheckProbePass")
                           : t("oioiAccount.envCheckProbeFail")}{" "}
                         · {connResult.oioiService.latencyMs}ms
                       </span>
                     </div>
-                    <p className="mt-0.5 text-fg-2">
+                    <p className="mt-0.5 text-[#6e6e73] dark:text-gray-400">
                       {sanitizeUpstreamBrandingText(
                         connResult.oioiService.detail,
                       )}
                     </p>
                   </div>
 
-                  <div className="rounded-lg border border-border bg-surface px-3 py-2">
+                  <div className="rounded-xl border border-black/[0.06] bg-white px-3 py-2 dark:border-white/[0.08] dark:bg-[#1a1f2c]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-fg-1">
+                      <span className="font-medium text-[#111827] dark:text-white">
                         {t("oioiAccount.envCheckNewApiGateway")}
                       </span>
-                      <span className="font-mono text-[11px] text-fg-2">
+                      <span
+                        className={`font-mono font-semibold ${
+                          connResult.newapiGateway.ok
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-rose-600 dark:text-rose-300"
+                        }`}
+                      >
                         {connResult.newapiGateway.ok
                           ? t("oioiAccount.envCheckProbePass")
                           : t("oioiAccount.envCheckProbeFail")}{" "}
                         · {connResult.newapiGateway.latencyMs}ms
                       </span>
                     </div>
-                    <p className="mt-0.5 text-fg-2">
+                    <p className="mt-0.5 text-[#6e6e73] dark:text-gray-400">
                       {sanitizeUpstreamBrandingText(
                         connResult.newapiGateway.detail,
                       )}
                     </p>
                   </div>
-
-                  {connResult.hasActiveSubscription === false && onOpenTopUp ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300">
-                      <span>{t("oioiAccount.envCheckNoSubHint")}</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          onOpenChange(false);
-                          onOpenTopUp();
-                        }}
-                      >
-                        {IS_AGENT_EDITION
-                          ? t("oioiAccount.activateWithCode")
-                          : t("oioiAccount.subscribePlan")}
-                      </Button>
-                    </div>
-                  ) : null}
                 </div>
-              ) : (
-                <p className="mt-2 text-xs text-fg-2">
-                  {t("oioiAccount.envCheckConnIdleHint")}
-                </p>
-              )}
+              ) : null}
+
+              {connResult?.hasActiveSubscription === false && onOpenTopUp ? (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+                  <span>{t("oioiAccount.envCheckNoSubHint")}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenChange(false);
+                      onOpenTopUp();
+                    }}
+                    className={ACTION_BTN_CLASS}
+                  >
+                    {IS_AGENT_EDITION
+                      ? t("oioiAccount.activateWithCode")
+                      : t("oioiAccount.subscribePlan")}
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
 
-          <DialogFooter className="border-t border-border">
-            <span className="me-auto text-[11px] text-fg-2">
-              {allBasicsReady
-                ? t("oioiAccount.envCheckFooterReadyDesktop")
-                : t("oioiAccount.envCheckFooterPending")}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-            >
-              {t("oioiAccount.envCheckClose")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={checking || !desktopAppInstalled || launchingDesktopApp}
-              onClick={() => void handleOpenDesktopApp()}
-            >
-              <Play className="me-1.5 h-3.5 w-3.5" />
-              {launchingDesktopApp
-                ? t("oioiAccount.envCheckOpeningChatGPT")
-                : t("oioiAccount.envCheckOpenChatGPT")}
-            </Button>
-          </DialogFooter>
+          {/* Footer */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] bg-[#f7f8fb] px-5 py-3.5 dark:border-white/[0.08] dark:bg-[#131722]">
+            {desktopAppInstalled ? (
+              <button
+                type="button"
+                disabled={checking || launchingDesktopApp}
+                onClick={() => void handleOpenDesktopApp()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/80 px-3 py-2 text-[11px] font-medium text-[#6e6e73] transition-colors hover:bg-black/[0.03] hover:text-[#111827] disabled:cursor-not-allowed disabled:opacity-55 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+              >
+                <Play className="h-3 w-3" />
+                <span>
+                  {launchingDesktopApp
+                    ? t("oioiAccount.envCheckOpeningChatGPT")
+                    : t("oioiAccount.envCheckOpenChatGPT")}
+                </span>
+              </button>
+            ) : null}
+
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                disabled={checking || testingConn}
+                onClick={() => void handleRecheckAll()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-black/[0.05] px-3.5 py-2 text-xs font-semibold text-[#374151] transition-colors hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${checking || testingConn ? "animate-spin" : ""}`}
+                />
+                <span>{t("oioiAccount.envCheckRecheck")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenChange(false)}
+                className="cursor-pointer rounded-xl bg-[#141417] px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-90 dark:bg-white dark:text-[#141417]"
+              >
+                {t("oioiAccount.envCheckClose")}
+              </button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 

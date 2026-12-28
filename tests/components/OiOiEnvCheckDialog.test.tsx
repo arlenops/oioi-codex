@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   testConnectivity: vi.fn<() => Promise<OiOiConnectivityCheckView>>(),
   openDesktopApp: vi.fn(),
   openExternal: vi.fn(async () => {}),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -30,7 +32,9 @@ vi.mock("react-i18next", async (importOriginal) => {
     useTranslation: () => ({
       t: (key: string, options?: Record<string, unknown>) => {
         if (options && "version" in options) return `${key}:${options.version}`;
+        if (options && "latency" in options) return `${key}:${options.latency}`;
         if (options && "path" in options) return `${key}:${options.path}`;
+        if (options && "count" in options) return `${key}:${options.count}`;
         return key;
       },
       i18n: {
@@ -56,6 +60,13 @@ vi.mock("@/lib/api/oioiAccount", () => ({
 vi.mock("@/lib/api", () => ({
   settingsApi: {
     openExternal: mocks.openExternal,
+  },
+}));
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
   },
 }));
 
@@ -115,9 +126,26 @@ describe("OiOiEnvCheckDialog", () => {
       reusedExisting: false,
       opened: true,
     });
+    mocks.testConnectivity.mockResolvedValue({
+      modelCount: 12,
+      oioiService: {
+        ok: true,
+        statusCode: 200,
+        latencyMs: 24,
+        target: "https://oioiart.com/api/codex/status",
+        detail: "OK",
+      },
+      newapiGateway: {
+        ok: true,
+        statusCode: 200,
+        latencyMs: 38,
+        target: "https://api.oioibot.com/v1/models",
+        detail: "OK",
+      },
+    });
   });
 
-  it("renders only client installation and connectivity sections without CLI row, subtitle, or Node/config cards", async () => {
+  it("auto-runs both checks and renders the minimal two-card healthy layout without simulation controls", async () => {
     render(
       <OiOiEnvCheckDialog
         open={true}
@@ -130,13 +158,22 @@ describe("OiOiEnvCheckDialog", () => {
     expect(
       await screen.findByText("oioiAccount.envCheckTitle"),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("env-check-desktop-card")).toBeInTheDocument();
+    expect(screen.getByTestId("env-check-conn-card")).toBeInTheDocument();
+
     expect(
-      screen.getByText("oioiAccount.envCheckDesktopAppTitle"),
+      await screen.findByText(
+        "oioiAccount.envCheckDesktopAppInstalled:26.1201.41126",
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("oioiAccount.envCheckConnTitle"),
+      await screen.findByText("oioiAccount.envCheckConnOkWithLatency:38"),
     ).toBeInTheDocument();
 
+    expect(mocks.checkEnvironment).toHaveBeenCalledTimes(1);
+    expect(mocks.testConnectivity).toHaveBeenCalledTimes(1);
+
+    // 不应再显示旧卡片、副标题或原型模拟按钮
     expect(
       screen.queryByText("oioiAccount.envCheckDesc"),
     ).not.toBeInTheDocument();
@@ -150,25 +187,22 @@ describe("OiOiEnvCheckDialog", () => {
       screen.queryByText("oioiAccount.envCheckCliOptionalLabel"),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByText("oioiAccount.envCheckCodexTitle"),
+      screen.queryByText(/模拟未安装|一键恢复正常/),
     ).not.toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(
-        screen.getByText("oioiAccount.envCheckFooterReadyDesktop"),
-      ).toBeInTheDocument();
-    });
-
-    const footerOpenButtons = screen.getAllByRole("button", {
-      name: "oioiAccount.envCheckOpenChatGPT",
-    });
-    expect(footerOpenButtons.length).toBeGreaterThan(0);
-    for (const button of footerOpenButtons) {
-      expect(button).toBeEnabled();
-    }
+    // 底部仅在已安装时提供启动按钮，并保留重新检测与我知道了
+    expect(
+      screen.getByRole("button", { name: "oioiAccount.envCheckOpenChatGPT" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "oioiAccount.envCheckRecheck" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "oioiAccount.envCheckClose" }),
+    ).toBeEnabled();
   });
 
-  it("shows only fast download button when client is not installed (no official download or winget button)", async () => {
+  it("shows missing pill and fast download button on Windows without official/winget/launch buttons", async () => {
     mocks.checkEnvironment.mockResolvedValue(
       makeEnvView({
         platform: "windows",
@@ -189,6 +223,9 @@ describe("OiOiEnvCheckDialog", () => {
       />,
     );
 
+    expect(
+      await screen.findByText("oioiAccount.envCheckDesktopAppMissing"),
+    ).toBeInTheDocument();
     const fastDownloadBtn = await screen.findByRole("button", {
       name: "oioiAccount.envCheckFastDownloadChatGPT",
     });
@@ -204,7 +241,7 @@ describe("OiOiEnvCheckDialog", () => {
       }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByText("oioiAccount.envCheckCliOptionalLabel"),
+      screen.queryByRole("button", { name: "oioiAccount.envCheckOpenChatGPT" }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(fastDownloadBtn);
@@ -213,7 +250,47 @@ describe("OiOiEnvCheckDialog", () => {
     });
   });
 
-  it("sanitizes new-api and api.oioibot.com from connectivity details", async () => {
+  it("shows Intel Mac unsupported hint and hides download button when no installer is available", async () => {
+    mocks.checkEnvironment.mockResolvedValue(
+      makeEnvView({
+        platform: "macos",
+        arch: "x86_64",
+        desktopApp: {
+          installed: false,
+          supported: false,
+          appName: "ChatGPT",
+          hasBundledCodex: false,
+        },
+      }),
+    );
+    mocks.getDesktopInstallerInfo.mockResolvedValue({
+      available: false,
+      fallbackUrl: "https://chatgpt.com/download",
+      source: "official",
+    });
+
+    render(
+      <OiOiEnvCheckDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        authenticated={true}
+      />,
+    );
+
+    expect(
+      await screen.findByText("oioiAccount.envCheckDesktopAppMissing"),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText("oioiAccount.envCheckIntelMacUnsupported"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "oioiAccount.envCheckFastDownloadChatGPT",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows abnormal connectivity pill, sanitizes upstream details, and supports manual recheck", async () => {
     mocks.testConnectivity.mockResolvedValue({
       modelCount: 0,
       oioiService: {
@@ -240,11 +317,9 @@ describe("OiOiEnvCheckDialog", () => {
       />,
     );
 
-    await screen.findByText("oioiAccount.envCheckConnTitle");
-    fireEvent.click(
-      screen.getByRole("button", { name: "oioiAccount.envCheckConnTestBtn" }),
-    );
-
+    expect(
+      await screen.findByText("oioiAccount.envCheckConnAbnormal"),
+    ).toBeInTheDocument();
     expect(
       await screen.findByText(
         "签发托管访问令牌失败: 服务器错误 (status 429): HTTP 429",
@@ -253,11 +328,31 @@ describe("OiOiEnvCheckDialog", () => {
     expect(
       screen.getByText("无法连接 服务器（服务器 异常）"),
     ).toBeInTheDocument();
+
     const renderedWithoutMockKey = (document.body.textContent ?? "").replace(
       /oioiAccount\.envCheckNewApiGateway/g,
       "",
     );
     expect(renderedWithoutMockKey).not.toMatch(/new[- ]?api/i);
     expect(renderedWithoutMockKey).not.toContain("api.oioibot.com");
+
+    // 点击卡片右侧「立即检测」重新请求 testConnectivity
+    const checkNowBtn = screen.getByRole("button", {
+      name: "oioiAccount.envCheckConnTestBtn",
+    });
+    fireEvent.click(checkNowBtn);
+    await waitFor(() => {
+      expect(mocks.testConnectivity).toHaveBeenCalledTimes(2);
+    });
+
+    // 点击底栏「重新检测」同时重新请求 checkEnvironment 与 testConnectivity
+    const recheckBtn = screen.getByRole("button", {
+      name: "oioiAccount.envCheckRecheck",
+    });
+    fireEvent.click(recheckBtn);
+    await waitFor(() => {
+      expect(mocks.checkEnvironment).toHaveBeenCalledTimes(2);
+      expect(mocks.testConnectivity).toHaveBeenCalledTimes(3);
+    });
   });
 });

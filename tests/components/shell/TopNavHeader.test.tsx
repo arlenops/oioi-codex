@@ -104,6 +104,7 @@ describe("TopNavHeader", () => {
     expect(
       screen.getByRole("button", { name: "nav.models" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "nav.api" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "MCP" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "nav.skills" }),
@@ -136,6 +137,9 @@ describe("TopNavHeader", () => {
 
     await user.click(screen.getByRole("button", { name: "nav.models" }));
     expect(onSelectPage).toHaveBeenCalledWith("models");
+
+    await user.click(screen.getByRole("button", { name: "nav.api" }));
+    expect(onSelectPage).toHaveBeenCalledWith("api");
 
     await user.click(screen.getByRole("button", { name: "nav.update" }));
     expect(onSelectPage).toHaveBeenCalledWith("update");

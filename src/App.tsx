@@ -186,6 +186,11 @@ const ModelsPage = lazy(() =>
     default: m.ModelsPage,
   })),
 );
+const ApiAccessPage = lazy(() =>
+  import("@/components/oioi/ApiAccessPage").then((m) => ({
+    default: m.ApiAccessPage,
+  })),
+);
 const TicketsPage = lazy(() =>
   import("@/components/oioi/TicketsPage").then((m) => ({
     default: m.TicketsPage,
@@ -2252,6 +2257,15 @@ function App() {
               });
             }}
             onGoHome={() => selectApp("codex")}
+          />
+        );
+      case "api":
+        return (
+          <ApiAccessPage
+            authenticated={oioiAuthenticated === true}
+            onRequestLogin={handleTicketsRequestLogin}
+            onOpenModels={() => openPage("models")}
+            onProvidersMutated={handleOiOiProvidersMutated}
           />
         );
       case "tickets":

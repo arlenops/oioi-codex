@@ -6,6 +6,14 @@ on:
       - 'v*'
   # 手动触发即干跑：完整编译、签名、公证，产物只留在 workflow 里，不建 GitHub Release
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: 'GitHub-hosted macOS runner image (default: macos-latest)'
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15
 
 permissions:
   contents: write
@@ -399,73 +407,14 @@ jobs:
           echo "Listing bundles in src-tauri/target..."
           find src-tauri/target -maxdepth 4 -type f -name "*.*" 2>/dev/null || true
 
-  # macOS 两个架构分两台机器同时编译（以前在一台机器上串行），再由 macos-release 合并签名。
-  # 编译不需要任何 secret；挂 release environment 只是为了和其它平台在开头一起批准一次。
-  macos-binary:
-    name: Build macOS binary (${{ matrix.target }})
-    needs: whats-new-check
-    runs-on: macos-15
-    environment: release
-    strategy:
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: '20'
-
-      # rust-toolchain.toml 是编译器版本的唯一来源：直接装它，免得先装 stable 再被 rustup 换掉
-      - name: Read pinned Rust toolchain
-        id: rust-toolchain
-        shell: bash
-        run: |
-          channel=$(sed -nE 's/^channel *= *"([^"]+)".*/\1/p' rust-toolchain.toml)
-          test -n "$channel"
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
-          targets: ${{ matrix.target }}
-
-      - name: Setup pnpm
-        env:
-          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-        run: |
-          corepack enable
-          corepack install
-          node --version
-          pnpm --version
-
-      - name: Install frontend deps
-        run: pnpm install --frozen-lockfile
-
-      # 编译只做一次：编译失败是确定性的，重试没有意义。签名和公证依赖 Apple 的服务，
-      # 在 macos-release 里单独重试，不会再重编。
-      - name: Build Tauri App (${{ matrix.target }})
-        timeout-minutes: 60
-        run: pnpm tauri build --target ${{ matrix.target }} --no-bundle
-
-      - name: Upload binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-binary-${{ matrix.target }}
-          path: src-tauri/target/${{ matrix.target }}/release/oioi-codex
-          if-no-files-found: error
-          retention-days: 1
-
-  # 合并成 universal 二进制后打包、签名、公证。不挂 environment：它依赖的 macos-binary
-  # 已经过了 release 的批准，这里再挂会在半路要求第二次批准。secret 都是仓库级的。
+  # macOS 在单台云端机器上顺序编译双架构、合并为 universal 二进制后打包、签名、公证，
+  # 将每次发版的 macOS 抢机次数从 3 次降为 1 次（主版 + 代理版合计 6 -> 2）。
+  # 默认使用当前队列更空的 macos-latest（macOS 26），手动干跑可切换回 macos-15。
   macos-release:
-    name: Bundle macOS release
-    runs-on: macos-15
-    needs: macos-binary
+    name: Build & Bundle macOS release
+    needs: whats-new-check
+    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
+    environment: release
 
     steps:
       - name: Checkout
@@ -489,6 +438,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Setup pnpm
         env:
@@ -541,16 +491,33 @@ jobs:
           CERT_PATH="$RUNNER_TEMP/certificate.p12"
           printf '%s' "${{ secrets.APPLE_CERTIFICATE }}" | (base64 --decode 2>/dev/null || base64 -D) > "$CERT_PATH"
 
-          # Save original default keychain for cleanup
+          # Record original default keychain and search list so personal macOS keychains are restored safely
           ORIGINAL_DEFAULT_KEYCHAIN=$(security default-keychain -d user | tr -d '"' | xargs)
           echo "ORIGINAL_DEFAULT_KEYCHAIN=$ORIGINAL_DEFAULT_KEYCHAIN" >> "$GITHUB_ENV"
+          KEYCHAINS_FILE="$RUNNER_TEMP/original-keychains.txt"
+          : > "$KEYCHAINS_FILE"
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r kc_line; do
+            kc=$(printf '%s' "$kc_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+            if [ -n "$kc" ]; then
+              EXISTING_KEYCHAINS+=("$kc")
+              printf '%s\n' "$kc" >> "$KEYCHAINS_FILE"
+            fi
+          done < <(security list-keychains -d user)
 
-          # Create temporary keychain
+          # Create temporary keychain (prepend to search list and set default on ephemeral VM)
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
+          rm -f "$KEYCHAIN_PATH"
           security create-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security default-keychain -s "$KEYCHAIN_PATH"
           security unlock-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" "$KEYCHAIN_PATH"
+          if [ "${#EXISTING_KEYCHAINS[@]}" -gt 0 ]; then
+            security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
+          else
+            security list-keychains -d user -s "$KEYCHAIN_PATH"
+          fi
 
           # Import certificate
           security import "$CERT_PATH" \
@@ -574,14 +541,29 @@ jobs:
           # Cleanup certificate file
           rm -f "$CERT_PATH"
 
-      - name: Download macOS binaries
-        uses: actions/download-artifact@v8
-        with:
-          pattern: macos-binary-*
-          path: macos-binaries
+      - name: Clean previous macOS bundle and release assets
+        shell: bash
+        run: |
+          rm -rf release-assets \
+            src-tauri/target/universal-apple-darwin/release/bundle \
+            src-tauri/target/universal-apple-darwin/release/oioi-codex
+
+      # 编译只做一次：编译失败是确定性的，重试没有意义。签名和公证依赖 Apple 的服务，
+      # 在下方 bundle 步骤单独重试，不会再重编。
+      - name: Build Tauri App (aarch64-apple-darwin)
+        timeout-minutes: 60
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: pnpm tauri build --target aarch64-apple-darwin --no-bundle
+
+      - name: Build Tauri App (x86_64-apple-darwin)
+        timeout-minutes: 60
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+        run: pnpm tauri build --target x86_64-apple-darwin --no-bundle
 
       # tauri bundle 只读这个 universal 二进制（和 tauri build --target universal-apple-darwin
-      # 的 lipo 结果相同），不需要各架构的 target 目录。
+      # 的 lipo 结果相同）。
       - name: Merge universal binary
         shell: bash
         run: |
@@ -589,8 +571,8 @@ jobs:
           out=src-tauri/target/universal-apple-darwin/release
           mkdir -p "$out"
           lipo -create -output "$out/oioi-codex" \
-            macos-binaries/macos-binary-aarch64-apple-darwin/oioi-codex \
-            macos-binaries/macos-binary-x86_64-apple-darwin/oioi-codex
+            src-tauri/target/aarch64-apple-darwin/release/oioi-codex \
+            src-tauri/target/x86_64-apple-darwin/release/oioi-codex
           chmod +x "$out/oioi-codex"
           lipo -info "$out/oioi-codex"
 
@@ -600,6 +582,7 @@ jobs:
         shell: bash
         timeout-minutes: 45
         env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
           APPLE_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -645,7 +628,7 @@ jobs:
           APPLE_NOTARIZE: ${{ steps.apple.outputs.notarize }}
         run: |
           set -euxo pipefail
-          mkdir -p release-assets
+          rm -rf release-assets && mkdir -p release-assets
           # e.g., v3.5.0；手动干跑时是分支名，斜杠会被当成目录，换成 -
           VERSION="${GITHUB_REF_NAME//\//-}"
 
@@ -709,7 +692,7 @@ jobs:
           echo "macOS zip ready: $NEW_ZIP"
 
           # 3) Create styled DMG. Codesign only when an Apple identity was imported.
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg
+          command -v create-dmg >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg
           NEW_DMG="OiOi-Codex-${VERSION}-macOS.dmg"
           DMG_STAGE_DIR="$RUNNER_TEMP/dmg-stage"
           rm -rf "$DMG_STAGE_DIR"
@@ -881,12 +864,25 @@ jobs:
         if: always()
         shell: bash
         run: |
+          KEYCHAINS_FILE="$RUNNER_TEMP/original-keychains.txt"
+          if [ -f "$KEYCHAINS_FILE" ]; then
+            RESTORE_KEYCHAINS=()
+            while IFS= read -r kc; do
+              [ -n "$kc" ] && RESTORE_KEYCHAINS+=("$kc")
+            done < "$KEYCHAINS_FILE"
+            if [ "${#RESTORE_KEYCHAINS[@]}" -gt 0 ]; then
+              security list-keychains -d user -s "${RESTORE_KEYCHAINS[@]}" || true
+            fi
+            rm -f "$KEYCHAINS_FILE"
+          fi
           if [ -n "${ORIGINAL_DEFAULT_KEYCHAIN:-}" ]; then
             security default-keychain -s "$ORIGINAL_DEFAULT_KEYCHAIN" || true
           fi
           if [ -f "$RUNNER_TEMP/build.keychain-db" ]; then
             security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+            rm -f "$RUNNER_TEMP/build.keychain-db"
           fi
+          rm -f "$RUNNER_TEMP/certificate.p12"
 
   publish-release:
     name: Publish GitHub Release

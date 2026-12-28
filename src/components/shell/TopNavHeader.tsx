@@ -6,6 +6,7 @@ import {
   Clock,
   Cpu,
   Download,
+  KeyRound,
   Layers,
   MessageSquareText,
   Moon,
@@ -179,6 +180,13 @@ export function TopNavHeader({
       selected: view === "models",
       icon: <Cpu className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />,
       onClick: () => onSelectPage("models"),
+    },
+    {
+      key: "api",
+      label: t("nav.api"),
+      selected: view === "api",
+      icon: <KeyRound className="h-3.5 w-3.5 shrink-0" strokeWidth={1.8} />,
+      onClick: () => onSelectPage("api"),
     },
     {
       key: "mcp",
