@@ -20,6 +20,7 @@ import {
   Pencil,
   Plug,
   RefreshCw,
+  Search,
   Share2,
   Sparkles,
   Terminal,
@@ -55,6 +56,7 @@ import {
   type OiOiBootstrapView,
   type OiOiCodexPlan,
   type OiOiDesktopZhEntitlement,
+  type OiOiModelPricingView,
   type OiOiPortalTicketCategory,
   type OiOiSessionView,
   type OiOiSubscriptionSummary,
@@ -68,6 +70,13 @@ import { OiOiEnvCheckDialog } from "@/components/oioi/OiOiEnvCheckDialog";
 import { OiOiInviteDialog } from "@/components/oioi/OiOiInviteDialog";
 import { OiOiLowBalanceDialog } from "@/components/oioi/OiOiLowBalanceDialog";
 import { OiOiModelConfigDialog } from "@/components/oioi/OiOiModelConfigDialog";
+import { ModelBrandBadge } from "@/components/oioi/ModelBrandBadge";
+import {
+  buildPricingModelLookup,
+  resolveModelPresentation,
+  type ModelPresentation,
+} from "@/components/oioi/modelVisualMeta";
+import { isUnsupportedCodexModel } from "@/components/oioi/modelConfigUtils";
 import { OiOiPlanTabsRail } from "@/components/oioi/OiOiPlanTabsRail";
 import { OiOiQuickGuideDialog } from "@/components/oioi/OiOiQuickGuideDialog";
 import { OiOiHeroLaunchButton } from "@/components/oioi/OiOiHeroLaunchButton";
@@ -81,6 +90,8 @@ import { OiOiRedeemDialog } from "@/components/oioi/OiOiRedeemDialog";
 import { OiOiTopUpDialog } from "@/components/oioi/OiOiTopUpDialog";
 import {
   clearOiOiModelSyncContext,
+  getCachedOiOiModelPricing,
+  peekCachedOiOiModelPricing,
   setOiOiModelSyncContext,
   syncManagedCodexModelsFromPlaza,
 } from "@/components/oioi/oioiModelPlazaSync";
@@ -254,6 +265,12 @@ export function OiOiAccountPanel({
   const [syncing, setSyncing] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [modelConfigOpen, setModelConfigOpen] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [modelPickerQuery, setModelPickerQuery] = useState("");
+  const [switchingModelId, setSwitchingModelId] = useState<string | null>(null);
+  const [pricingView, setPricingView] = useState<OiOiModelPricingView | null>(
+    () => peekCachedOiOiModelPricing(),
+  );
   const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [codexTutorialOpen, setCodexTutorialOpen] = useState(false);
   const [lowBalanceOpen, setLowBalanceOpen] = useState(false);
@@ -479,6 +496,165 @@ export function OiOiAccountPanel({
     managedCurrentModel?.trim() || bootstrap?.currentModel || "";
   const configuredCatalogCount =
     managedCatalogEntries?.length ?? managedCatalogModels?.length ?? 0;
+
+  useEffect(() => {
+    if (!session?.authenticated) return;
+    if (pricingView && !modelPickerOpen) return;
+    let cancelled = false;
+    void getCachedOiOiModelPricing().then((data) => {
+      if (!cancelled && data) {
+        setPricingView(data);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.authenticated, modelPickerOpen, pricingView]);
+
+  const pricingLookup = useMemo(
+    () => buildPricingModelLookup(pricingView),
+    [pricingView],
+  );
+
+  const catalogEntryMap = useMemo(() => {
+    const map = new Map<string, CodexCatalogModel>();
+    for (const entry of managedCatalogEntries ?? []) {
+      const id = entry.model?.trim();
+      if (id) map.set(id, entry);
+    }
+    return map;
+  }, [managedCatalogEntries]);
+
+  const pickerModels = useMemo<ModelPresentation[]>(() => {
+    const baseUrl = managedBaseUrl ?? bootstrap?.baseUrl;
+    const rawIds: string[] = [];
+    if (managedCatalogEntries && managedCatalogEntries.length > 0) {
+      for (const entry of managedCatalogEntries) {
+        if (entry.model?.trim()) rawIds.push(entry.model.trim());
+      }
+    } else if (managedCatalogModels && managedCatalogModels.length > 0) {
+      for (const id of managedCatalogModels) {
+        if (id?.trim()) rawIds.push(id.trim());
+      }
+    } else if (bootstrap?.models && bootstrap.models.length > 0) {
+      for (const id of bootstrap.models) {
+        if (id?.trim()) rawIds.push(id.trim());
+      }
+    }
+
+    const seen = new Set<string>();
+    const orderedIds: string[] = [];
+    if (effectiveCurrentModel) {
+      seen.add(effectiveCurrentModel);
+      orderedIds.push(effectiveCurrentModel);
+    }
+    for (const id of rawIds) {
+      if (seen.has(id)) continue;
+      if (isUnsupportedCodexModel(id)) continue;
+      seen.add(id);
+      orderedIds.push(id);
+    }
+
+    return orderedIds.map((modelId) =>
+      resolveModelPresentation({
+        modelId,
+        catalogEntry: catalogEntryMap.get(modelId),
+        pricingEntry: pricingLookup.get(modelId.toLowerCase()),
+        lang: uiLang,
+        isDefault: modelId === effectiveCurrentModel,
+        baseUrl,
+      }),
+    );
+  }, [
+    managedBaseUrl,
+    bootstrap?.baseUrl,
+    bootstrap?.models,
+    managedCatalogEntries,
+    managedCatalogModels,
+    effectiveCurrentModel,
+    catalogEntryMap,
+    pricingLookup,
+    uiLang,
+  ]);
+
+  const filteredPickerModels = useMemo(() => {
+    const q = modelPickerQuery.trim().toLowerCase();
+    if (!q) return pickerModels;
+    return pickerModels.filter(
+      (item) =>
+        item.modelId.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.vendorName.toLowerCase().includes(q) ||
+        (item.tag?.toLowerCase().includes(q) ?? false),
+    );
+  }, [pickerModels, modelPickerQuery]);
+
+  const activeModelPresentation = useMemo<ModelPresentation>(() => {
+    const existing = pickerModels.find(
+      (item) => item.modelId === effectiveCurrentModel,
+    );
+    if (existing) return existing;
+    return resolveModelPresentation({
+      modelId:
+        effectiveCurrentModel || t("oioiAccount.defaultModelPlaceholder"),
+      catalogEntry: effectiveCurrentModel
+        ? catalogEntryMap.get(effectiveCurrentModel)
+        : undefined,
+      pricingEntry: effectiveCurrentModel
+        ? pricingLookup.get(effectiveCurrentModel.toLowerCase())
+        : undefined,
+      lang: uiLang,
+      isDefault: Boolean(effectiveCurrentModel),
+      baseUrl: managedBaseUrl ?? bootstrap?.baseUrl,
+    });
+  }, [
+    pickerModels,
+    effectiveCurrentModel,
+    catalogEntryMap,
+    pricingLookup,
+    uiLang,
+    managedBaseUrl,
+    bootstrap?.baseUrl,
+    t,
+  ]);
+
+  const handleQuickSelectModel = useCallback(
+    async (modelId: string) => {
+      if (switchingModelId) return;
+      if (modelId === effectiveCurrentModel) {
+        setModelPickerOpen(false);
+        setModelPickerQuery("");
+        return;
+      }
+      setSwitchingModelId(modelId);
+      try {
+        const updated = await oioiAccountApi.setModel(modelId);
+        const resolved = updated || modelId;
+        setBootstrap((prev) =>
+          prev ? { ...prev, currentModel: resolved } : prev,
+        );
+        setModelPickerOpen(false);
+        setModelPickerQuery("");
+        openCodexRestartReminder({
+          summary: t("oioiAccount.modelPickerSwitchSuccess", {
+            model: resolved,
+          }),
+        });
+        onProvidersMutated?.();
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message.trim()
+            ? sanitizeUpstreamBrandingText(err.message)
+            : typeof err === "string" && err.trim()
+              ? sanitizeUpstreamBrandingText(err)
+              : t("oioiAccount.modelPickerSwitchError");
+        toast.error(msg);
+      } finally {
+        setSwitchingModelId(null);
+      }
+    },
+    [effectiveCurrentModel, switchingModelId, t, onProvidersMutated],
+  );
   const desktopZhEntitlement = bootstrap?.desktopZhEntitlement ?? null;
   const isDesktopZhLocked = Boolean(
     desktopZhEntitlement?.paywallEnabled && !desktopZhEntitlement.unlocked,
@@ -3446,36 +3622,45 @@ export function OiOiAccountPanel({
             {/* Middle Config Group: Codex or WorkBuddy Preview */}
             {isWorkbuddyMode ? (
               <div className="my-auto space-y-3">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 px-0.5">
-                    <span className="truncate text-[11px] font-medium text-[#6e6e73] dark:text-[#a1a1a6]">
-                      {t("oioiAccount.workbuddyModelLabel")}
-                    </span>
-                    <span className="shrink-0 text-[11px] text-[#86868b]">
-                      {t("oioiAccount.comingSoonTag")}
-                    </span>
-                  </div>
+                <div
+                  className="model-selector-card overflow-hidden rounded-[20px]"
+                  data-accent="indigo"
+                >
                   <button
                     type="button"
                     onClick={() =>
                       toast.info(t("oioiAccount.workbuddyComingSoonToast"))
                     }
-                    className="apple-inner-card flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left transition-colors hover:border-indigo-400/50 dark:hover:border-indigo-400/40"
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-black/[0.015] dark:hover:bg-white/[0.025]"
                   >
-                    <span className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <ModelBrandBadge modelId="claude-sonnet-4" size="md" />
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="truncate text-[13.5px] font-bold tracking-tight text-[#111827] dark:text-white">
+                            {t("oioiAccount.workbuddyModelPlaceholder")}
+                          </span>
+                          <span className="shrink-0 rounded-md border border-indigo-200/70 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-indigo-700 dark:border-indigo-500/25 dark:bg-indigo-500/15 dark:text-indigo-300">
+                            {t("oioiAccount.comingSoonShort")}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-[11px] text-[#6e6e73] dark:text-gray-400">
+                          {t("oioiAccount.workbuddyModelLabel")}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-black/[0.04] text-[#52525b] dark:bg-white/[0.07] dark:text-gray-300">
                       <Sparkles
-                        className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400"
+                        className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400"
                         strokeWidth={2}
-                        aria-hidden="true"
                       />
-                      <span className="truncate text-xs font-medium text-[#52525b] dark:text-gray-300">
-                        {t("oioiAccount.workbuddyModelPlaceholder")}
-                      </span>
-                    </span>
-                    <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
-                      {t("oioiAccount.comingSoonShort")}
                     </span>
                   </button>
+                  <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f6f8fb]/85 px-3.5 py-2 dark:border-white/[0.06] dark:bg-black/25">
+                    <span className="truncate text-[11px] font-medium text-[#6e6e73] dark:text-gray-400">
+                      {t("oioiAccount.comingSoonTag")}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -3511,130 +3696,385 @@ export function OiOiAccountPanel({
               </div>
             ) : (
               <div className="my-auto space-y-3">
-                {/* 1. Full-Width Model Selector + Edit Model (Extended Only) + Inline Extended Mode Toggle */}
-                <div data-tour="oioi-model-selector" className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 px-0.5">
-                    <span
-                      title={t("oioiAccount.modelConfigLabel")}
-                      className="truncate text-[11px] font-medium text-[#6e6e73] dark:text-[#a1a1a6]"
-                    >
-                      {t("oioiAccount.defaultModelShort")}
-                    </span>
-                    <span className="shrink-0 font-mono text-[11px] text-[#86868b]">
-                      {configuredCatalogCount > 0
-                        ? t("oioiAccount.modelConfigCount", {
-                            count: configuredCatalogCount,
-                          })
-                        : t("oioiAccount.modelConfigDefaultBadge")}
-                    </span>
-                  </div>
-
-                  <div className="apple-inner-card flex min-h-[44px] w-full items-center justify-between gap-1.5 rounded-xl px-3 py-2 sm:gap-2 sm:px-3.5">
-                    <button
-                      type="button"
-                      onClick={() => setModelConfigOpen(true)}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
-                    >
-                      <ChevronDown
-                        className="h-3.5 w-3.5 shrink-0 text-[#86868b]"
-                        strokeWidth={2}
-                      />
-                      <span className="truncate font-mono text-[13px] font-semibold text-[#1d1d1f] dark:text-white">
-                        {effectiveCurrentModel ||
-                          t("oioiAccount.defaultModelPlaceholder")}
-                      </span>
-                    </button>
-
-                    {isExtendedMode ? (
-                      <button
-                        type="button"
-                        onClick={() => setModelConfigOpen(true)}
-                        className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500/10 dark:text-blue-400 sm:px-2 sm:text-xs"
+                {/* 1. Premium Model Selector Card + Floating Upward Picker + Integrated Utility Strip */}
+                <div data-tour="oioi-model-selector">
+                  <PopoverPrimitive.Root
+                    open={modelPickerOpen}
+                    onOpenChange={(nextOpen) => {
+                      setModelPickerOpen(nextOpen);
+                      if (!nextOpen) {
+                        setModelPickerQuery("");
+                      }
+                    }}
+                  >
+                    <PopoverPrimitive.Anchor asChild>
+                      <div
+                        data-accent="emerald"
+                        data-state={modelPickerOpen ? "open" : "closed"}
+                        className="model-selector-card overflow-hidden rounded-[20px]"
                       >
-                        <Pencil
-                          className="h-3 w-3 shrink-0"
-                          strokeWidth={2.2}
-                        />
-                        <span>{t("oioiAccount.modelConfigAddPill")}</span>
-                      </button>
-                    ) : null}
+                        {/* Upper Trigger Area */}
+                        <PopoverPrimitive.Trigger asChild>
+                          <button
+                            type="button"
+                            data-testid="codex-model-selector-trigger"
+                            aria-expanded={modelPickerOpen}
+                            className="flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-black/[0.015] dark:hover:bg-white/[0.025]"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <ModelBrandBadge
+                                modelId={effectiveCurrentModel || "gpt"}
+                                pricingIcon={
+                                  effectiveCurrentModel
+                                    ? pricingLookup.get(
+                                        effectiveCurrentModel.toLowerCase(),
+                                      )?.item.icon
+                                    : undefined
+                                }
+                                vendorName={
+                                  effectiveCurrentModel
+                                    ? activeModelPresentation.vendorName
+                                    : "OpenAI"
+                                }
+                                ownerBy={
+                                  effectiveCurrentModel
+                                    ? pricingLookup.get(
+                                        effectiveCurrentModel.toLowerCase(),
+                                      )?.item.ownerBy
+                                    : undefined
+                                }
+                                size="md"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <span className="truncate font-mono text-[14px] font-extrabold tracking-tight text-[#111827] dark:text-white">
+                                    {effectiveCurrentModel ||
+                                      t("oioiAccount.defaultModelPlaceholder")}
+                                  </span>
+                                  {effectiveCurrentModel ? (
+                                    <span className="shrink-0 whitespace-nowrap rounded-md border border-emerald-200/70 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                      {t("oioiAccount.modelPickerDefaultTag")}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div
+                                  title={activeModelPresentation.description}
+                                  className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-[#6e6e73] dark:text-gray-400"
+                                >
+                                  <span className="truncate">
+                                    {activeModelPresentation.description}
+                                  </span>
+                                  {activeModelPresentation.contextLabel ? (
+                                    <>
+                                      <span className="shrink-0 text-gray-300 dark:text-gray-600">
+                                        ·
+                                      </span>
+                                      <span className="shrink-0 whitespace-nowrap font-mono text-[10.5px] font-semibold text-[#52525b] dark:text-gray-300">
+                                        {activeModelPresentation.contextLabel}
+                                      </span>
+                                    </>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-black/[0.04] text-[#52525b] dark:bg-white/[0.07] dark:text-gray-300">
+                              <ChevronUp
+                                className="model-chevron h-4 w-4"
+                                strokeWidth={2.1}
+                              />
+                            </span>
+                          </button>
+                        </PopoverPrimitive.Trigger>
 
-                    <span
-                      aria-hidden="true"
-                      className="h-5 w-px shrink-0 bg-black/[0.07] dark:bg-white/10"
-                    />
+                        {/* Integrated Utility Strip (sibling of Trigger, no nested buttons) */}
+                        <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f6f8fb]/85 px-3.5 py-2 dark:border-white/[0.06] dark:bg-black/25">
+                          <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#6e6e73] dark:text-gray-400">
+                            <span
+                              title={t("oioiAccount.modelConfigLabel")}
+                              className="truncate"
+                            >
+                              {t("oioiAccount.defaultModelShort")}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="shrink-0 text-gray-300 dark:text-gray-600"
+                            >
+                              ·
+                            </span>
+                            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-[#86868b]">
+                              {configuredCatalogCount > 0
+                                ? t("oioiAccount.modelConfigCount", {
+                                    count: configuredCatalogCount,
+                                  })
+                                : t("oioiAccount.modelConfigDefaultBadge")}
+                            </span>
+                          </div>
 
-                    <HoverTip content={t("oioiAccount.extendedModeToggleTip")}>
-                      <button
-                        type="button"
-                        data-testid="codex-extended-mode-toggle"
-                        aria-pressed={isExtendedMode}
-                        aria-busy={extendedModePending || undefined}
-                        disabled={extendedModePending || !onToggleExtendedMode}
-                        onClick={() =>
-                          void onToggleExtendedMode?.(!isExtendedMode)
-                        }
-                        className={cn(
-                          "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border py-1 pl-2 pr-1.5 text-xs transition-all sm:pl-2.5",
-                          extendedModePending
-                            ? "cursor-wait border-emerald-300/85 bg-emerald-50/90 font-semibold text-emerald-700 shadow-[0_0_0_2px_rgba(16,185,129,0.12)] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
-                            : cn(
-                                "cursor-pointer disabled:pointer-events-none disabled:opacity-55",
-                                isExtendedMode
-                                  ? "border-emerald-200/80 bg-emerald-50/85 font-semibold text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
-                                  : "border-black/[0.08] bg-[#f3f4f6] font-medium text-[#52525b] hover:bg-[#e9ebef] dark:border-white/10 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/10",
-                              ),
-                        )}
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {isExtendedMode ? (
+                              <button
+                                type="button"
+                                onClick={() => setModelConfigOpen(true)}
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500/10 dark:text-blue-400 sm:px-2"
+                              >
+                                <Pencil
+                                  className="h-3 w-3 shrink-0"
+                                  strokeWidth={2.2}
+                                />
+                                <span>
+                                  {t("oioiAccount.modelConfigAddPill")}
+                                </span>
+                              </button>
+                            ) : null}
+
+                            <HoverTip
+                              content={t("oioiAccount.extendedModeToggleTip")}
+                            >
+                              <button
+                                type="button"
+                                data-testid="codex-extended-mode-toggle"
+                                aria-pressed={isExtendedMode}
+                                aria-busy={extendedModePending || undefined}
+                                disabled={
+                                  extendedModePending || !onToggleExtendedMode
+                                }
+                                onClick={() =>
+                                  void onToggleExtendedMode?.(!isExtendedMode)
+                                }
+                                className={cn(
+                                  "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border py-1 pl-2 pr-1.5 text-[11px] transition-all",
+                                  extendedModePending
+                                    ? "cursor-wait border-emerald-300/85 bg-emerald-50/90 font-semibold text-emerald-700 shadow-[0_0_0_2px_rgba(16,185,129,0.12)] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                    : cn(
+                                        "cursor-pointer disabled:pointer-events-none disabled:opacity-55",
+                                        isExtendedMode
+                                          ? "border-emerald-200/80 bg-emerald-50/90 font-semibold text-emerald-700 hover:bg-emerald-100/70 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+                                          : "border-black/[0.08] bg-[#f3f4f6] font-medium text-[#52525b] hover:bg-[#e9ebef] dark:border-white/10 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/10",
+                                      ),
+                                )}
+                              >
+                                {extendedModePending ? (
+                                  <Loader2
+                                    data-testid="codex-extended-mode-spinner"
+                                    className="h-3 w-3 shrink-0 animate-spin text-emerald-600 dark:text-emerald-400"
+                                    strokeWidth={2.2}
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Share2
+                                    className={cn(
+                                      "h-3 w-3 shrink-0",
+                                      isExtendedMode
+                                        ? "text-emerald-600 dark:text-emerald-400"
+                                        : "text-gray-400",
+                                    )}
+                                    strokeWidth={1.9}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span>
+                                  {extendedModePending
+                                    ? t("oioiAccount.extendedModeSwitching")
+                                    : t("oioiAccount.extendedModeShort")}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className={cn(
+                                    "relative h-3.5 w-6 shrink-0 rounded-full transition-colors",
+                                    extendedModePending
+                                      ? "animate-pulse bg-emerald-400/80 dark:bg-emerald-500/50"
+                                      : isExtendedMode
+                                        ? "bg-emerald-500"
+                                        : "bg-[#d1d5db] dark:bg-[#3f3f46]",
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      "absolute left-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-white shadow-sm transition-transform duration-200",
+                                      extendedModePending
+                                        ? "translate-x-1"
+                                        : isExtendedMode
+                                          ? "translate-x-2.5"
+                                          : "translate-x-0",
+                                    )}
+                                  />
+                                </span>
+                              </button>
+                            </HoverTip>
+                          </div>
+                        </div>
+                      </div>
+                    </PopoverPrimitive.Anchor>
+
+                    <PopoverPrimitive.Portal>
+                      <PopoverPrimitive.Content
+                        data-testid="codex-model-picker-menu"
+                        side="top"
+                        align="start"
+                        sideOffset={8}
+                        collisionPadding={16}
+                        className="z-50 w-[var(--radix-popover-anchor-width)] overflow-hidden rounded-[20px] border border-black/[0.09] bg-white/95 shadow-[0_-18px_46px_-10px_rgba(15,23,42,0.22),0_-4px_16px_-6px_rgba(15,23,42,0.10)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#1a1f2e]/95 dark:shadow-[0_-22px_52px_-12px_rgba(0,0,0,0.68),0_0_0_1px_rgba(255,255,255,0.08)]"
                       >
-                        {extendedModePending ? (
-                          <Loader2
-                            data-testid="codex-extended-mode-spinner"
-                            className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-600 dark:text-emerald-400"
-                            strokeWidth={2.2}
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Share2
-                            className={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              isExtendedMode
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-gray-400",
-                            )}
-                            strokeWidth={1.9}
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span>
-                          {extendedModePending
-                            ? t("oioiAccount.extendedModeSwitching")
-                            : t("oioiAccount.extendedModeShort")}
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "relative h-4 w-7 shrink-0 rounded-full transition-colors",
-                            extendedModePending
-                              ? "animate-pulse bg-emerald-400/80 dark:bg-emerald-500/50"
-                              : isExtendedMode
-                                ? "bg-emerald-500"
-                                : "bg-[#d1d5db] dark:bg-[#3f3f46]",
+                        {/* Search Input */}
+                        <div className="border-b border-black/[0.05] p-2.5 dark:border-white/[0.07]">
+                          <div className="flex items-center gap-2 rounded-xl border border-transparent bg-[#f3f5f9] px-2.5 py-1.5 transition-colors focus-within:border-emerald-400/60 dark:bg-white/[0.06]">
+                            <Search className="h-3.5 w-3.5 shrink-0 text-gray-400" />
+                            <input
+                              type="text"
+                              value={modelPickerQuery}
+                              onChange={(e) =>
+                                setModelPickerQuery(e.target.value)
+                              }
+                              placeholder={t(
+                                "oioiAccount.modelPickerSearchPlaceholder",
+                              )}
+                              autoComplete="off"
+                              className="w-full bg-transparent text-xs text-[#111827] placeholder:text-[#9ca3af] focus:outline-none dark:text-white"
+                            />
+                            {modelPickerQuery ? (
+                              <button
+                                type="button"
+                                onClick={() => setModelPickerQuery("")}
+                                aria-label={t(
+                                  "oioiAccount.modelConfigSearchClear",
+                                )}
+                                className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-400 hover:bg-black/[0.06] hover:text-gray-600 dark:hover:bg-white/10 dark:hover:text-white"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {/* Model List */}
+                        <div className="max-h-[240px] space-y-1 overflow-y-auto p-1.5">
+                          {filteredPickerModels.length === 0 ? (
+                            <div className="py-6 text-center text-[11px] text-[#8e8e93] dark:text-gray-400">
+                              {t("oioiAccount.modelPickerEmpty")}
+                            </div>
+                          ) : (
+                            filteredPickerModels.map((item) => {
+                              const isActive = item.isDefault;
+                              const isSwitchingThis =
+                                switchingModelId === item.modelId;
+                              const pricingEntry = pricingLookup.get(
+                                item.modelId.toLowerCase(),
+                              );
+                              return (
+                                <button
+                                  key={item.modelId}
+                                  type="button"
+                                  data-testid={`model-picker-item-${item.modelId}`}
+                                  disabled={Boolean(switchingModelId)}
+                                  onClick={() =>
+                                    void handleQuickSelectModel(item.modelId)
+                                  }
+                                  className={cn(
+                                    "flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[14px] border px-2.5 py-2 text-left transition-all disabled:opacity-60",
+                                    isActive
+                                      ? "border-emerald-300/70 bg-emerald-50/85 dark:border-emerald-500/35 dark:bg-emerald-500/15"
+                                      : "border-transparent hover:bg-black/[0.035] dark:hover:bg-white/[0.05]",
+                                  )}
+                                >
+                                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                    <ModelBrandBadge
+                                      modelId={item.modelId}
+                                      pricingIcon={pricingEntry?.item.icon}
+                                      vendorName={item.vendorName}
+                                      ownerBy={pricingEntry?.item.ownerBy}
+                                      size="sm"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex min-w-0 items-center gap-1.5">
+                                        <span
+                                          className={cn(
+                                            "truncate font-mono text-xs font-bold",
+                                            isActive
+                                              ? "text-emerald-800 dark:text-emerald-200"
+                                              : "text-[#111827] dark:text-white",
+                                          )}
+                                        >
+                                          {item.modelId}
+                                        </span>
+                                        {item.tag ? (
+                                          <span className="shrink-0 whitespace-nowrap rounded bg-black/[0.05] px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-[#52525b] dark:bg-white/10 dark:text-gray-300">
+                                            {item.tag}
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      <p
+                                        title={item.description}
+                                        className="mt-0.5 truncate text-[10.5px] text-[#6e6e73] dark:text-gray-400"
+                                      >
+                                        {item.description}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    {item.contextLabel ? (
+                                      <span className="font-mono text-[10px] font-semibold text-[#8e8e93] dark:text-gray-400">
+                                        {item.contextLabel}
+                                      </span>
+                                    ) : null}
+                                    {isSwitchingThis ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />
+                                    ) : isActive ? (
+                                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
+                                        <Check
+                                          className="h-2.5 w-2.5"
+                                          strokeWidth={3}
+                                        />
+                                      </span>
+                                    ) : (
+                                      <span className="h-4 w-4" />
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })
                           )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-200",
-                              extendedModePending
-                                ? "translate-x-1.5"
-                                : isExtendedMode
-                                  ? "translate-x-3"
-                                  : "translate-x-0",
-                            )}
-                          />
-                        </span>
-                      </button>
-                    </HoverTip>
-                  </div>
+                        </div>
+
+                        {/* Footer */}
+                        <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f7f8fc] px-2.5 py-1.5 text-[11px] dark:border-white/[0.07] dark:bg-[#131722]">
+                          {isExtendedMode ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModelPickerOpen(false);
+                                setModelPickerQuery("");
+                                setModelConfigOpen(true);
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 font-semibold text-blue-600 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/15"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span>{t("oioiAccount.modelConfigAddPill")}</span>
+                            </button>
+                          ) : (
+                            <>
+                              <span className="truncate px-1 text-[10.5px] text-[#8e8e93] dark:text-gray-400">
+                                {t("oioiAccount.modelPickerExtendedHint")}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModelPickerOpen(false);
+                                  setModelPickerQuery("");
+                                  setModelConfigOpen(true);
+                                }}
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 font-semibold text-blue-600 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/15"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>
+                                  {t("oioiAccount.modelPickerManageModels")}
+                                </span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </PopoverPrimitive.Content>
+                    </PopoverPrimitive.Portal>
+                  </PopoverPrimitive.Root>
                 </div>
 
                 {/* 2. Quiet Inline Feature Switch & Tutorial Entry */}

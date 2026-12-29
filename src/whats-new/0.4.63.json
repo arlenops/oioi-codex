@@ -1,0 +1,15 @@
+{
+  "version": "0.4.63",
+  "items": [
+    {
+      "type": "improve",
+      "zh": "升级首页模型选择器：展示真实品牌 Logo、简介与上下文，支持搜索快速切换",
+      "en": "Upgraded home model selector with real brand logos, descriptions, search, and quick switching"
+    },
+    {
+      "type": "improve",
+      "zh": "模型配置弹窗与模型广场同步升级，统一展示真实厂商图标与模型简介",
+      "en": "Synced real vendor logos and model descriptions across model configuration and Model Plaza"
+    }
+  ]
+}

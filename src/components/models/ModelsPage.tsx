@@ -19,6 +19,9 @@ import {
   type OiOiPricingModelItem,
 } from "@/lib/api/oioiAccount";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ProviderIcon } from "@/components/ProviderIcon";
+import { ModelBrandBadge } from "@/components/oioi/ModelBrandBadge";
+import { resolveModelBrandIcon } from "@/components/oioi/modelVisualMeta";
 import { handleDesktopLaunchOutcome } from "@/components/oioi/desktopLaunchFeedback";
 import { IS_AGENT_EDITION } from "@/config/edition";
 import { toast } from "@/lib/toast";
@@ -440,6 +443,9 @@ export function ModelsPage({ onModelChanged, onGoHome }: ModelsPageProps) {
                 {pricing.vendors.map((vendor) => {
                   const count = vendorCounts.get(vendor.id) ?? 0;
                   const active = selectedVendorId === vendor.id;
+                  const vendorVisual = resolveModelBrandIcon("", {
+                    vendorName: vendor.name,
+                  });
                   return (
                     <button
                       key={vendor.id}
@@ -452,12 +458,21 @@ export function ModelsPage({ onModelChanged, onGoHome }: ModelsPageProps) {
                           : "bg-[#f4f4f2] text-[#525252] hover:bg-black/[0.08] dark:bg-[#222222] dark:text-[#c4c4c4] dark:hover:bg-white/[0.12]",
                       )}
                     >
-                      <span
-                        className={cn(
-                          "h-1.5 w-1.5 rounded-full",
-                          vendorDotClass(vendor.name),
-                        )}
-                      />
+                      {vendorVisual.iconName ? (
+                        <ProviderIcon
+                          icon={vendorVisual.iconName}
+                          name={vendor.name}
+                          size={14}
+                          showFallback={false}
+                        />
+                      ) : (
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 rounded-full",
+                            vendorDotClass(vendor.name),
+                          )}
+                        />
+                      )}
                       <span>
                         {t("modelsPage.vendorItem", {
                           name: vendor.name,
@@ -670,39 +685,42 @@ export function ModelsPage({ onModelChanged, onGoHome }: ModelsPageProps) {
                   )}
                 >
                   <div>
-                    {/* Top Row: Name + Copy + Active Pill */}
+                    {/* Top Row: Brand Logo + Name + Copy + Active Pill */}
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "h-2 w-2 shrink-0 rounded-full",
-                              vendorDotClass(vendorName),
-                            )}
-                          />
-                          <h3
-                            title={model.modelName}
-                            className="m-0 truncate font-mono text-sm font-semibold text-[#0d0d0d] dark:text-white"
-                          >
-                            {model.modelName}
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopyModelName(model.modelName)
-                            }
-                            title={t("modelsPage.copyModelName")}
-                            aria-label={t("modelsPage.copyModelName")}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#888] transition-colors hover:bg-black/[0.05] hover:text-[#0d0d0d] dark:hover:bg-white/[0.08] dark:hover:text-white"
-                          >
-                            <Copy className="h-3 w-3" />
-                          </button>
-                        </div>
-                        {vendorName && (
-                          <div className="text-[11px] font-medium text-[#6e6e6e] dark:text-[#999]">
-                            {vendorName}
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <ModelBrandBadge
+                          modelId={model.modelName}
+                          pricingIcon={model.icon}
+                          vendorName={vendorName}
+                          ownerBy={model.ownerBy}
+                          size="sm"
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <h3
+                              title={model.modelName}
+                              className="m-0 truncate font-mono text-sm font-semibold text-[#0d0d0d] dark:text-white"
+                            >
+                              {model.modelName}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyModelName(model.modelName)
+                              }
+                              title={t("modelsPage.copyModelName")}
+                              aria-label={t("modelsPage.copyModelName")}
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#888] transition-colors hover:bg-black/[0.05] hover:text-[#0d0d0d] dark:hover:bg-white/[0.08] dark:hover:text-white"
+                            >
+                              <Copy className="h-3 w-3" />
+                            </button>
                           </div>
-                        )}
+                          {vendorName && (
+                            <div className="text-[11px] font-medium text-[#6e6e6e] dark:text-[#999]">
+                              {vendorName}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {isActive ? (

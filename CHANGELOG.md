@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.63] - 2026-12-29
+
+### Improved
+
+- **Home model selector UI upgrade with real brand SVGs & model metadata**: Added [modelVisualMeta.ts](src/components/oioi/modelVisualMeta.ts) and [ModelBrandBadge.tsx](src/components/oioi/ModelBrandBadge.tsx) mapping major model families strictly to verified extracted official SVG icons in `src/icons/extracted/`, preferring sanitized `/api/pricing` descriptions with objective per-family fallback copy and real context window labels; added TTL-cached, in-flight-deduplicated pricing helpers in [oioiModelPlazaSync.ts](src/components/oioi/oioiModelPlazaSync.ts); upgraded the Codex selector in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) to an upward floating Radix `Popover` with search filtering, quick switching (`setModel` + restart reminder), integrated utility strip (**Edit models** + **Extended Mode** toggle), and upgraded the WorkBuddy preview card with styles in [index.css](src/index.css) and aligned copy in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json).
+- **Model configuration modal & Model Plaza visual sync**: Updated [OiOiModelConfigDialog.tsx](src/components/oioi/OiOiModelConfigDialog.tsx) with unified `ModelBrandBadge` rows, context badges, single-line descriptions (full tooltip on hover), and description/vendor search matching; updated [ModelsPage.tsx](src/components/models/ModelsPage.tsx) to display real vendor icons in filter pills and `ModelBrandBadge` on model cards.
+
+### Fixed
+
+- **Test coverage**: Added unit tests in [modelVisualMeta.test.ts](tests/components/modelVisualMeta.test.ts), updated selector assertions in [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx), and aligned the 2 stale assertions in [OiOiModelConfigDialog.test.tsx](tests/components/OiOiModelConfigDialog.test.tsx) with `openCodexRestartReminder`.
+
 ## [0.4.62] - 2026-12-28
 
 ### Fixed

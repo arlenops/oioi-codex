@@ -62,7 +62,55 @@ const PRICING_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedBootstrapContext: CachedOiOiModelSyncContext = {};
 let cachedPricing: { data: OiOiModelPricingView; fetchedAt: number } | null =
   null;
+let inFlightPricingPromise: Promise<OiOiModelPricingView | null> | null = null;
 let latestSyncSeq = 0;
+
+export function peekCachedOiOiModelPricing(): OiOiModelPricingView | null {
+  if (
+    cachedPricing &&
+    Date.now() - cachedPricing.fetchedAt < PRICING_CACHE_TTL_MS
+  ) {
+    return cachedPricing.data;
+  }
+  return cachedPricing?.data ?? null;
+}
+
+export async function getCachedOiOiModelPricing(options?: {
+  force?: boolean;
+}): Promise<OiOiModelPricingView | null> {
+  if (typeof oioiAccountApi?.listModelPricing !== "function") {
+    return null;
+  }
+  if (
+    !options?.force &&
+    cachedPricing &&
+    Date.now() - cachedPricing.fetchedAt < PRICING_CACHE_TTL_MS
+  ) {
+    return cachedPricing.data;
+  }
+  if (inFlightPricingPromise && !options?.force) {
+    return inFlightPricingPromise;
+  }
+
+  const requestSeq = latestSyncSeq;
+  const promise = oioiAccountApi
+    .listModelPricing()
+    .then((data) => {
+      if (requestSeq === latestSyncSeq && data) {
+        cachedPricing = { data, fetchedAt: Date.now() };
+      }
+      return data ?? null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (inFlightPricingPromise === promise) {
+        inFlightPricingPromise = null;
+      }
+    });
+
+  inFlightPricingPromise = promise;
+  return promise;
+}
 
 export function setOiOiModelSyncContext(
   next: CachedOiOiModelSyncContext,
@@ -88,6 +136,7 @@ export function setOiOiModelSyncContext(
 export function clearOiOiModelSyncContext(): void {
   cachedBootstrapContext = {};
   cachedPricing = null;
+  inFlightPricingPromise = null;
   latestSyncSeq += 1;
 }
 

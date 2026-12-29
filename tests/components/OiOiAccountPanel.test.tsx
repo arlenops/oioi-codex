@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn<() => Promise<OiOiStatusView>>(),
   listPlans: vi.fn<() => Promise<OiOiCodexPlansView>>(),
   listModelPricing: vi.fn<() => Promise<OiOiModelPricingView>>(),
+  setModel: vi.fn<(model: string) => Promise<string>>(),
   saveModelConfig:
     vi.fn<
       (request: OiOiSaveModelConfigRequest) => Promise<OiOiSaveModelConfigView>
@@ -113,7 +114,7 @@ vi.mock("@/lib/api/oioiAccount", () => ({
     createDesktopZhOrder: mocks.createDesktopZhOrder,
     login: mocks.login,
     logout: vi.fn(),
-    setModel: vi.fn(),
+    setModel: mocks.setModel,
     fetchModels: vi.fn(),
     saveModelConfig: mocks.saveModelConfig,
     openDesktopApp: mocks.openDesktopApp,
@@ -469,6 +470,7 @@ describe("OiOiAccountPanel", () => {
     });
     mocks.login.mockResolvedValue(makeBootstrap());
     mocks.bootstrap.mockResolvedValue(makeBootstrap());
+    mocks.setModel.mockImplementation(async (model: string) => model);
     mocks.status.mockResolvedValue(makeStatus());
     mocks.listPlans.mockResolvedValue({
       items: [],
@@ -732,10 +734,14 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.getByRole("button", { name: "oioiAccount.quickGuideButton" }),
     ).toBeInTheDocument();
-    const modelConfigButton = screen.getByRole("button", {
-      name: /gpt-6-sol/,
-    });
+    const modelConfigButton = screen.getByTestId(
+      "codex-model-selector-trigger",
+    );
     expect(modelConfigButton).toBeInTheDocument();
+    expect(modelConfigButton).toHaveTextContent(/gpt-6-sol/);
+    expect(
+      modelConfigButton.querySelector('[data-model-brand-icon="openai"]'),
+    ).toBeInTheDocument();
     expect(
       screen.getByText("oioiAccount.modelConfigDefaultBadge"),
     ).toBeInTheDocument();
@@ -743,6 +749,12 @@ describe("OiOiAccountPanel", () => {
       screen.queryByText("oioiAccount.modelConfigAddPill"),
     ).not.toBeInTheDocument();
     fireEvent.click(modelConfigButton);
+    expect(screen.getByTestId("codex-model-picker-menu")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "oioiAccount.modelPickerManageModels",
+      }),
+    );
     expect(screen.getByTestId("oioi-model-config-dialog")).toBeInTheDocument();
 
     fireEvent.click(
@@ -766,8 +778,10 @@ describe("OiOiAccountPanel", () => {
       />,
     );
     await flushTimers();
+    const catalogTrigger = screen.getByTestId("codex-model-selector-trigger");
+    expect(catalogTrigger).toHaveTextContent(/gemini-4-carbon/);
     expect(
-      screen.getByRole("button", { name: /gemini-4-carbon/ }),
+      catalogTrigger.querySelector('[data-model-brand-icon="gemini"]'),
     ).toBeInTheDocument();
     expect(
       screen.getByText("oioiAccount.modelConfigCount:3"),
@@ -775,6 +789,29 @@ describe("OiOiAccountPanel", () => {
     expect(
       screen.getByText("oioiAccount.modelConfigAddPill"),
     ).toBeInTheDocument();
+
+    // 打开浮层，校验真实品牌 Logo、搜索过滤与快速切换模型
+    fireEvent.click(catalogTrigger);
+    const pickerMenu = screen.getByTestId("codex-model-picker-menu");
+    expect(pickerMenu).toBeInTheDocument();
+    expect(
+      pickerMenu.querySelector('[data-model-brand-icon="claude"]'),
+    ).toBeInTheDocument();
+
+    const searchInput = pickerMenu.querySelector('input[type="text"]');
+    expect(searchInput).not.toBeNull();
+    fireEvent.change(searchInput!, { target: { value: "claude" } });
+    expect(
+      screen.getByTestId("model-picker-item-claude-opus-5-5"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("model-picker-item-gpt-6-astra"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("model-picker-item-claude-opus-5-5"));
+    await flushTimers();
+    expect(mocks.setModel).toHaveBeenCalledWith("claude-opus-5-5");
+    expect(getCodexRestartReminder()).not.toBeNull();
     unmountCatalog();
   });
 

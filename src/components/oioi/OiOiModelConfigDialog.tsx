@@ -42,6 +42,12 @@ import {
   sameModelIdSet,
   type ModelConfigOption,
 } from "@/components/oioi/modelConfigUtils";
+import { ModelBrandBadge } from "@/components/oioi/ModelBrandBadge";
+import {
+  buildPricingModelLookup,
+  resolveModelPresentation,
+} from "@/components/oioi/modelVisualMeta";
+import { peekCachedOiOiModelPricing } from "@/components/oioi/oioiModelPlazaSync";
 
 export interface OiOiModelConfigDialogProps {
   open: boolean;
@@ -108,7 +114,7 @@ export function OiOiModelConfigDialog({
   appMode,
   onSaved,
 }: OiOiModelConfigDialogProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const [searchTerm, setSearchTerm] = useState("");
   const [upstreamModels, setUpstreamModels] = useState<string[]>([]);
@@ -363,24 +369,59 @@ export function OiOiModelConfigDialog({
     groups.defaultCodexIds,
   ]);
 
+  const pricingLookup = useMemo(
+    () =>
+      buildPricingModelLookup(lastPricingView ?? peekCachedOiOiModelPricing()),
+    [lastPricingView],
+  );
+
+  const catalogEntryMap = useMemo(() => {
+    const map = new Map<string, CodexCatalogModel>();
+    for (const entry of managedCatalogEntries ?? []) {
+      const id = entry.model?.trim();
+      if (id) map.set(id, entry);
+    }
+    return map;
+  }, [managedCatalogEntries]);
+
+  const getOptionPresentation = useCallback(
+    (modelId: string) =>
+      resolveModelPresentation({
+        modelId,
+        catalogEntry: catalogEntryMap.get(modelId),
+        pricingEntry: pricingLookup.get(modelId.toLowerCase()),
+        lang: i18n.language,
+        baseUrl: managedBaseUrl,
+      }),
+    [catalogEntryMap, pricingLookup, i18n.language, managedBaseUrl],
+  );
+
   const query = searchTerm.trim().toLowerCase();
+  const matchesOptionQuery = useCallback(
+    (item: ModelConfigOption) => {
+      if (!query) return true;
+      if (item.id.toLowerCase().includes(query)) return true;
+      const pres = getOptionPresentation(item.id);
+      return (
+        pres.description.toLowerCase().includes(query) ||
+        pres.vendorName.toLowerCase().includes(query)
+      );
+    },
+    [query, getOptionPresentation],
+  );
   const visibleCodexModels = useMemo(
     () =>
       query
-        ? groups.codexModels.filter((item) =>
-            item.id.toLowerCase().includes(query),
-          )
+        ? groups.codexModels.filter(matchesOptionQuery)
         : groups.codexModels,
-    [groups.codexModels, query],
+    [groups.codexModels, query, matchesOptionQuery],
   );
   const visibleExtendedModels = useMemo(
     () =>
       query
-        ? groups.extendedModels.filter((item) =>
-            item.id.toLowerCase().includes(query),
-          )
+        ? groups.extendedModels.filter(matchesOptionQuery)
         : groups.extendedModels,
-    [groups.extendedModels, query],
+    [groups.extendedModels, query, matchesOptionQuery],
   );
 
   const unavailableSelectedIds = useMemo(
@@ -795,6 +836,8 @@ export function OiOiModelConfigDialog({
   const renderOptionRow = (option: ModelConfigOption) => {
     const isChecked = selectedIds.has(option.id);
     const isDefault = effectiveDefault === option.id;
+    const presentation = getOptionPresentation(option.id);
+    const pricingEntry = pricingLookup.get(option.id.toLowerCase());
     return (
       <div
         key={option.id}
@@ -810,39 +853,61 @@ export function OiOiModelConfigDialog({
             onCheckedChange={() => toggleModel(option.id)}
             aria-label={option.id}
           />
-          <span className="truncate font-mono text-[12.5px] font-medium text-fg-1">
-            {option.id}
-          </span>
-          {isDefault ? (
-            <Badge
-              variant="outline"
-              className="shrink-0 border-zinc-900/25 bg-zinc-900 text-[10px] text-white dark:border-white/30 dark:bg-white dark:text-zinc-950"
+          <ModelBrandBadge
+            modelId={option.id}
+            pricingIcon={pricingEntry?.item.icon}
+            vendorName={presentation.vendorName}
+            ownerBy={pricingEntry?.item.ownerBy}
+            size="sm"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="truncate font-mono text-[12.5px] font-semibold text-fg-1">
+                {option.id}
+              </span>
+              {presentation.contextLabel ? (
+                <span className="shrink-0 rounded bg-black/[0.05] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-fg-2 dark:bg-white/10">
+                  {presentation.contextLabel}
+                </span>
+              ) : null}
+              {isDefault ? (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 border-zinc-900/25 bg-zinc-900 text-[10px] text-white dark:border-white/30 dark:bg-white dark:text-zinc-950"
+                >
+                  {t("oioiAccount.modelConfigBadgeDefault", {
+                    defaultValue: "默认",
+                  })}
+                </Badge>
+              ) : null}
+              {option.unavailableInGroup ? (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300"
+                >
+                  {t("oioiAccount.modelConfigBadgeUnavailable", {
+                    defaultValue: "当前分组不可用",
+                  })}
+                </Badge>
+              ) : null}
+              {option.unsupported ? (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 border-destructive/40 bg-destructive/10 text-[10px] text-destructive"
+                >
+                  {t("oioiAccount.modelConfigBadgeUnsupported", {
+                    defaultValue: "非对话模型",
+                  })}
+                </Badge>
+              ) : null}
+            </div>
+            <p
+              title={presentation.description}
+              className="mt-0.5 line-clamp-1 text-[11px] text-fg-2"
             >
-              {t("oioiAccount.modelConfigBadgeDefault", {
-                defaultValue: "默认",
-              })}
-            </Badge>
-          ) : null}
-          {option.unavailableInGroup ? (
-            <Badge
-              variant="outline"
-              className="shrink-0 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300"
-            >
-              {t("oioiAccount.modelConfigBadgeUnavailable", {
-                defaultValue: "当前分组不可用",
-              })}
-            </Badge>
-          ) : null}
-          {option.unsupported ? (
-            <Badge
-              variant="outline"
-              className="shrink-0 border-destructive/40 bg-destructive/10 text-[10px] text-destructive"
-            >
-              {t("oioiAccount.modelConfigBadgeUnsupported", {
-                defaultValue: "非对话模型",
-              })}
-            </Badge>
-          ) : null}
+              {presentation.description}
+            </p>
+          </div>
         </label>
 
         {isDefault ? (

@@ -16,6 +16,10 @@ import type {
   OiOiSaveModelConfigRequest,
   OiOiSaveModelConfigView,
 } from "@/lib/api/oioiAccount";
+import {
+  dismissCodexRestartReminder,
+  getCodexRestartReminder,
+} from "@/utils/codexRestartReminder";
 
 const mocks = vi.hoisted(() => ({
   listModelPricing: vi.fn<() => Promise<OiOiModelPricingView>>(),
@@ -138,6 +142,7 @@ function renderDialog(
 
 describe("OiOiModelConfigDialog", () => {
   beforeEach(() => {
+    dismissCodexRestartReminder();
     mocks.listModelPricing.mockResolvedValue(
       makePricingResponse([
         "gpt-6-sol",
@@ -173,6 +178,7 @@ describe("OiOiModelConfigDialog", () => {
 
   afterEach(() => {
     cleanup();
+    dismissCodexRestartReminder();
     vi.clearAllMocks();
   });
 
@@ -283,9 +289,7 @@ describe("OiOiModelConfigDialog", () => {
       "gemini-4-carbon",
     );
     expect(callArg.catalogModels?.[0].model).toBe("gpt-6-sol");
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      expect.stringContaining("自动开启路由模式"),
-    );
+    expect(getCodexRestartReminder()?.summary).toContain("自动开启路由模式");
   });
 
   it("keeps routing mode when unchecking extended models in route mode", async () => {
@@ -344,9 +348,7 @@ describe("OiOiModelConfigDialog", () => {
       "gpt-5.3-codex",
       "gpt-6-astra",
     ]);
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      expect.stringContaining("切回直连模式"),
-    );
+    expect(getCodexRestartReminder()?.summary).toContain("切回直连模式");
   });
 
   it("shows warning toast when saveModelConfig returns routingError without dropping onSaved", async () => {
