@@ -1127,6 +1127,54 @@ html[data-density="comfortable"] .auth-quota-refresh {
   transform: rotate(180deg);
 }
 
+@keyframes modelDropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modelDropdownInUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.model-dropdown-panel {
+  animation: modelDropdownIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  box-shadow:
+    0 20px 50px -12px rgba(15, 23, 42, 0.22),
+    0 6px 18px -6px rgba(15, 23, 42, 0.1);
+}
+
+.model-dropdown-panel.drop-up {
+  animation: modelDropdownInUp 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  box-shadow:
+    0 -18px 46px -10px rgba(15, 23, 42, 0.22),
+    0 -4px 16px -6px rgba(15, 23, 42, 0.1);
+}
+
+.dark .model-dropdown-panel {
+  box-shadow:
+    0 24px 56px -12px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.dark .model-dropdown-panel.drop-up {
+  box-shadow:
+    0 -22px 52px -12px rgba(0, 0, 0, 0.68),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
 .apple-pill-track {
   background: rgba(15, 23, 42, 0.05);
   -webkit-backdrop-filter: blur(14px);

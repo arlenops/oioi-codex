@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useTranslation } from "react-i18next";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import {
@@ -267,6 +274,11 @@ export function OiOiAccountPanel({
   const [modelConfigOpen, setModelConfigOpen] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [modelPickerQuery, setModelPickerQuery] = useState("");
+  const [modelPickerSide, setModelPickerSide] = useState<"top" | "bottom">(
+    "top",
+  );
+  const [modelPickerWidth, setModelPickerWidth] = useState<number | null>(null);
+  const modelSelectorAnchorRef = useRef<HTMLDivElement | null>(null);
   const [switchingModelId, setSwitchingModelId] = useState<string | null>(null);
   const [pricingView, setPricingView] = useState<OiOiModelPricingView | null>(
     () => peekCachedOiOiModelPricing(),
@@ -3701,14 +3713,27 @@ export function OiOiAccountPanel({
                   <PopoverPrimitive.Root
                     open={modelPickerOpen}
                     onOpenChange={(nextOpen) => {
-                      setModelPickerOpen(nextOpen);
-                      if (!nextOpen) {
+                      if (nextOpen) {
+                        const rect =
+                          modelSelectorAnchorRef.current?.getBoundingClientRect();
+                        if (rect && rect.width > 0) {
+                          setModelPickerWidth(Math.round(rect.width));
+                        }
+                        // Default to opening upward directly above the selector card; only open downward
+                        // if the user scrolled the card so close to the top viewport edge that <180px remain.
+                        const shouldFlipDown = Boolean(
+                          rect && rect.height > 0 && rect.top < 180,
+                        );
+                        setModelPickerSide(shouldFlipDown ? "bottom" : "top");
+                      } else {
                         setModelPickerQuery("");
                       }
+                      setModelPickerOpen(nextOpen);
                     }}
                   >
                     <PopoverPrimitive.Anchor asChild>
                       <div
+                        ref={modelSelectorAnchorRef}
                         data-accent="emerald"
                         data-state={modelPickerOpen ? "open" : "closed"}
                         className="model-selector-card overflow-hidden rounded-[20px]"
@@ -3909,14 +3934,30 @@ export function OiOiAccountPanel({
                     <PopoverPrimitive.Portal>
                       <PopoverPrimitive.Content
                         data-testid="codex-model-picker-menu"
-                        side="top"
+                        side={modelPickerSide}
                         align="start"
                         sideOffset={8}
-                        collisionPadding={16}
-                        className="z-50 w-[var(--radix-popover-anchor-width)] overflow-hidden rounded-[20px] border border-black/[0.09] bg-white/95 shadow-[0_-18px_46px_-10px_rgba(15,23,42,0.22),0_-4px_16px_-6px_rgba(15,23,42,0.10)] backdrop-blur-xl dark:border-white/[0.12] dark:bg-[#1a1f2e]/95 dark:shadow-[0_-22px_52px_-12px_rgba(0,0,0,0.68),0_0_0_1px_rgba(255,255,255,0.08)]"
+                        avoidCollisions={false}
+                        collisionPadding={8}
+                        data-tauri-no-drag
+                        style={
+                          {
+                            width: modelPickerWidth
+                              ? `var(--radix-popover-trigger-width, ${modelPickerWidth}px)`
+                              : "var(--radix-popover-trigger-width)",
+                            maxWidth: "calc(100vw - 24px)",
+                            maxHeight:
+                              "min(312px, var(--radix-popover-content-available-height, 312px))",
+                            WebkitAppRegion: "no-drag",
+                          } as CSSProperties
+                        }
+                        className={cn(
+                          "model-dropdown-panel z-[100] flex flex-col overflow-hidden rounded-[20px] border border-black/[0.09] bg-white outline-none dark:border-white/[0.12] dark:bg-[#1a1f2e]",
+                          modelPickerSide === "top" && "drop-up",
+                        )}
                       >
                         {/* Search Input */}
-                        <div className="border-b border-black/[0.05] p-2.5 dark:border-white/[0.07]">
+                        <div className="shrink-0 border-b border-black/[0.05] p-2.5 dark:border-white/[0.07]">
                           <div className="flex items-center gap-2 rounded-xl border border-transparent bg-[#f3f5f9] px-2.5 py-1.5 transition-colors focus-within:border-emerald-400/60 dark:bg-white/[0.06]">
                             <Search className="h-3.5 w-3.5 shrink-0 text-gray-400" />
                             <input
@@ -3947,7 +3988,7 @@ export function OiOiAccountPanel({
                         </div>
 
                         {/* Model List */}
-                        <div className="max-h-[240px] space-y-1 overflow-y-auto p-1.5">
+                        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5">
                           {filteredPickerModels.length === 0 ? (
                             <div className="py-6 text-center text-[11px] text-[#8e8e93] dark:text-gray-400">
                               {t("oioiAccount.modelPickerEmpty")}
@@ -3970,7 +4011,7 @@ export function OiOiAccountPanel({
                                     void handleQuickSelectModel(item.modelId)
                                   }
                                   className={cn(
-                                    "flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[14px] border px-2.5 py-2 text-left transition-all disabled:opacity-60",
+                                    "flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 rounded-[14px] border px-2.5 py-2 text-left transition-all disabled:opacity-60",
                                     isActive
                                       ? "border-emerald-300/70 bg-emerald-50/85 dark:border-emerald-500/35 dark:bg-emerald-500/15"
                                       : "border-transparent hover:bg-black/[0.035] dark:hover:bg-white/[0.05]",
@@ -3996,7 +4037,13 @@ export function OiOiAccountPanel({
                                         >
                                           {item.modelId}
                                         </span>
-                                        {item.tag ? (
+                                        {isActive ? (
+                                          <span className="shrink-0 whitespace-nowrap rounded bg-emerald-100/90 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                                            {t(
+                                              "oioiAccount.modelPickerDefaultTag",
+                                            )}
+                                          </span>
+                                        ) : item.tag ? (
                                           <span className="shrink-0 whitespace-nowrap rounded bg-black/[0.05] px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-[#52525b] dark:bg-white/10 dark:text-gray-300">
                                             {item.tag}
                                           </span>
@@ -4036,7 +4083,7 @@ export function OiOiAccountPanel({
                         </div>
 
                         {/* Footer */}
-                        <div className="flex items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f7f8fc] px-2.5 py-1.5 text-[11px] dark:border-white/[0.07] dark:bg-[#131722]">
+                        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-black/[0.05] bg-[#f7f8fc] px-2.5 py-1.5 text-[11px] dark:border-white/[0.07] dark:bg-[#131722]">
                           {isExtendedMode ? (
                             <button
                               type="button"

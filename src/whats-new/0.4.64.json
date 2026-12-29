@@ -1,0 +1,10 @@
+{
+  "version": "0.4.64",
+  "items": [
+    {
+      "type": "fix",
+      "zh": "修复首页模型选择浮层横跨整屏及向下翻转的问题，恢复卡片等宽向上弹出",
+      "en": "Fixed home model picker full-width stretch and downward flip; restored card-width upward menu"
+    }
+  ]
+}

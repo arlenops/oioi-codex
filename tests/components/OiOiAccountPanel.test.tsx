@@ -794,6 +794,20 @@ describe("OiOiAccountPanel", () => {
     fireEvent.click(catalogTrigger);
     const pickerMenu = screen.getByTestId("codex-model-picker-menu");
     expect(pickerMenu).toBeInTheDocument();
+    expect(pickerMenu).toHaveAttribute("data-side", "top");
+    expect(pickerMenu.className).toContain("model-dropdown-panel");
+    expect(pickerMenu.className).toContain("drop-up");
+    expect(pickerMenu.className).toContain("z-[100]");
+    expect(pickerMenu.style.width).toContain("--radix-popover-trigger-width");
+    expect(pickerMenu.style.width).not.toContain(
+      "--radix-popover-anchor-width",
+    );
+    expect(pickerMenu.style.maxHeight).toContain(
+      "--radix-popover-content-available-height",
+    );
+    expect(
+      screen.getByTestId("model-picker-item-gemini-4-carbon"),
+    ).toHaveTextContent("oioiAccount.modelPickerDefaultTag");
     expect(
       pickerMenu.querySelector('[data-model-brand-icon="claude"]'),
     ).toBeInTheDocument();

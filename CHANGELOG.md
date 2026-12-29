@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.64] - 2026-12-29
+
+### Fixed
+
+- **Home model picker popover width, upward placement & active badge**: Replaced the invalid `--radix-popover-anchor-width` CSS variable in [OiOiAccountPanel.tsx](src/components/oioi/OiOiAccountPanel.tsx) with `--radix-popover-trigger-width` (plus measured anchor-width fallback), kept the floating picker opening upward above `.model-selector-card` via `side={modelPickerSide}` + `avoidCollisions={false}` with dynamic available-height clamping and a scroll-top flip safeguard (`rect.top < 180`), switched to flex column scrolling (`shrink-0` header/footer + `min-h-0 flex-1 overflow-y-auto` list), elevated stacking to `z-[100]` with `data-tauri-no-drag` / `WebkitAppRegion: "no-drag"` and solid surface colors, restored the emerald active-row default badge, added `.model-dropdown-panel` / `.drop-up` animations and elevation shadows in [index.css](src/index.css), and added regression assertions in [OiOiAccountPanel.test.tsx](tests/components/OiOiAccountPanel.test.tsx).
+
 ## [0.4.63] - 2026-12-29
 
 ### Improved
