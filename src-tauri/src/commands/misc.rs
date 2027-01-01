@@ -80,8 +80,8 @@ pub async fn copy_text_to_clipboard(text: String) -> Result<bool, String> {
     .map_err(|e| format!("剪贴板任务执行失败: {e}"))?
 }
 
-/// 便携版新版本压缩包的下载地址，按版本发行渠道构造：
-/// - 官方版：`https://github.com/arlenops/oioi-codex/releases/download/v<版本>/OiOi-Codex-v<版本>-Windows[-arm64]-Portable.zip`
+/// 便携版新版本压缩包的下载地址，按版本发行渠道构造（统一走 Cloudflare R2 直链）：
+/// - 官方版：`https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-codex/v<版本>/OiOi-Codex-v<版本>-Windows[-arm64]-Portable.zip`
 /// - 代理版：`https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-gpt/v<版本>/OiOi-GPT-v<版本>-Windows[-arm64]-Portable.zip`
 ///
 /// 版本号不像版本号时返回 None。
@@ -102,7 +102,8 @@ fn portable_zip_url_for_edition(version: &str, arm64: bool, is_agent: bool) -> O
         ))
     } else {
         Some(format!(
-            "https://github.com/arlenops/oioi-codex/releases/download/v{version}/OiOi-Codex-v{version}-Windows{suffix}-Portable.zip"
+            "{}/releases/oioi-codex/v{version}/OiOi-Codex-v{version}-Windows{suffix}-Portable.zip",
+            crate::edition::DEFAULT_R2_PUBLIC_BASE
         ))
     }
 }
@@ -111,8 +112,7 @@ fn portable_zip_url(version: &str, arm64: bool) -> Option<String> {
     portable_zip_url_for_edition(version, arm64, crate::edition::IS_AGENT_EDITION)
 }
 
-/// 便携版更新：直接下载对应架构的新版压缩包（解压覆盖即可，数据在 ~/.oioi-codex 不受影响）。
-/// 不做原地替换自身 exe：那样很容易被杀毒软件当成病毒拦截。
+/// 便携版更新兜底：通过 R2 直链下载对应架构的新版压缩包（解压覆盖即可，数据在 ~/.oioi-codex 不受影响）。
 #[tauri::command]
 pub async fn open_portable_update_download(
     handle: AppHandle,
@@ -122,7 +122,7 @@ pub async fn open_portable_update_download(
         if crate::edition::IS_AGENT_EDITION {
             crate::edition::AGENT_R2_DOWNLOAD_PAGE_URL.to_string()
         } else {
-            "https://github.com/arlenops/oioi-codex/releases/latest".to_string()
+            "https://oioibot.com/".to_string()
         }
     });
     crate::host_open::open_url(&handle, &url).map_err(|e| format!("打开更新页面失败: {e}"))?;
@@ -1315,11 +1315,11 @@ mod tests {
     fn portable_zip_url_matches_release_asset_names() {
         assert_eq!(
             portable_zip_url_for_edition("4.0.12", false, false).as_deref(),
-            Some("https://github.com/arlenops/oioi-codex/releases/download/v4.0.12/OiOi-Codex-v4.0.12-Windows-Portable.zip")
+            Some("https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-codex/v4.0.12/OiOi-Codex-v4.0.12-Windows-Portable.zip")
         );
         assert_eq!(
             portable_zip_url_for_edition("v4.1.0-beta.1", true, false).as_deref(),
-            Some("https://github.com/arlenops/oioi-codex/releases/download/v4.1.0-beta.1/OiOi-Codex-v4.1.0-beta.1-Windows-arm64-Portable.zip")
+            Some("https://pub-4a30cfbbef82430b9de665c1f4724e25.r2.dev/releases/oioi-codex/v4.1.0-beta.1/OiOi-Codex-v4.1.0-beta.1-Windows-arm64-Portable.zip")
         );
         assert_eq!(
             portable_zip_url_for_edition("0.4.28", false, true).as_deref(),

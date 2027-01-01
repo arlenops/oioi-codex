@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
     status,
     settingsApi,
     settingsState: { autoUpdateEnabled: false as boolean | undefined },
+    isPortable: false,
     checkForUpdate: vi.fn(),
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
@@ -73,7 +74,7 @@ vi.mock("@/lib/updater", async (importOriginal) => ({
 vi.mock("@/hooks/useSettings", () => ({
   useSettings: () => ({
     settings: mocks.settingsState,
-    isPortable: false,
+    isPortable: mocks.isPortable,
     autoSaveSettings: vi.fn(async () => true),
     updateSettings: vi.fn(),
   }),
@@ -93,6 +94,7 @@ function TabHarness({ showUpdate }: { showUpdate: boolean }) {
 describe("UpdatePage", () => {
   beforeEach(() => {
     mocks.settingsState.autoUpdateEnabled = false;
+    mocks.isPortable = false;
     mocks.status.supported = true;
     mocks.status.enabled = false;
     mocks.status.downloading = false;
@@ -273,5 +275,63 @@ describe("UpdatePage", () => {
     });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("updatePage.autoUpdateOn")).toBeInTheDocument();
+  });
+
+  it("uses in-app update and enables auto-update toggle for supported Windows portable builds", async () => {
+    mocks.isPortable = true;
+    mocks.status.supported = true;
+    mocks.settingsState.autoUpdateEnabled = true;
+    mocks.status.enabled = true;
+
+    render(
+      <UpdateProvider>
+        <TabHarness showUpdate={true} />
+      </UpdateProvider>,
+    );
+
+    const toggle = await screen.findByRole("switch", {
+      name: "autoUpdate.toggle",
+    });
+    expect(toggle).toBeEnabled();
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "settings.checkForUpdates" }),
+    );
+    const updateButton = await screen.findByRole("button", {
+      name: "settings.updateTo:0.4.6",
+    });
+    expect(
+      screen.queryByText("settings.portableUpdateHint"),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(updateButton);
+    expect(mocks.settingsApi.installUpdateAndRestart).toHaveBeenCalledTimes(1);
+    expect(mocks.settingsApi.openPortableUpdateDownload).not.toHaveBeenCalled();
+  });
+
+  it("falls back to R2 portable download link when portable self-update is unsupported", async () => {
+    mocks.isPortable = true;
+    mocks.status.supported = false;
+
+    render(
+      <UpdateProvider>
+        <TabHarness showUpdate={true} />
+      </UpdateProvider>,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "settings.checkForUpdates" }),
+    );
+    const updateButton = await screen.findByRole("button", {
+      name: "settings.updateTo:0.4.6",
+    });
+    expect(screen.getByText("settings.portableUpdateHint")).toBeInTheDocument();
+
+    await userEvent.click(updateButton);
+    expect(mocks.settingsApi.openPortableUpdateDownload).toHaveBeenCalledWith(
+      "0.4.6",
+    );
+    expect(mocks.settingsApi.installUpdateAndRestart).not.toHaveBeenCalled();
   });
 });

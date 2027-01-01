@@ -1562,16 +1562,8 @@ function runFullSync(opts) {
     "--cache-control",
     "public, max-age=60, must-revalidate",
   ];
-  s3Cp(
-    r2LatestPath,
-    `s3://${bucket}/releases/${opts.slug}/${opts.tag}/latest.json`,
-    jsonArgs,
-  );
-  s3Cp(
-    r2LatestPath,
-    `s3://${bucket}/releases/${opts.slug}/latest.json`,
-    jsonArgs,
-  );
+  // Upload downloads.json before latest.json so Windows portable clients never
+  // see a new version in latest.json before its matching downloads.json exists.
   s3Cp(
     downloadsPath,
     `s3://${bucket}/releases/${opts.slug}/${opts.tag}/downloads.json`,
@@ -1580,6 +1572,16 @@ function runFullSync(opts) {
   s3Cp(
     downloadsPath,
     `s3://${bucket}/releases/${opts.slug}/downloads.json`,
+    jsonArgs,
+  );
+  s3Cp(
+    r2LatestPath,
+    `s3://${bucket}/releases/${opts.slug}/${opts.tag}/latest.json`,
+    jsonArgs,
+  );
+  s3Cp(
+    r2LatestPath,
+    `s3://${bucket}/releases/${opts.slug}/latest.json`,
     jsonArgs,
   );
 

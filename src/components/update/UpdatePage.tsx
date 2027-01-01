@@ -94,7 +94,7 @@ export function UpdatePage() {
 
   const handleCheckOrInstall = useCallback(async () => {
     if (hasUpdate) {
-      if (isPortable) {
+      if (isPortable && !autoUpdateSupported) {
         try {
           await settingsApi.openPortableUpdateDownload(
             updateInfo?.availableVersion ?? "",
@@ -135,6 +135,7 @@ export function UpdatePage() {
       });
     }
   }, [
+    autoUpdateSupported,
     checkUpdate,
     hasUpdate,
     installUpdate,
@@ -253,12 +254,12 @@ export function UpdatePage() {
                   {updateInfo.notes}
                 </p>
               )}
-              {isPortable && (
+              {isPortable && !autoUpdateSupported && (
                 <p className="text-[#6e6e6e] dark:text-[#999]">
                   {t("settings.portableUpdateHint")}
                 </p>
               )}
-              {autoUpdateEnabled && autoUpdateSupported && !isPortable && (
+              {autoUpdateEnabled && autoUpdateSupported && (
                 <>
                   {readyUpdate?.version === updateInfo.availableVersion ? (
                     <p className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">

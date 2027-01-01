@@ -1044,6 +1044,7 @@
     "upToDate": "Up to Date",
     "aboutHint": "View version information and update status.",
     "portableMode": "Portable mode: updates require manual download.",
+    "portableModeShort": "Portable",
     "portableUpdateHint": "Portable mode: the button above downloads the new zip. Extract it and replace your existing oioi-codex.exe. Your settings and data live in .oioi-codex under your user folder and are not affected.",
     "updateAvailable": "New version available: {{version}}",
     "updateBadge": "Update available",
@@ -5604,7 +5605,7 @@
   "autoUpdate": {
     "toggle": "Download updates automatically",
     "toggleHelp": "Downloads new versions in the background and asks before installing. Nothing is installed without your confirmation.",
-    "unsupported": "Not available for the portable build or Linux deb / rpm packages",
+    "unsupported": "Automatic updates are not available for this installation type (such as Linux deb / rpm packages)",
     "readyTitle": "v{{version}} has been downloaded",
     "readyBody": "Install it now? OiOi-Codex will restart.",
     "readyBodyRouting": "Install it now? OiOi-Codex will restart, and requests in progress through local routing will be cut off.",

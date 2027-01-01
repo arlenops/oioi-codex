@@ -1,0 +1,15 @@
+{
+  "version": "0.4.65",
+  "items": [
+    {
+      "type": "new",
+      "zh": "Windows 便携版支持应用内一键在线更新与后台自动下载，自动校验并重启",
+      "en": "Windows portable builds now support in-app one-click updates and background downloads via R2"
+    },
+    {
+      "type": "fix",
+      "zh": "修复官方版便携包回落更新链接指向 GitHub，改为 R2 直链",
+      "en": "Fixed official Windows portable fallback download URL to use Cloudflare R2 instead of GitHub"
+    }
+  ]
+}

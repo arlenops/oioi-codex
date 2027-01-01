@@ -168,7 +168,7 @@ export function AboutSection({
 
   const handleCheckUpdate = useCallback(async () => {
     if (hasUpdate) {
-      if (isPortable) {
+      if (isPortable && !autoUpdateSupported) {
         try {
           await settingsApi.openPortableUpdateDownload(
             updateInfo?.availableVersion ?? "",
@@ -209,6 +209,7 @@ export function AboutSection({
       });
     }
   }, [
+    autoUpdateSupported,
     checkUpdate,
     hasUpdate,
     installUpdate,
@@ -263,7 +264,9 @@ export function AboutSection({
                 className="gap-1 px-1.5 py-0 text-badge"
               >
                 <Info className="h-3 w-3" />
-                {t("settings.portableMode")}
+                {autoUpdateSupported
+                  ? t("settings.portableModeShort")
+                  : t("settings.portableMode")}
               </Badge>
             )}
           </div>
@@ -312,11 +315,11 @@ export function AboutSection({
           {updateInfo.notes && (
             <p className="line-clamp-3 text-fg-2">{updateInfo.notes}</p>
           )}
-          {isPortable && (
+          {isPortable && !autoUpdateSupported && (
             <p className="text-fg-2">{t("settings.portableUpdateHint")}</p>
           )}
           {/* 开关开着时说明后台下载到哪一步了，不然看上去和没开一样 */}
-          {autoUpdateEnabled && autoUpdateSupported && !isPortable && (
+          {autoUpdateEnabled && autoUpdateSupported && (
             <>
               {readyUpdate?.version === updateInfo.availableVersion ? (
                 <p className="flex items-center gap-1.5 text-fg-2">

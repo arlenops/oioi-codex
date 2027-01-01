@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Sections at 4.0.44 and earlier are the upstream CC Switch history this fork is based on.
 
+## [0.4.65] - 2027-01-01
+
+### Added
+
+- **Windows Portable in-app one-click online update & background auto-download**: Enabled `is_windows_portable()` auto-update support in [app_update.rs](src-tauri/src/app_update.rs) and generalized `PENDING` to `PendingPayload::{ Tauri, Portable }` with versioned/root `downloads.json` lookup, strict HTTPS + R2 host allowlist, size & constant-time SHA-256 verification, safe zip extraction (zip-slip protection, entry/size caps, PE header check, preserving custom `.exe` name and `portable.ini`), UTF-8 BOM PowerShell swap script with retry/rollback/relaunch, and stale staging cleanup wired into [lib.rs](src-tauri/src/lib.rs). Routed `install_update_and_restart` to `install_windows_portable_and_restart` in [settings.rs](src-tauri/src/commands/settings.rs), updated [UpdatePage.tsx](src/components/update/UpdatePage.tsx) and [AboutSection.tsx](src/components/settings/AboutSection.tsx) to keep in-app updates enabled on Windows portable builds (adding `settings.portableModeShort` and updating `autoUpdate.unsupported` in [zh.json](src/i18n/locales/zh.json) and [en.json](src/i18n/locales/en.json)), and added unit/component tests in [app_update.rs](src-tauri/src/app_update.rs) and [UpdatePage.test.tsx](tests/components/UpdatePage.test.tsx).
+
+### Fixed
+
+- **Official Windows portable fallback URL & R2 upload ordering**: Switched official edition `portable_zip_url_for_edition` in [misc.rs](src-tauri/src/commands/misc.rs) from GitHub Releases to Cloudflare R2 (fallback `https://oioibot.com/`) and updated `portable_zip_url_matches_release_asset_names`; reordered [sync-release-r2.mjs](scripts/sync-release-r2.mjs) to upload versioned and root `downloads.json` before `latest.json` so portable clients never observe a manifest race.
+
+### Docs
+
+- **Architecture, handoff & release documentation suite**: Added [AI_HANDOFF.md](AI_HANDOFF.md), [docs/README.md](docs/README.md), [docs/architecture-zh.md](docs/architecture-zh.md), and [docs/development-and-release-zh.md](docs/development-and-release-zh.md), and updated [AGENTS.md](AGENTS.md) and [docs/oioi-ecosystem-integration-zh.md](docs/oioi-ecosystem-integration-zh.md).
+
 ## [0.4.64] - 2026-12-29
 
 ### Fixed

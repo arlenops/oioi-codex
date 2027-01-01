@@ -366,6 +366,9 @@ pub async fn install_update_and_restart(app: AppHandle) -> Result<bool, String> 
     let Some(mut installing) = crate::app_update::begin_install_with_notify(app.clone()) else {
         return Err("正在安装更新，请稍候".to_string());
     };
+    if crate::app_update::is_windows_portable() {
+        return install_windows_portable_and_restart(app, &mut installing).await;
+    }
     let checked = match crate::app_update::build_updater(&app)?.check().await {
         Ok(update) => update,
         Err(e) => {
@@ -463,6 +466,124 @@ async fn install_and_restart(
         log::info!("应用更新安装完成，正在重启应用");
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
         crate::restart_process(&app);
+    }
+}
+
+async fn install_windows_portable_and_restart(
+    app: AppHandle,
+    installing: &mut crate::app_update::InstallGuard,
+) -> Result<bool, String> {
+    let target_version = match crate::app_update::build_updater(&app)?.check().await {
+        Ok(Some(update)) => update.version,
+        Ok(None) => {
+            crate::app_update::discard_pending(&app);
+            return Ok(false);
+        }
+        Err(e) => {
+            if let Some((version, _notes, _bytes)) = crate::app_update::any_pending_portable() {
+                log::warn!("检查更新失败（{e}），改装已下载的便携版 {version}");
+                version
+            } else {
+                return Err(format!("检查更新失败: {e}"));
+            }
+        }
+    };
+
+    let bytes = match crate::app_update::pending_portable_bytes_for(&target_version) {
+        Some(bytes) => {
+            log::info!("使用已下载的便携版更新: {target_version}");
+            bytes
+        }
+        None => {
+            log::info!("开始下载便携版更新: {target_version}");
+            let progress_handle = app.clone();
+            crate::app_update::download_portable_zip(&target_version, move |downloaded, total| {
+                let _ = progress_handle.emit(
+                    "update-download-progress",
+                    UpdateDownloadProgress { downloaded, total },
+                );
+            })
+            .await?
+        }
+    };
+
+    let current_exe = std::env::current_exe().map_err(|e| format!("无法获取当前程序路径: {e}"))?;
+    let install_dir = current_exe
+        .parent()
+        .ok_or_else(|| "无法获取当前便携版所在目录".to_string())?
+        .to_path_buf();
+    let exe_name = current_exe
+        .file_name()
+        .ok_or_else(|| "无法获取当前程序文件名".to_string())?
+        .to_string_lossy()
+        .into_owned();
+
+    crate::app_update::cleanup_stale_portable_update_dirs_in(&install_dir);
+    crate::app_update::verify_dir_writable(&install_dir)?;
+
+    let pid = std::process::id();
+    let staging_dir = install_dir.join(format!(".oioi-update-staging-{pid}"));
+    let staging_for_task = staging_dir.clone();
+    let install_for_task = install_dir.clone();
+    let exe_name_for_task = exe_name.clone();
+
+    if let Err(err) = tokio::task::spawn_blocking(move || {
+        crate::app_update::extract_portable_zip_to_staging(
+            &bytes,
+            &staging_for_task,
+            &install_for_task,
+            &exe_name_for_task,
+        )
+    })
+    .await
+    .map_err(|e| format!("解压便携版任务失败: {e}"))
+    .and_then(|res| res)
+    {
+        let _ = std::fs::remove_dir_all(&staging_dir);
+        return Err(err);
+    }
+
+    let script_path =
+        match crate::app_update::write_windows_portable_swap_script(&std::env::temp_dir(), pid) {
+            Ok(path) => path,
+            Err(err) => {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+                return Err(err);
+            }
+        };
+
+    #[cfg(target_os = "windows")]
+    {
+        crate::save_window_state_before_exit(&app);
+        crate::cleanup_before_exit(&app).await;
+        crate::remove_tray_icon_before_exit(&app);
+        crate::destroy_single_instance_lock(&app);
+
+        if let Err(err) = crate::app_update::spawn_windows_portable_swap(
+            pid,
+            &script_path,
+            &staging_dir,
+            &install_dir,
+            &exe_name,
+        ) {
+            let _ = std::fs::remove_file(&script_path);
+            let _ = std::fs::remove_dir_all(&staging_dir);
+            return Err(format!(
+                "{err}。已执行退出前清理，代理或 Live 接管可能已暂停；请重启应用后再试。"
+            ));
+        }
+
+        installing.mark_restarting();
+        tokio::time::sleep(tokio::time::Duration::from_millis(50)).await;
+        std::process::exit(0);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = installing;
+        let _ = std::fs::remove_file(&script_path);
+        let _ = std::fs::remove_dir_all(&staging_dir);
+        Err("当前平台不支持便携版在线自更新".to_string())
     }
 }
 

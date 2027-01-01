@@ -1443,6 +1443,9 @@ pub fn run() {
                 }
             }
 
+            // 清理 Windows 便携版上次自更新可能残留的临时/备份目录
+            crate::app_update::cleanup_stale_portable_update_dirs();
+
             // 自动更新：开关打开时后台定时检查并下载新版本（装不装由用户确认）
             crate::app_update::spawn_background_loop(app.handle().clone());
 
